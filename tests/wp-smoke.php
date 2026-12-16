@@ -438,6 +438,40 @@ update_post_meta($future_id, '_lisun_language', 'en');
 $processed_ids = (new LISUN_AI_Writer_Product_Fetcher())->get_processed_product_ids('en');
 smoke_check(in_array((int) $second_product, $processed_ids, true), 'processed-ID query includes private/future articles so JS offers regeneration');
 
+// Succeeded-cycle dedupe is group-scoped; an in-progress job still blocks the product across groups.
+$shared_product = wp_insert_post(array(
+    'post_type' => 'products', 'post_status' => 'publish', 'post_title' => 'Shared Product Across Two Groups',
+), true);
+update_post_meta($shared_product, 'product-no', 'SHARED-1');
+update_post_meta($shared_product, 'product-description', 'A product belonging to two independently scheduled groups.');
+$shared_group_a = LISUN_AI_Writer_Product_Group::create(array('name' => 'Shared A ' . wp_rand(), 'keywords' => 'Widget Testing'));
+$shared_group_b = LISUN_AI_Writer_Product_Group::create(array('name' => 'Shared B ' . wp_rand(), 'keywords' => 'Widget Testing'));
+LISUN_AI_Writer_Product_Group::add_product($shared_group_a, $shared_product);
+LISUN_AI_Writer_Product_Group::add_product($shared_group_b, $shared_product);
+$shared_config = array('language' => 'en', 'provider' => 'openai', 'model' => 'gpt-4o-mini', 'target_keyword' => 'Widget Testing');
+$group_a_success = LISUN_AI_Writer_Job_Repository::enqueue(array(
+    'group_id' => $shared_group_a, 'product_id' => $shared_product, 'language' => 'en', 'cycle_no' => 2,
+    'trigger_type' => 'schedule', 'provider' => 'openai', 'model' => 'gpt-4o-mini',
+    'config' => $shared_config, 'max_attempts' => 3,
+));
+$wpdb->update($jobs_table, array('status' => 'succeeded', 'active_key' => null, 'attempt' => 1), array('id' => (int) $group_a_success));
+$shared_fetcher = new LISUN_AI_Writer_Product_Fetcher();
+$next_for_a = $shared_fetcher->get_next_unprocessed_product_in_group($shared_group_a, 'en', 2);
+smoke_check($next_for_a === null, 'group A cycle 2 does not pick its already succeeded shared product again');
+$next_for_b = $shared_fetcher->get_next_unprocessed_product_in_group($shared_group_b, 'en', 2);
+smoke_check(is_array($next_for_b) && (int) ($next_for_b['id'] ?? 0) === (int) $shared_product, 'group B cycle 2 still picks the shared product after only group A succeeded');
+$shared_active = LISUN_AI_Writer_Job_Repository::enqueue(array(
+    'group_id' => $shared_group_a, 'product_id' => $shared_product, 'language' => 'en', 'cycle_no' => 2,
+    'trigger_type' => 'schedule', 'provider' => 'openai', 'model' => 'gpt-4o-mini',
+    'config' => $shared_config, 'max_attempts' => 3,
+));
+smoke_check(is_int($shared_active), 'an active job can be queued for the shared product after group A succeeded');
+$blocked_for_b = $shared_fetcher->get_next_unprocessed_product_in_group($shared_group_b, 'en', 2);
+smoke_check($blocked_for_b === null, 'an active job for the shared product still deduplicates across groups');
+LISUN_AI_Writer_Job_Service::cancel_job($shared_active);
+$available_for_b = $shared_fetcher->get_next_unprocessed_product_in_group($shared_group_b, 'en', 2);
+smoke_check(is_array($available_for_b) && (int) ($available_for_b['id'] ?? 0) === (int) $shared_product, 'group B can pick the shared product again once the cross-group active job is gone');
+
 // Sanitizer and media shortcode checks use the real WordPress implementations.
 $dirty = '<h2>Heading</h2><p onclick="evil()">Body</p><script>alert(1)</script><a href="javascript:alert(1)">bad</a>';
 $clean = LISUN_AI_Writer_Content_Validator::sanitize_html($dirty);

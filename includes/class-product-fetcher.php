@@ -369,8 +369,9 @@ class LISUN_AI_Writer_Product_Fetcher {
             $language
         );
         $where[] = $wpdb->prepare(
-            "NOT EXISTS (SELECT 1 FROM {$jobs_table} j WHERE j.product_id = p.ID AND j.language = %s AND j.cycle_no = %d AND j.status = 'succeeded')",
+            "NOT EXISTS (SELECT 1 FROM {$jobs_table} j WHERE j.product_id = p.ID AND j.language = %s AND j.group_id = %d AND j.cycle_no = %d AND j.status = 'succeeded')",
             $language,
+            $group_id,
             $cycle_no
         );
         if ($cycle_no === 1) {

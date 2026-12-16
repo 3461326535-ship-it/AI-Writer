@@ -177,6 +177,9 @@ $restart_start = strpos($admin_ajax, 'function ajax_restart_group_cycle');
 $restart_end = strpos($admin_ajax, 'function ajax_retry_job');
 $restart_handler = ($restart_start !== false && $restart_end !== false) ? substr($admin_ajax, $restart_start, $restart_end - $restart_start) : '';
 assert_true(strpos($restart_handler, 'restart_group_cycle') !== false && strpos($restart_handler, 'trigger_now') === false, 'restart handler enqueues only the selected group, not a global cron tick');
+$fetcher = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-product-fetcher.php');
+assert_true(strpos($fetcher, "j.language = %s AND j.group_id = %d AND j.cycle_no = %d AND j.status = 'succeeded'") !== false, 'succeeded-cycle dedupe is scoped to the scheduled group');
+assert_true(strpos($fetcher, "j.language = %s AND j.active_key IS NOT NULL") !== false, 'active-job dedupe remains cross-group');
 
 echo "\n{$tests} checks, {$failed} failed\n";
 exit($failed ? 1 : 0);
