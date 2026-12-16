@@ -211,10 +211,13 @@ class LISUN_AI_Writer_Post_Type {
         $group_id = 0,
         $cycle_no = 0,
         $author_id = null,
-        $extra_meta = array()
+        $extra_meta = array(),
+        $lease_owner = ''
     ) {
         $post_type = self::get_active_post_type();
         $is_news   = self::is_news_type();
+        $job_id = (int) $job_id;
+        $lease_owner = is_string($lease_owner) ? $lease_owner : '';
 
         // Generated content always enters as a draft. Publishing is a separate
         // capability-checked editorial action in WordPress.
@@ -224,6 +227,32 @@ class LISUN_AI_Writer_Post_Type {
             return new WP_Error('acf_missing', __('news 类型需要 ACF 的 update_field() 才能安全写入正文。', 'lisun-ai-writer'));
         }
 
+        // Fenced write: job-based generation must present the live lease token.
+        // The same DB lock is taken by claim_next(), so a new owner cannot be
+        // assigned while this worker validates and creates the draft.
+        if ($job_id) {
+            if ($lease_owner === '') {
+                return new WP_Error('lease_lost', __('任务租约已失效，未写入文章。', 'lisun-ai-writer'));
+            }
+            if (!LISUN_AI_Writer_Admission_Lock::acquire(10)) {
+                return new WP_Error('admission_busy', __('其他任务正在写入，请稍后重试。', 'lisun-ai-writer'), array('retryable' => true));
+            }
+            if (!LISUN_AI_Writer_Job_Repository::owns_lease($job_id, $lease_owner)) {
+                LISUN_AI_Writer_Admission_Lock::release();
+                return new WP_Error('lease_lost', __('任务租约已失效，未写入文章。', 'lisun-ai-writer'));
+            }
+            $checkpoint_post = self::find_by_job_id($job_id);
+            if ($checkpoint_post) {
+                LISUN_AI_Writer_Admission_Lock::release();
+                return new WP_Error(
+                    'article_checkpoint_exists',
+                    __('任务已有保存的草稿，不能再次创建或覆盖。', 'lisun-ai-writer'),
+                    array('post_id' => (int) $checkpoint_post)
+                );
+            }
+        }
+
+        try {
         // 0. news 类型：临时移除网站自带的 news 验证钩子，避免 ACF 字段写入前被误判为空
         if ($is_news) {
             remove_action('save_post', 'news_validate_required', 10);
@@ -285,35 +314,14 @@ class LISUN_AI_Writer_Post_Type {
             }
         }
 
-        $existing_post_id = 0;
-        if ($job_id) {
-            $found = get_posts(array(
-                'post_type'   => $post_type,
-                'post_status' => array('draft', 'pending', 'auto-draft'),
-                'numberposts' => 1,
-                'fields'      => 'ids',
-                'meta_key'    => '_lisun_job_id',
-                'meta_value'  => (int) $job_id,
-            ));
-            if (!empty($found)) {
-                $existing_post_id = (int) $found[0];
+        if ($job_id && !LISUN_AI_Writer_Job_Repository::owns_lease($job_id, $lease_owner)) {
+            if ($is_news) {
+                add_action('save_post', 'news_validate_required', 10, 3);
             }
+            return new WP_Error('lease_lost', __('任务租约已失效，未写入文章。', 'lisun-ai-writer'));
         }
-
-        if ($existing_post_id) {
-            $post_id = wp_update_post(array(
-                'ID'           => $existing_post_id,
-                'post_title'   => wp_strip_all_tags($title),
-                'post_content' => $is_news ? '' : $content,
-                'post_status'  => 'draft',
-            ), true);
-            foreach ($tracking as $meta_key => $meta_value) {
-                update_post_meta($existing_post_id, $meta_key, $meta_value);
-            }
-        } else {
-            $post_data['meta_input'] = $tracking;
-            $post_id = wp_insert_post($post_data, true);
-        }
+        $post_data['meta_input'] = $tracking;
+        $post_id = wp_insert_post($post_data, true);
 
         if (is_wp_error($post_id)) {
             if ($is_news) {
@@ -459,6 +467,11 @@ class LISUN_AI_Writer_Post_Type {
         self::store_generated_fingerprint($post_id);
 
         return $post_id;
+        } finally {
+            if ($job_id) {
+                LISUN_AI_Writer_Admission_Lock::release();
+            }
+        }
     }
 
     /**

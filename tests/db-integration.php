@@ -164,8 +164,14 @@ check($claimed && (int)$claimed->id===$j1 && $claimed->status==='running' && (in
 $again=LISUN_AI_Writer_Job_Repository::claim_next(300);
 check($again===false,'a running job is not claimed twice');
 $owner=$claimed->lease_owner;
+check(LISUN_AI_Writer_Job_Repository::owns_lease($j1,$owner)===true && LISUN_AI_Writer_Job_Repository::owns_lease($j1,'wrong-owner')===false,'lease ownership accepts only the live owner token');
+check(LISUN_AI_Writer_Job_Repository::set_post_id($j1,55,'wrong-owner')===false,'wrong lease owner cannot checkpoint a draft');
+check(LISUN_AI_Writer_Job_Repository::set_post_id($j1,55,$owner)===true,'live owner can checkpoint draft post id');
+check(LISUN_AI_Writer_Job_Repository::set_post_id($j1,55,$owner)===true,'repeating the same draft checkpoint with live lease stays successful');
+check((int)LISUN_AI_Writer_Job_Repository::get($j1)->post_id===55,'checkpoint post id is persisted');
 check(LISUN_AI_Writer_Job_Repository::mark_succeeded($j1,'wrong-owner',55)===false,'wrong lease owner cannot complete job');
 check(LISUN_AI_Writer_Job_Repository::mark_succeeded($j1,$owner,55)===true,'owner can complete job');
+check(LISUN_AI_Writer_Job_Repository::owns_lease($j1,$owner)===false,'completed job no longer has a live lease for its old worker');
 check(LISUN_AI_Writer_Job_Repository::find_active(101,'en')===null,'succeeded job releases active_key');
 
 $j3=LISUN_AI_Writer_Job_Repository::enqueue(array('product_id'=>101,'language'=>'en','max_attempts'=>2));
@@ -309,8 +315,11 @@ $name_method = new ReflectionMethod('LISUN_AI_Writer_Admission_Lock','name');
 @$name_method->setAccessible(true);
 $lock_name = $name_method->invoke(null);
 check(LISUN_AI_Writer_Admission_Lock::acquire(0)===true,'first connection acquires admission lock');
+check(LISUN_AI_Writer_Admission_Lock::acquire(0)===true && LISUN_AI_Writer_Admission_Lock::is_held(),'nested acquire in the same request is reentrant');
+LISUN_AI_Writer_Admission_Lock::release();
+check(LISUN_AI_Writer_Admission_Lock::is_held(),'inner reentrant release does not drop the outer lock');
 $contended = $second->get_var($second->prepare('SELECT GET_LOCK(%s, 0)',$lock_name));
-check((string)$contended==='0','second DB connection cannot acquire admission lock simultaneously');
+check((string)$contended==='0','second DB connection still cannot acquire admission lock after inner release');
 LISUN_AI_Writer_Admission_Lock::release();
 $acquired_after_release = $second->get_var($second->prepare('SELECT GET_LOCK(%s, 0)',$lock_name));
 check((string)$acquired_after_release==='1','second connection acquires lock after first releases it');

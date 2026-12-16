@@ -690,27 +690,13 @@ class LISUN_AI_Writer_Admin_Ajax {
         $this->require_manage();
         $this->require_tables();
         $gid = (int) ($_POST['group_id'] ?? 0);
-        $scheduler = new LISUN_AI_Writer_Group_Scheduler();
-        $cycle = $scheduler->restart_completed_group($gid);
-        if (is_wp_error($cycle)) {
-            wp_send_json_error(array('message' => $cycle->get_error_message(), 'code' => $cycle->get_error_code()), 400);
+        $result = LISUN_AI_Writer_Job_Service::restart_group_cycle($gid, get_current_user_id());
+        if (is_wp_error($result)) {
+            $data = $result->get_error_data();
+            $cycle_no = is_array($data) ? (int) ($data['cycle_no'] ?? 0) : 0;
+            wp_send_json_error(array('message' => $result->get_error_message(), 'code' => $result->get_error_code(), 'cycle_no' => $cycle_no), 400);
         }
-        $queued = 0;
-        $group = LISUN_AI_Writer_Product_Group::get($gid);
-        if ($group && !empty($group->cron_enabled)) {
-            $cron = new LISUN_AI_Writer_Cron($this->generator, $scheduler);
-            $results = $cron->trigger_now();
-            foreach ((array) $results as $item) {
-                if (($item['status'] ?? '') === 'queued') {
-                    $queued++;
-                }
-            }
-        }
-        wp_send_json_success(array(
-            'message' => sprintf(__('已开始第 %d 轮。', 'lisun-ai-writer'), (int) $cycle),
-            'cycle_no' => (int) $cycle,
-            'queued' => $queued,
-        ));
+        wp_send_json_success($result);
     }
 
     public function ajax_retry_job() {

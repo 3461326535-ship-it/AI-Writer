@@ -333,6 +333,65 @@ class LISUN_AI_Writer_Job_Service {
         return new WP_Error('legacy_batch_removed', __('同步批量生成已停用，请通过任务队列逐项生成。', 'lisun-ai-writer'));
     }
 
+    /**
+     * Explicitly restart one completed group and enqueue only that group.
+     * Never runs a global due-group scan, so other due groups cannot consume
+     * the operator's last quota slot instead.
+     *
+     * @return array|WP_Error
+     */
+    public static function restart_group_cycle($group_id, $requested_by = 0) {
+        $scheduler = new LISUN_AI_Writer_Group_Scheduler();
+        $cycle = $scheduler->restart_completed_group((int) $group_id);
+        if (is_wp_error($cycle)) {
+            return $cycle;
+        }
+        $cycle = (int) $cycle;
+        $result = array(
+            'cycle_no' => $cycle, 'queued' => false, 'existing' => false,
+            'job_id' => 0, 'product_id' => 0, 'message' => '',
+        );
+        $group = LISUN_AI_Writer_Product_Group::get((int) $group_id);
+        if (!$group) {
+            return new WP_Error('group_not_found', sprintf(__('已进入第 %d 轮，但读取分组失败。', 'lisun-ai-writer'), $cycle), array('cycle_no' => $cycle));
+        }
+        if (empty($group->cron_enabled)) {
+            $result['message'] = sprintf(__('已进入第 %d 轮。该分组调度当前已暂停，启用后才会开始生成。', 'lisun-ai-writer'), $cycle);
+            return $result;
+        }
+        $enqueued = self::enqueue_next_for_group($group, '', (int) $requested_by);
+        if (is_wp_error($enqueued)) {
+            $data = $enqueued->get_error_data();
+            if (!is_array($data)) {
+                $data = array();
+            }
+            $data['cycle_no'] = $cycle;
+            $data['restarted'] = true;
+            return new WP_Error(
+                $enqueued->get_error_code(),
+                sprintf(__('已进入第 %d 轮，但入队失败：%s', 'lisun-ai-writer'), $cycle, $enqueued->get_error_message()),
+                $data
+            );
+        }
+        if (!is_array($enqueued) || empty($enqueued['job_id'])) {
+            $result['message'] = sprintf(__('已进入第 %d 轮，但当前没有可入队的产品（可能已达到篇数上限，或没有可用产品）。', 'lisun-ai-writer'), $cycle);
+            return $result;
+        }
+        $result['job_id'] = (int) $enqueued['job_id'];
+        $result['existing'] = !empty($enqueued['existing']);
+        $result['product_id'] = (int) ($enqueued['product_id'] ?? 0);
+        if ($result['existing']) {
+            $result['message'] = sprintf(__('已进入第 %d 轮；该产品已有活动任务 #%d，未重复入队。', 'lisun-ai-writer'), $cycle, $result['job_id']);
+            return $result;
+        }
+        $result['queued'] = (($enqueued['status'] ?? '') === LISUN_AI_Writer_Job_Repository::STATUS_QUEUED);
+        $product_title = $result['product_id'] ? get_the_title($result['product_id']) : '';
+        $result['message'] = $product_title !== ''
+            ? sprintf(__('已开始第 %d 轮：已为「%s」入队生成任务 #%d。', 'lisun-ai-writer'), $cycle, $product_title, $result['job_id'])
+            : sprintf(__('已开始第 %d 轮：已入队生成任务 #%d。', 'lisun-ai-writer'), $cycle, $result['job_id']);
+        return $result;
+    }
+
     public static function schedule_worker($delay_seconds = 0) {
         $settings = new LISUN_AI_Writer_Settings();
         if (!$settings->get('worker_enabled', true)) {
@@ -403,6 +462,7 @@ class LISUN_AI_Writer_Job_Service {
             'cycle_no'      => $job->cycle_no ? (int) $job->cycle_no : (int) ($config['cycle_no'] ?? 0),
             'job_id'        => $job_id,
             'attempt'       => (int) $job->attempt,
+            'lease_owner'   => $owner,
             'requested_by'  => $job->requested_by ? (int) $job->requested_by : 0,
             'target_keyword' => $config['target_keyword'] ?? '',
             'repair_feedback' => !empty($job->last_error_message) ? (string) $job->last_error_message : '',
@@ -421,6 +481,13 @@ class LISUN_AI_Writer_Job_Service {
             $data = $result->get_error_data();
             if (!is_array($data)) {
                 $data = array();
+            }
+
+            if ($code === 'lease_lost') {
+                // A new worker may own the job now. The stale worker must not
+                // fail, retry, write checkpoints, or otherwise alter that job.
+                LISUN_AI_Writer_Logger::warning('旧 Worker 租约已失效，已丢弃其生成结果。', array('job_id' => $job_id));
+                return array('status' => 'lease_lost', 'job_id' => $job_id, 'error' => $message, 'error_code' => $code);
             }
 
             if ($code === 'budget_exceeded' || $code === 'job_limit_exceeded') {

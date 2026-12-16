@@ -108,12 +108,17 @@ class LISUN_AI_Writer_Article_Generator {
         }
 
         $job_id = !empty($options['job_id']) ? (int) $options['job_id'] : 0;
+        $lease_owner = isset($options['lease_owner']) && is_string($options['lease_owner']) ? $options['lease_owner'] : '';
+        if ($job_id && !LISUN_AI_Writer_Job_Repository::owns_lease($job_id, $lease_owner)) {
+            return new WP_Error('lease_lost', __('任务租约已失效，旧 Worker 不再写入或恢复文章。', 'lisun-ai-writer'));
+        }
         if ($job_id) {
-            $existing_post_id = $this->find_existing_job_post($job_id);
+            $existing_post_id = $this->find_existing_job_post($job_id, $lease_owner);
             if ($existing_post_id) {
                 return $this->resume_existing_article(
                     $existing_post_id,
                     $job_id,
+                    $lease_owner,
                     $product,
                     $language,
                     $options,
@@ -248,9 +253,26 @@ class LISUN_AI_Writer_Article_Generator {
             isset($options['group_id']) ? (int) $options['group_id'] : 0,
             isset($options['cycle_no']) ? (int) $options['cycle_no'] : 0,
             isset($options['requested_by']) ? (int) $options['requested_by'] : get_current_user_id(),
-            $extra_meta
+            $extra_meta,
+            $lease_owner
         );
         if (is_wp_error($post_id)) {
+            if ($post_id->get_error_code() === 'article_checkpoint_exists') {
+                $checkpoint_data = $post_id->get_error_data();
+                $checkpoint_id = is_array($checkpoint_data) ? (int) ($checkpoint_data['post_id'] ?? 0) : 0;
+                if ($checkpoint_id) {
+                    return $this->resume_existing_article(
+                        $checkpoint_id,
+                        $job_id,
+                        $lease_owner,
+                        $product,
+                        $language,
+                        $options,
+                        $settings,
+                        $start_time
+                    );
+                }
+            }
             LISUN_AI_Writer_Logger::error(
                 '文章创建失败: ' . $post_id->get_error_message(),
                 array('product_id' => $product_id)
@@ -259,7 +281,10 @@ class LISUN_AI_Writer_Article_Generator {
         }
 
         if ($job_id) {
-            LISUN_AI_Writer_Job_Repository::set_post_id($job_id, (int) $post_id);
+            if (!LISUN_AI_Writer_Job_Repository::owns_lease($job_id, $lease_owner)
+                || !LISUN_AI_Writer_Job_Repository::set_post_id($job_id, (int) $post_id, $lease_owner)) {
+                return new WP_Error('lease_lost', __('任务租约在写入后失效，旧 Worker 停止后续处理。', 'lisun-ai-writer'), array('post_id' => (int) $post_id));
+            }
             LISUN_AI_Writer_Api_Ledger::attach_post($job_id, (int) $post_id);
         }
 
@@ -299,7 +324,7 @@ class LISUN_AI_Writer_Article_Generator {
      * Locate the draft checkpoint for a job (explicit post_id first, then the
      * _lisun_job_id link). Registers the checkpoint when found via meta only.
      */
-    private function find_existing_job_post($job_id) {
+    private function find_existing_job_post($job_id, $lease_owner) {
         $job = LISUN_AI_Writer_Job_Repository::get($job_id);
         if ($job && !empty($job->post_id)) {
             $post = get_post((int) $job->post_id);
@@ -309,7 +334,7 @@ class LISUN_AI_Writer_Article_Generator {
         }
         $post_id = LISUN_AI_Writer_Post_Type::find_by_job_id($job_id);
         if ($post_id) {
-            LISUN_AI_Writer_Job_Repository::set_post_id($job_id, $post_id);
+            LISUN_AI_Writer_Job_Repository::set_post_id($job_id, $post_id, $lease_owner);
             return $post_id;
         }
         return 0;
@@ -322,7 +347,10 @@ class LISUN_AI_Writer_Article_Generator {
      *
      * @return array|WP_Error
      */
-    private function resume_existing_article($post_id, $job_id, $product, $language, $options, $settings, $start_time) {
+    private function resume_existing_article($post_id, $job_id, $lease_owner, $product, $language, $options, $settings, $start_time) {
+        if (!LISUN_AI_Writer_Job_Repository::owns_lease($job_id, $lease_owner)) {
+            return new WP_Error('lease_lost', __('任务租约已失效，旧 Worker 不再恢复或写入文章。', 'lisun-ai-writer'));
+        }
         if (LISUN_AI_Writer_Post_Type::is_article_manually_modified($post_id)) {
             $message = __('任务关联的文章已被人工修改或已不是草稿，已停止自动覆盖。', 'lisun-ai-writer');
             LISUN_AI_Writer_Logger::warning($message, array('post_id' => $post_id, 'job_id' => $job_id));
@@ -343,11 +371,17 @@ class LISUN_AI_Writer_Article_Generator {
             $keyword = (string) get_post_meta($post_id, '_lisun_target_keyword', true);
         }
 
-        LISUN_AI_Writer_Job_Repository::set_post_id($job_id, (int) $post_id);
+        if (!LISUN_AI_Writer_Job_Repository::owns_lease($job_id, $lease_owner)
+            || !LISUN_AI_Writer_Job_Repository::set_post_id($job_id, (int) $post_id, $lease_owner)) {
+            return new WP_Error('lease_lost', __('任务租约已失效，旧 Worker 不再恢复或写入文章。', 'lisun-ai-writer'));
+        }
         LISUN_AI_Writer_Api_Ledger::attach_post($job_id, (int) $post_id);
 
         $seo_done = (string) get_post_meta($post_id, '_lisun_seo_status', true);
         if ($settings->get('seo_metadata_enabled', true) && $seo_done === '') {
+            if (!LISUN_AI_Writer_Job_Repository::owns_lease($job_id, $lease_owner)) {
+                return new WP_Error('lease_lost', __('任务租约已失效，旧 Worker 不再生成 SEO。', 'lisun-ai-writer'));
+            }
             $api = $this->resolve_api($options['provider'] ?? null);
             if (is_wp_error($api)) {
                 return $api;

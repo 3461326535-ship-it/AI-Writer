@@ -274,15 +274,43 @@ $resume_job = LISUN_AI_Writer_Job_Repository::enqueue(array(
     'config' => $resume_config, 'max_attempts' => 3,
 ));
 $resume_claim = LISUN_AI_Writer_Job_Repository::claim_next(300);
+smoke_check($resume_claim && (int) $resume_claim->id === (int) $resume_job, 'resume test job is claimed by first worker');
+$old_resume_owner = $resume_claim->lease_owner;
+$wrong_owner_attempt = LISUN_AI_Writer_Post_Type::create_article(
+    'Stale Worker Unauthorized Draft', '<p>This must never be stored.</p>', $product_id, 'zh',
+    'draft', 'manual', array(), null, null, 'Widget Testing', (int) $resume_job, 0, 0, 1, array(), 'not-the-lease-owner'
+);
+smoke_check(is_wp_error($wrong_owner_attempt) && $wrong_owner_attempt->get_error_code() === 'lease_lost', 'worker without the live lease cannot create a job draft');
+smoke_check(LISUN_AI_Writer_Post_Type::find_by_job_id((int) $resume_job) === 0, 'rejected stale worker leaves no article behind');
 $resume_draft = LISUN_AI_Writer_Post_Type::create_article(
     'Widget Testing Resume Draft', '<p>Original generated body for resume.</p>', $product_id, 'zh',
-    'draft', 'manual', array('model' => 'gpt-4o-mini'), null, null, 'Widget Testing', (int) $resume_job, 0, 0, 1
+    'draft', 'manual', array('model' => 'gpt-4o-mini'), null, null, 'Widget Testing', (int) $resume_job, 0, 0, 1, array(), $old_resume_owner
 );
+smoke_check(is_int($resume_draft) && $resume_draft > 0, 'live lease owner can create the linked draft checkpoint');
 $before_resume_post = get_post($resume_draft);
+$overwrite_attempt = LISUN_AI_Writer_Post_Type::create_article(
+    'Widget Testing Overwrite Attempt', '<p>Second create must not replace the saved draft.</p>', $product_id, 'zh',
+    'draft', 'manual', array(), null, null, 'Widget Testing', (int) $resume_job, 0, 0, 1, array(), $old_resume_owner
+);
+smoke_check(is_wp_error($overwrite_attempt) && $overwrite_attempt->get_error_code() === 'article_checkpoint_exists', 'second create_article for the same job refuses to overwrite the saved draft');
+$after_overwrite_attempt = get_post($resume_draft);
+smoke_check($after_overwrite_attempt->post_title === $before_resume_post->post_title && $after_overwrite_attempt->post_content === $before_resume_post->post_content, 'saved draft title and body survive a duplicate create_article call');
+smoke_check(LISUN_AI_Writer_Job_Repository::mark_retry((int) $resume_job, $old_resume_owner, 'lease_expired', 'simulate timeout', 0) === 'retry_wait', 'first worker stops owning job after simulated timeout');
+$new_resume_claim = LISUN_AI_Writer_Job_Repository::claim_next(300);
+smoke_check($new_resume_claim && (int) $new_resume_claim->id === (int) $resume_job && $new_resume_claim->lease_owner !== $old_resume_owner, 'new worker takes over the same job with a new lease token');
 $requests_before_resume = count($GLOBALS['aiw_smoke_http']);
-$resume_options = array_merge($resume_config, array(
+$old_resume_options = array_merge($resume_config, array(
     'job_id' => (int) $resume_job, 'attempt' => 1, 'product_id' => $product_id,
-    'requested_by' => 1, 'group_id' => 0, 'cycle_no' => 0,
+    'requested_by' => 1, 'group_id' => 0, 'cycle_no' => 0, 'lease_owner' => $old_resume_owner,
+));
+$stale_result = $generator->generate($product_id, 'zh', 'draft', 'manual', $old_resume_options);
+smoke_check(is_wp_error($stale_result) && $stale_result->get_error_code() === 'lease_lost', 'old worker returning after takeover is rejected with lease_lost');
+smoke_check(count($GLOBALS['aiw_smoke_http']) === $requests_before_resume, 'stale worker makes no API request after losing its lease');
+$after_stale_post = get_post($resume_draft);
+smoke_check($after_stale_post->post_title === $before_resume_post->post_title && $after_stale_post->post_content === $before_resume_post->post_content, 'stale worker cannot alter the draft title or body');
+$resume_options = array_merge($resume_config, array(
+    'job_id' => (int) $resume_job, 'attempt' => 2, 'product_id' => $product_id,
+    'requested_by' => 1, 'group_id' => 0, 'cycle_no' => 0, 'lease_owner' => $new_resume_claim->lease_owner,
 ));
 $resumed = $generator->generate($product_id, 'zh', 'draft', 'manual', $resume_options);
 smoke_check(is_array($resumed) && !empty($resumed['resumed']), 'retry with linked draft resumes from checkpoint');
@@ -297,20 +325,23 @@ smoke_check(strpos($last_resume_system, 'meta_title') !== false && strpos($last_
 $after_resume_post = get_post($resume_draft);
 smoke_check($after_resume_post->post_title === $before_resume_post->post_title && $after_resume_post->post_content === $before_resume_post->post_content, 'resume leaves linked draft title and body unchanged');
 smoke_check(get_post_meta($resume_draft, '_lisun_seo_status', true) !== '', 'resume completes the unfinished SEO metadata');
-smoke_check(LISUN_AI_Writer_Job_Repository::mark_succeeded((int) $resume_job, $resume_claim->lease_owner, (int) $resume_draft) === true, 'resumed job marks succeeded using existing checkpoint');
+smoke_check(LISUN_AI_Writer_Job_Repository::mark_succeeded((int) $resume_job, $new_resume_claim->lease_owner, (int) $resume_draft) === true, 'new owner marks succeeded using existing checkpoint');
 
 $edit_job = LISUN_AI_Writer_Job_Repository::enqueue(array(
     'group_id' => null, 'product_id' => $product_id, 'language' => 'zh', 'cycle_no' => null,
     'trigger_type' => 'manual', 'requested_by' => 1, 'provider' => 'openai', 'model' => 'gpt-4o-mini',
     'config' => $resume_config, 'max_attempts' => 3,
 ));
+$edit_claim = LISUN_AI_Writer_Job_Repository::claim_next(300);
+smoke_check($edit_claim && (int) $edit_claim->id === (int) $edit_job, 'edit-protection test job is claimed');
 $edit_draft = LISUN_AI_Writer_Post_Type::create_article(
     'Widget Testing Original Draft', '<p>Original generated body before human edit.</p>', $product_id, 'zh',
-    'draft', 'manual', array(), null, null, 'Widget Testing', (int) $edit_job, 0, 0, 1
+    'draft', 'manual', array(), null, null, 'Widget Testing', (int) $edit_job, 0, 0, 1, array(), $edit_claim->lease_owner
 );
 $human_title = 'Widget Testing Human Edited Title';
 $human_content = '<p>Human edited body that must never be overwritten.</p>';
 wp_update_post(array('ID' => $edit_draft, 'post_title' => $human_title, 'post_content' => $human_content, 'post_status' => 'draft'));
+LISUN_AI_Writer_Job_Repository::mark_retry((int) $edit_job, $edit_claim->lease_owner, 'lease_expired', 'simulate timeout', 0);
 $requests_before_edit_retry = count($GLOBALS['aiw_smoke_http']);
 $edit_run = LISUN_AI_Writer_Job_Service::run_next($generator);
 smoke_check(isset($edit_run['status']) && $edit_run['status'] === 'failed' && ($edit_run['error_code'] ?? '') === 'manual_edit_detected', 'retry halts with manual_edit_detected when the linked draft was edited');
@@ -328,10 +359,13 @@ $pending_job = LISUN_AI_Writer_Job_Repository::enqueue(array(
     'trigger_type' => 'manual', 'requested_by' => 1, 'provider' => 'openai', 'model' => 'gpt-4o-mini',
     'config' => $resume_config, 'max_attempts' => 3,
 ));
+$pending_claim = LISUN_AI_Writer_Job_Repository::claim_next(300);
+smoke_check($pending_claim && (int) $pending_claim->id === (int) $pending_job, 'pending-protection test job is claimed');
 $pending_draft = LISUN_AI_Writer_Post_Type::create_article(
     'Widget Testing Pending Draft', '<p>Unchanged generated body submitted for review.</p>', $product_id, 'zh',
-    'draft', 'manual', array(), null, null, 'Widget Testing', (int) $pending_job, 0, 0, 1
+    'draft', 'manual', array(), null, null, 'Widget Testing', (int) $pending_job, 0, 0, 1, array(), $pending_claim->lease_owner
 );
+LISUN_AI_Writer_Job_Repository::mark_retry((int) $pending_job, $pending_claim->lease_owner, 'lease_expired', 'simulate timeout', 0);
 wp_update_post(array('ID' => $pending_draft, 'post_status' => 'pending'));
 $requests_before_pending_retry = count($GLOBALS['aiw_smoke_http']);
 $pending_run = LISUN_AI_Writer_Job_Service::run_next($generator);
@@ -342,23 +376,29 @@ smoke_check(count($GLOBALS['aiw_smoke_http']) === $requests_before_pending_retry
 LISUN_AI_Writer_Job_Service::cancel_job($pending_job);
 
 // Completed group can be explicitly restarted into a new cycle.
-$restart_cycle = $scheduler->restart_completed_group($group_id);
-smoke_check($restart_cycle === 2, 'explicit restart advances a completed group to the next cycle');
+$other_due_group = LISUN_AI_Writer_Product_Group::create(array('name' => 'Other Due Group ' . wp_rand(), 'keywords' => 'Widget Testing'));
+$other_due_product = wp_insert_post(array('post_type' => 'products', 'post_status' => 'publish', 'post_title' => 'Other Due Product'));
+update_post_meta($other_due_product, 'product-no', 'OTHER-DUE-1');
+update_post_meta($other_due_product, 'product-description', 'Another due group for targeted restart testing.');
+LISUN_AI_Writer_Product_Group::add_product($other_due_group, $other_due_product);
+LISUN_AI_Writer_Product_Group::update($other_due_group, array(
+    'cron_enabled' => 1, 'cron_interval' => 'every10minutes', 'cron_max_posts' => 0,
+    'ai_provider' => 'openai', 'ai_model' => 'gpt-4o-mini', 'ai_temperature' => 0.2, 'ai_top_p' => 0.9, 'ai_max_tokens' => 4096,
+));
+$restart_result = LISUN_AI_Writer_Job_Service::restart_group_cycle($group_id, 1);
+smoke_check(is_array($restart_result) && (int) $restart_result['cycle_no'] === 2 && !empty($restart_result['queued']) && (int) $restart_result['job_id'] > 0, 'explicit restart advances to the next cycle and queues only its first product');
 $restarted_group = LISUN_AI_Writer_Product_Group::get($group_id);
 smoke_check($restarted_group && (int) $restarted_group->cycle_no === 2 && empty($restarted_group->cycle_completed_at_utc), 'restarted group is active for a new cycle');
-$cycle2_tick = $cron->execute();
-$cycle2_job = 0;
-$latest_cycle_job = $wpdb->get_row("SELECT id FROM {$wpdb->prefix}lisun_ai_writer_jobs ORDER BY id DESC LIMIT 1");
-if ($latest_cycle_job && (int) $latest_cycle_job->id > 0) {
-    $candidate = LISUN_AI_Writer_Job_Repository::get((int) $latest_cycle_job->id);
-    if ($candidate && (int) $candidate->cycle_no === 2 && $candidate->status === 'queued') {
-        $cycle2_job = (int) $candidate->id;
-    }
-}
-smoke_check($cycle2_job > 0, 'restarted cycle can enqueue its first product job');
+$cycle2_job = is_array($restart_result) ? (int) ($restart_result['job_id'] ?? 0) : 0;
+$cycle2_row = $cycle2_job ? LISUN_AI_Writer_Job_Repository::get($cycle2_job) : null;
+smoke_check($cycle2_row && (int) $cycle2_row->cycle_no === 2 && (int) $cycle2_row->group_id === (int) $group_id && $cycle2_row->status === 'queued', 'targeted restart job belongs to the restarted group and cycle');
+smoke_check(strpos((string) $restart_result['message'], 'Widget Testing Instrument') !== false && strpos((string) $restart_result['message'], '#' . $cycle2_job) !== false, 'restart feedback names the actual queued product and job');
+$other_group_jobs = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$wpdb->prefix}lisun_ai_writer_jobs WHERE group_id=%d", $other_due_group));
+smoke_check($other_group_jobs === 0, 'restarting one group does not enqueue another due group');
 if ($cycle2_job) {
     LISUN_AI_Writer_Job_Service::cancel_job($cycle2_job);
 }
+LISUN_AI_Writer_Product_Group::update($other_due_group, array('cron_enabled' => 0));
 
 // Existing queue work must be recovered/woken even when no group is due.
 wp_clear_scheduled_hook(LISUN_AI_Writer_Job_Service::WORKER_HOOK);

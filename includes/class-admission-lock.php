@@ -13,7 +13,7 @@ if (!defined('ABSPATH')) {
 
 class LISUN_AI_Writer_Admission_Lock {
 
-    private static $held = false;
+    private static $depth = 0;
 
     private static function name() {
         global $wpdb;
@@ -26,24 +26,31 @@ class LISUN_AI_Writer_Admission_Lock {
      */
     public static function acquire($timeout = 10) {
         global $wpdb;
-        if (self::$held) {
+        if (self::$depth > 0) {
+            self::$depth++;
             return true;
         }
         $got = $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, %d)', self::name(), max(0, (int) $timeout)));
-        self::$held = ((string) $got === '1');
-        return self::$held;
+        if ((string) $got === '1') {
+            self::$depth = 1;
+            return true;
+        }
+        return false;
     }
 
     public static function release() {
         global $wpdb;
-        if (!self::$held) {
+        if (self::$depth <= 0) {
+            return;
+        }
+        self::$depth--;
+        if (self::$depth > 0) {
             return;
         }
         $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', self::name()));
-        self::$held = false;
     }
 
     public static function is_held() {
-        return self::$held;
+        return self::$depth > 0;
     }
 }

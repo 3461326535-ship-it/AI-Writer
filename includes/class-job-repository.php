@@ -143,6 +143,19 @@ class LISUN_AI_Writer_Job_Repository {
      * Atomically claim one runnable job. Returns the claimed DB row or false.
      */
     public static function claim_next($lease_seconds = 1800) {
+        // Serialize with the article-write critical section. A worker whose
+        // lease just expired cannot be writing while a new owner is assigned.
+        if (!LISUN_AI_Writer_Admission_Lock::acquire(10)) {
+            return false;
+        }
+        try {
+            return self::claim_next_unlocked($lease_seconds);
+        } finally {
+            LISUN_AI_Writer_Admission_Lock::release();
+        }
+    }
+
+    private static function claim_next_unlocked($lease_seconds = 1800) {
         global $wpdb;
         $now_ts = time();
         $now = self::utc_now($now_ts);
@@ -185,6 +198,26 @@ class LISUN_AI_Writer_Job_Repository {
         return false;
     }
 
+    /**
+     * True only while this exact owner holds a live, unrecovered lease.
+     */
+    public static function owns_lease($id, $owner) {
+        if (empty($id) || !is_string($owner) || $owner === '') {
+            return false;
+        }
+        global $wpdb;
+        $table = self::table();
+        return (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT COUNT(*) FROM {$table}
+             WHERE id = %d AND status = %s AND lease_owner = %s
+               AND lease_expires_at_utc IS NOT NULL AND lease_expires_at_utc >= %s",
+            (int) $id,
+            self::STATUS_RUNNING,
+            $owner,
+            self::utc_now()
+        )) === 1;
+    }
+
     public static function renew_lease($id, $owner, $lease_seconds = 1800) {
         global $wpdb;
         $table = self::table();
@@ -224,17 +257,26 @@ class LISUN_AI_Writer_Job_Repository {
      * Checkpoint the draft ID as soon as it exists, before later SEO/mark-success
      * steps. Expired leases can then resume from the same post.
      */
-    public static function set_post_id($id, $post_id) {
+    public static function set_post_id($id, $post_id, $owner) {
         global $wpdb;
         $table = self::table();
-        return (int) $wpdb->query($wpdb->prepare(
+        if (!is_string($owner) || $owner === '') {
+            return false;
+        }
+        $updated = (int) $wpdb->query($wpdb->prepare(
             "UPDATE {$table} SET post_id = %d, updated_at_utc = %s
-             WHERE id = %d AND status = %s",
+             WHERE id = %d AND status = %s AND lease_owner = %s
+               AND lease_expires_at_utc IS NOT NULL AND lease_expires_at_utc >= %s",
             (int) $post_id,
             self::utc_now(),
             (int) $id,
-            self::STATUS_RUNNING
-        )) === 1;
+            self::STATUS_RUNNING,
+            $owner,
+            self::utc_now()
+        ));
+        // MySQL reports 0 affected rows when the same checkpoint is written
+        // again; that is still success while this owner's lease is live.
+        return $updated === 1 || self::owns_lease($id, $owner);
     }
 
     /**

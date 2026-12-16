@@ -168,6 +168,15 @@ $job_service = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-job-servi
 assert_true(substr_count($job_service, 'LISUN_AI_Writer_Admission_Lock::acquire') === 2 && substr_count($job_service, 'LISUN_AI_Writer_Admission_Lock::release') === 2, 'manual and scheduled admission both run under database lock');
 $post_type = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-post-type.php');
 assert_true(strpos($post_type, '_lisun_generated_title_hash') !== false && strpos($post_type, '_lisun_generated_content_hash') !== false, 'generated drafts checkpoint title/body fingerprints for edit detection');
+assert_true(strpos($post_type, '$existing_post_id') === false && strpos($post_type, 'article_checkpoint_exists') !== false, 'create_article no longer overwrites an existing job-linked draft');
+assert_true(strpos($post_type, 'owns_lease($job_id, $lease_owner)') !== false, 'create_article checks lease ownership before writing');
+$job_repo = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-job-repository.php');
+assert_true(strpos($job_repo, 'function owns_lease') !== false && strpos($job_repo, 'function claim_next_unlocked') !== false, 'lease ownership is fenced and claim_next shares the write lock');
+$admin_ajax = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-admin-ajax.php');
+$restart_start = strpos($admin_ajax, 'function ajax_restart_group_cycle');
+$restart_end = strpos($admin_ajax, 'function ajax_retry_job');
+$restart_handler = ($restart_start !== false && $restart_end !== false) ? substr($admin_ajax, $restart_start, $restart_end - $restart_start) : '';
+assert_true(strpos($restart_handler, 'restart_group_cycle') !== false && strpos($restart_handler, 'trigger_now') === false, 'restart handler enqueues only the selected group, not a global cron tick');
 
 echo "\n{$tests} checks, {$failed} failed\n";
 exit($failed ? 1 : 0);

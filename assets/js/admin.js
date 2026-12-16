@@ -863,7 +863,11 @@ jQuery(document).ready(function ($) {
                     $btn.prop('disabled', false);
                 }
             },
-            error: function() { alert(i18n.network_error || 'Network error'); $btn.prop('disabled', false); }
+            error: function(xhr) {
+                var msg = (xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message) || i18n.network_error || '网络错误';
+                alert(msg);
+                $btn.prop('disabled', false);
+            }
         });
     });
 
