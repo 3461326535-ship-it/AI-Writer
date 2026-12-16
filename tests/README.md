@@ -30,6 +30,12 @@ AIW_WP_ROOT=/path/to/disposable/wp php tests/wp-smoke.php
 
 脚本通过 WordPress `pre_http_request` 拦截请求、不访问真实 AI API。它会创建测试产品、分组、任务和草稿，因此只可用于一次性测试库。
 
+分类产品源模式还有一个独立回归脚本（可在 `wp-install.php` 后直接运行）：
+
+```bash
+AIW_WP_ROOT=/path/to/disposable/wp php tests/wp-category-fallback.php
+```
+
 ## v2.7 → v2.8 升级测试
 
 在一次性 WordPress 中先复制旧插件、运行 `tests/wp-upgrade-seed.php`，再替换为新插件并运行：

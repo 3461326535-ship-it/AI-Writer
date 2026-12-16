@@ -1,6 +1,11 @@
 <?php
 /**
- * Hard cost / job-count limits checked before starting a paid API call.
+ * Two separate gates:
+ * - check_budget(): spending check before every paid API call.
+ * - check_admission(): job-count + budget check before admitting a new job.
+ *
+ * An already admitted job must never be blocked merely because its own
+ * creation filled the daily/monthly job quota.
  */
 
 if (!defined('ABSPATH')) {
@@ -29,7 +34,7 @@ class LISUN_AI_Writer_Budget_Guard {
     /**
      * @return true|WP_Error
      */
-    public static function check() {
+    public static function check_budget() {
         $settings = new LISUN_AI_Writer_Settings();
         $p = self::periods();
 
@@ -56,6 +61,23 @@ class LISUN_AI_Writer_Budget_Guard {
             }
         }
 
+        return true;
+    }
+
+    /**
+     * Gate for admitting NEW jobs. Already admitted jobs only call
+     * check_budget() before their article/SEO provider requests.
+     *
+     * @return true|WP_Error
+     */
+    public static function check_admission() {
+        $budget = self::check_budget();
+        if (is_wp_error($budget)) {
+            return $budget;
+        }
+
+        $settings = new LISUN_AI_Writer_Settings();
+        $p = self::periods();
         foreach (array('daily' => array('daily_job_limit', $p['day_start_utc']), 'monthly' => array('monthly_job_limit', $p['month_start_utc'])) as $period => $rule) {
             $limit = (int) $settings->get($rule[0], 0);
             if ($limit > 0) {
@@ -71,5 +93,14 @@ class LISUN_AI_Writer_Budget_Guard {
         }
 
         return true;
+    }
+
+    /**
+     * Backwards-compatible paid-call guard name.
+     *
+     * @return true|WP_Error
+     */
+    public static function check() {
+        return self::check_budget();
     }
 }

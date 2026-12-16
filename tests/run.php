@@ -44,6 +44,18 @@ $validated = LISUN_AI_Writer_Content_Validator::validate_draft($parsed, $context
 assert_true(!is_wp_error($validated), 'well-formed grounded draft passes');
 assert_true(strpos($validated['html'], '<script') === false, 'validated HTML is sanitized');
 
+$with_concentration = $parsed;
+$with_concentration['html'] = $good_html . '<p>The concentration = 10 ppm in this test.</p>';
+assert_true(!is_wp_error(LISUN_AI_Writer_Content_Validator::validate_draft($with_concentration, $context)), 'prose containing "concentration =" is not mistaken for an event handler');
+
+$with_handler = $parsed;
+$with_handler['html'] = $good_html . '<img src="x" onerror = "alert(1)">';
+assert_same('unsafe_html', LISUN_AI_Writer_Content_Validator::validate_draft($with_handler, $context)->get_error_code(), 'real event-handler attribute is still rejected');
+
+$with_js_url = $parsed;
+$with_js_url['html'] = $good_html . '<a href="javascript:alert(1)">bad</a>';
+assert_same('unsafe_html', LISUN_AI_Writer_Content_Validator::validate_draft($with_js_url, $context)->get_error_code(), 'javascript URL in a tag is still rejected');
+
 $bad_script = $parsed;
 $bad_script['html'] = $good_html . '<script>alert(1)</script>';
 assert_same('unsafe_html', LISUN_AI_Writer_Content_Validator::validate_draft($bad_script, $context)->get_error_code(), 'executable HTML rejected');
@@ -139,6 +151,7 @@ assert_true(strpos($gemini, "x-goog-api-key") !== false, 'Gemini uses header aut
 $admin_js = file_get_contents(LISUN_AI_WRITER_DIR . 'assets/js/admin.js');
 assert_true(strpos($admin_js, "ai_provider: aiProvider") !== false, 'schedule save sends provider with model');
 assert_true(strpos($admin_js, "action: 'lisun_job_status'") !== false, 'generation waits through job status endpoint');
+assert_true(strpos($admin_js, "payload.code === 'already_generated'") !== false, 'AJAX 409 already_generated also offers explicit regeneration');
 $scheduler = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-group-scheduler.php');
 assert_true(strpos($scheduler, '$group->') === false, 'scheduler no longer reads arrays as objects');
 assert_true(strpos($scheduler, 'get_transient') === false, 'scheduler no longer uses racy transient locks');

@@ -158,7 +158,9 @@ abstract class LISUN_AI_Writer_AI_Provider {
         $this->last_request_attempts = 0;
         $this->last_request_http = 0;
 
-        $guard = LISUN_AI_Writer_Budget_Guard::check();
+        // Only spending is checked here. Job-count limits are an admission
+        // gate: a job that already consumed the last daily slot must finish.
+        $guard = LISUN_AI_Writer_Budget_Guard::check_budget();
         if (is_wp_error($guard)) {
             LISUN_AI_Writer_Logger::warning('API 调用被预算/任务上限拦截: ' . $guard->get_error_message(), $context);
             return $guard;

@@ -122,7 +122,11 @@ class LISUN_AI_Writer_Cron {
             return array(array('status' => 'disabled', 'message' => __('生成 worker 已暂停。', 'lisun-ai-writer')));
         }
 
-        $budget = LISUN_AI_Writer_Budget_Guard::check();
+        // Recover expired jobs and re-arm their worker even if this tick has
+        // no new due group/product to enqueue.
+        LISUN_AI_Writer_Job_Service::wake_existing_jobs();
+
+        $budget = LISUN_AI_Writer_Budget_Guard::check_admission();
         if (is_wp_error($budget)) {
             LISUN_AI_Writer_Logger::warning('Cron 跳过: ' . $budget->get_error_message());
             return array(array('status' => 'paused', 'message' => $budget->get_error_message()));

@@ -201,7 +201,19 @@ class LISUN_AI_Writer_Content_Validator {
         if (preg_match('/<h1\b/i', $html)) {
             return new WP_Error('unexpected_h1', __('正文中不应包含 H1；title 字段才是文章标题。', 'lisun-ai-writer'));
         }
-        if (preg_match('/<(script|style|iframe|object|embed|form)\b|on[a-z]+\s*=|javascript\s*:/i', $html)) {
+        // Inspect opening tags for event-handler attributes. Applying the
+        // `on...=` pattern to ordinary body text falsely flags words such as
+        // "concentration = 10 ppm" in technical prose.
+        $unsafe_tag = preg_match('/<(?:script|style|iframe|object|embed|form)\b/i', $html);
+        if (!$unsafe_tag && preg_match_all('/<[^>]+>/s', $html, $tags)) {
+            foreach ($tags[0] as $tag) {
+                if (preg_match('/(?:\s|\/)on[a-z]+\s*=|(?:javascript|vbscript)\s*:/i', $tag)) {
+                    $unsafe_tag = true;
+                    break;
+                }
+            }
+        }
+        if ($unsafe_tag) {
             return new WP_Error('unsafe_html', __('AI 输出包含不允许的可执行 HTML。', 'lisun-ai-writer'));
         }
 

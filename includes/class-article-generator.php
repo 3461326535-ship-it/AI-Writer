@@ -231,8 +231,10 @@ class LISUN_AI_Writer_Article_Generator {
         }
 
         update_post_meta($post_id, '_lisun_word_count', (int) $validated['word_count']);
-        update_post_meta($post_id, '_lisun_claims', wp_json_encode($validated['claims'], JSON_UNESCAPED_UNICODE));
-        update_post_meta($post_id, '_lisun_used_evidence_ids', wp_json_encode($validated['used_evidence_ids']));
+        // update_post_meta() unslashes its value. Slash JSON so escaped quotes
+        // and backslashes survive a round-trip through the metadata API.
+        update_post_meta($post_id, '_lisun_claims', wp_slash(wp_json_encode($validated['claims'], JSON_UNESCAPED_UNICODE)));
+        update_post_meta($post_id, '_lisun_used_evidence_ids', wp_slash(wp_json_encode($validated['used_evidence_ids'])));
         update_post_meta($post_id, '_lisun_provider', sanitize_key($provider_override = $options['provider'] ?? $settings->get_default_provider()));
         update_post_meta($post_id, '_lisun_model', sanitize_text_field($usage['model'] ?? ($model ?? '')));
         if (!empty($options['job_id'])) {

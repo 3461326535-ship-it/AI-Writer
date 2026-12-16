@@ -81,8 +81,9 @@ $settings->set_all(array(
     'pricing_rules' => array('openai' => array('gpt-4o-mini' => array('input' => 1, 'output' => 2))),
     'daily_budget_cny' => 0,
     'monthly_budget_cny' => 0,
-    'daily_job_limit' => 0,
-    'monthly_job_limit' => 0,
+    // Exactly one admitted job must still be allowed to make its paid calls.
+    'daily_job_limit' => 1,
+    'monthly_job_limit' => 1,
 ));
 
 $group_id = LISUN_AI_Writer_Product_Group::create(array('name' => 'Smoke Group ' . wp_rand(), 'keywords' => 'Widget Testing', 'description' => ''));
@@ -111,7 +112,7 @@ $article_payload = array(
     'title' => 'Widget Testing: A Practical Laboratory Guide',
     'html' => $good_html,
     'claims' => array(
-        array('text' => 'WT-100 measures response time from 1 ms to 500 ms', 'evidence_ids' => array('E3')),
+        array('text' => 'The "WT-100" measures response time from 1 ms to 500 ms', 'evidence_ids' => array('E3')),
         array('text' => 'The product model is WT-100', 'evidence_ids' => array('E2')),
     ),
     'used_evidence_ids' => array('E2', 'E3'),
@@ -176,6 +177,17 @@ smoke_check(get_post_meta($post_id, '_lisun_seo_status', true) === 'ai', 'SEO me
 smoke_check(get_post_meta($post_id, '_lisun_focus_keyword', true) === 'Widget Testing', 'focus keyword remains the deterministic target');
 smoke_check((int) get_post_meta($post_id, '_lisun_word_count', true) > 0, 'word count quality check was recorded');
 smoke_check(get_post_meta($post_id, '_lisun_provider', true) === 'openai', 'actual provider recorded on draft');
+$claims_meta = get_post_meta($post_id, '_lisun_claims', true);
+$decoded_claims = json_decode($claims_meta, true);
+smoke_check(is_array($decoded_claims) && isset($decoded_claims[0]['text']) && strpos($decoded_claims[0]['text'], '"WT-100"') !== false, 'claim JSON with escaped quotes round-trips through postmeta');
+
+// A newly admitted job already counts toward the quota; it must still finish.
+$second_product = wp_insert_post(array('post_type' => 'products', 'post_status' => 'publish', 'post_title' => 'Quota Product'));
+update_post_meta($second_product, 'product-no', 'QP-2');
+update_post_meta($second_product, 'product-description', 'A second product used by the quota regression test.');
+$quota_block = LISUN_AI_Writer_Job_Service::enqueue_manual($second_product, 'en');
+smoke_check(is_wp_error($quota_block) && $quota_block->get_error_code() === 'job_limit_exceeded', 'admission quota blocks the next new job');
+$settings->set_all(array('daily_job_limit' => 0, 'monthly_job_limit' => 0, 'article_min_words' => 100));
 
 global $wpdb;
 $calls_table = LISUN_AI_Writer_DB::table(LISUN_AI_Writer_DB::TABLE_API_CALLS);
@@ -205,6 +217,44 @@ smoke_check(is_array($manual_force) && !empty($manual_force['job_id']), 'explici
 $again = LISUN_AI_Writer_Job_Service::enqueue_manual($product_id, 'en', array('force' => true));
 smoke_check(is_array($again) && !empty($again['existing']) && (int) $again['job_id'] === (int) $manual_force['job_id'], 'double click returns same active job instead of duplicating');
 LISUN_AI_Writer_Job_Service::cancel_job($manual_force['job_id']);
+
+// Existing queue work must be recovered/woken even when no group is due.
+wp_clear_scheduled_hook(LISUN_AI_Writer_Job_Service::WORKER_HOOK);
+$orphan = LISUN_AI_Writer_Job_Repository::enqueue(array(
+    'product_id' => $second_product,
+    'language' => 'zh',
+    'trigger_type' => 'manual',
+    'requested_by' => 1,
+    'provider' => 'openai',
+    'model' => 'gpt-4o-mini',
+    'config' => array('language' => 'zh', 'provider' => 'openai', 'model' => 'gpt-4o-mini'),
+    'max_attempts' => 3,
+));
+smoke_check(is_int($orphan), 'orphan queued job inserted for wake test');
+smoke_check(wp_next_scheduled(LISUN_AI_Writer_Job_Service::WORKER_HOOK) === false, 'no worker event is scheduled before the periodic tick');
+$cron->execute();
+smoke_check(wp_next_scheduled(LISUN_AI_Writer_Job_Service::WORKER_HOOK) !== false, 'periodic tick re-arms worker for an existing queued job even without due groups');
+$claimed_orphan = LISUN_AI_Writer_Job_Repository::claim_next(300);
+smoke_check($claimed_orphan && (int) $claimed_orphan->id === (int) $orphan, 'orphan job can be claimed');
+$jobs_table = LISUN_AI_Writer_DB::table(LISUN_AI_Writer_DB::TABLE_JOBS);
+$wpdb->update($jobs_table, array('lease_expires_at_utc' => '2000-01-01 00:00:00'), array('id' => (int) $orphan));
+wp_clear_scheduled_hook(LISUN_AI_Writer_Job_Service::WORKER_HOOK);
+$cron->execute();
+$orphan_after = LISUN_AI_Writer_Job_Repository::get($orphan);
+smoke_check($orphan_after && $orphan_after->status === 'retry_wait', 'periodic tick recovers an expired running lease');
+smoke_check(wp_next_scheduled(LISUN_AI_Writer_Job_Service::WORKER_HOOK) !== false, 'periodic tick re-arms worker for a recovered job');
+LISUN_AI_Writer_Job_Service::cancel_job($orphan);
+wp_clear_scheduled_hook(LISUN_AI_Writer_Job_Service::WORKER_HOOK);
+
+// Processed status set must match the server's duplicate predicate.
+$private_id = wp_insert_post(array('post_type' => 'post', 'post_status' => 'private', 'post_title' => 'Private product article'));
+update_post_meta($private_id, '_lisun_product_id', $second_product);
+update_post_meta($private_id, '_lisun_language', 'en');
+$future_id = wp_insert_post(array('post_type' => 'post', 'post_status' => 'future', 'post_title' => 'Scheduled product article', 'post_date' => gmdate('Y-m-d H:i:s', time() + 86400)));
+update_post_meta($future_id, '_lisun_product_id', $second_product);
+update_post_meta($future_id, '_lisun_language', 'en');
+$processed_ids = (new LISUN_AI_Writer_Product_Fetcher())->get_processed_product_ids('en');
+smoke_check(in_array((int) $second_product, $processed_ids, true), 'processed-ID query includes private/future articles so JS offers regeneration');
 
 // Sanitizer and media shortcode checks use the real WordPress implementations.
 $dirty = '<h2>Heading</h2><p onclick="evil()">Body</p><script>alert(1)</script><a href="javascript:alert(1)">bad</a>';

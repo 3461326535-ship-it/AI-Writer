@@ -380,13 +380,38 @@ class LISUN_AI_Writer_Job_Repository {
         return !empty($found);
     }
 
+    /**
+     * Earliest available_at of any queued/retry job, including future retries.
+     * Used by the recurring tick to re-arm the worker after a lost event.
+     */
+    public static function next_available_at() {
+        global $wpdb;
+        $table = self::table();
+        $value = $wpdb->get_var($wpdb->prepare(
+            "SELECT MIN(available_at_utc) FROM {$table}
+             WHERE status IN (%s,%s) AND attempt < max_attempts",
+            self::STATUS_QUEUED,
+            self::STATUS_RETRY
+        ));
+        return $value ?: null;
+    }
+
+    /**
+     * Whether any member product of this group has an unresolved job.
+     * Deliberately ignores jobs.group_id: manual jobs and jobs admitted by a
+     * different group also block this product, so the group must not declare
+     * its cycle complete while such a job is still unresolved.
+     */
     public static function has_active_for_group($group_id, $language = '') {
         global $wpdb;
         $table = self::table();
-        $sql = "SELECT id FROM {$table} WHERE group_id = %d AND active_key IS NOT NULL";
+        $gp_table = LISUN_AI_Writer_DB::table(LISUN_AI_Writer_DB::TABLE_GROUP_PRODUCTS);
+        $sql = "SELECT j.id FROM {$table} j
+                INNER JOIN {$gp_table} gp ON gp.product_id = j.product_id
+                WHERE gp.group_id = %d AND j.active_key IS NOT NULL";
         $args = array((int) $group_id);
         if ($language !== '') {
-            $sql .= " AND language = %s";
+            $sql .= " AND j.language = %s";
             $args[] = $language;
         }
         $sql .= " LIMIT 1";

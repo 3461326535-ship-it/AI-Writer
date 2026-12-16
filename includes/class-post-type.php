@@ -271,7 +271,7 @@ class LISUN_AI_Writer_Post_Type {
             $tracking['_lisun_cycle_no'] = (int) $cycle_no;
         }
         if (!empty($api_usage)) {
-            $tracking['_lisun_api_usage'] = wp_json_encode($api_usage);
+            $tracking['_lisun_api_usage'] = wp_slash(wp_json_encode($api_usage));
         }
 
         $existing_post_id = 0;
@@ -317,15 +317,11 @@ class LISUN_AI_Writer_Post_Type {
             return new WP_Error('post_create_failed', __('写入文章草稿失败。', 'lisun-ai-writer'));
         }
 
-        if (!$category_id) {
-            $category_id = (int) $settings_obj->get('article_category_id', 0);
-            if (!$category_id && !$is_news) {
-                $category_id = (int) get_option('default_category', 0);
-            }
-        }
-
-        // 3. 设置分类（使用显式配置/WordPress 默认分类，不再盲取第一个分类）
+        // 3. 设置分类（显式配置/默认分类；分类产品模式下绝不能把文章归入产品源分类）
         if ($is_news) {
+            if (!$category_id) {
+                $category_id = (int) $settings_obj->get('article_category_id', 0);
+            }
             // news 分类 (taxonomy: new)
             if ($category_id) {
                 wp_set_post_terms($post_id, array((int) $category_id), 'new');
@@ -336,11 +332,47 @@ class LISUN_AI_Writer_Post_Type {
                 }
             }
         } else {
-            // post 分类 (taxonomy: category)
-            if ($category_id) {
+            $category_id = $category_id ? (int) $category_id : (int) $settings_obj->get('article_category_id', 0);
+            $blocked = array();
+            if (LISUN_AI_Writer_Settings::is_category_product_source_static()) {
+                $source_cat_id = (int) LISUN_AI_Writer_Settings::get_product_source_category_id_static();
+                if ($source_cat_id) {
+                    $blocked[] = $source_cat_id;
+                    $children = get_term_children($source_cat_id, 'category');
+                    if (!is_wp_error($children)) {
+                        $blocked = array_merge($blocked, array_map('intval', (array) $children));
+                    }
+                }
+            }
+
+            if ($category_id && in_array((int) $category_id, $blocked, true)) {
+                $category_id = 0;
+            }
+            if (!$category_id) {
+                $default_category = (int) get_option('default_category', 0);
+                if ($default_category && !in_array($default_category, $blocked, true)) {
+                    $category_id = $default_category;
+                } else {
+                    $terms = get_terms(array(
+                        'taxonomy'   => 'category',
+                        'hide_empty' => false,
+                        'number'     => 1,
+                        'exclude'    => $blocked,
+                    ));
+                    $category_id = (!empty($terms) && !is_wp_error($terms)) ? (int) $terms[0]->term_id : -1;
+                }
+            }
+
+            if ($category_id > 0) {
                 wp_set_post_categories($post_id, array((int) $category_id));
-            } else {
-                // No configured/default category: leave the post's category empty.
+            } elseif ($category_id === -1) {
+                // An explicit removal is required: wp_insert_post assigned the
+                // default category, which in this mode is the product source.
+                wp_set_post_terms($post_id, array(), 'category', false);
+                LISUN_AI_Writer_Logger::warning(
+                    '分类产品模式下没有可用文章分类，草稿已清空分类；请在设置中选择非产品源的文章分类。',
+                    array('post_id' => $post_id)
+                );
             }
         }
 
@@ -376,7 +408,7 @@ class LISUN_AI_Writer_Post_Type {
         update_post_meta($post_id, '_lisun_generated_at', current_time('mysql'));
         update_post_meta($post_id, '_lisun_generated_by', $generated_by);
         if (!empty($api_usage)) {
-            update_post_meta($post_id, '_lisun_api_usage', wp_json_encode($api_usage));
+            update_post_meta($post_id, '_lisun_api_usage', wp_slash(wp_json_encode($api_usage)));
         }
 
         // 7. 在产品上关联这篇文章

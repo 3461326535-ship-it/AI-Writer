@@ -823,6 +823,9 @@ class LISUN_AI_Writer_Admin_Pages {
             $scheduler = new LISUN_AI_Writer_Group_Scheduler();
             $cron = new LISUN_AI_Writer_Cron($this->generator, $scheduler);
             $cron->reschedule();
+            if ($settings->get('worker_enabled', true)) {
+                LISUN_AI_Writer_Job_Service::wake_existing_jobs();
+            }
         }
 
         $options   = $settings->get_all();

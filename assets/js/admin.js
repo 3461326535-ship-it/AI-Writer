@@ -28,36 +28,47 @@ jQuery(document).ready(function ($) {
             return;
         }
 
-        $btn.addClass('generating').find('.dashicons').addClass('spin');
-        $btn.prop('disabled', true);
-        $result.removeClass('success error').html('<em>' + (i18n.queued || 'Queued...') + '</em>');
+        function sendGenerate(sendForce) {
+            $btn.addClass('generating').find('.dashicons').addClass('spin');
+            $btn.prop('disabled', true);
+            $result.removeClass('success error').html('<em>' + (i18n.queued || 'Queued...') + '</em>');
 
-        $.ajax({
-            url: ajaxUrl,
-            type: 'POST',
-            dataType: 'json',
-            data: {
-                action: 'lisun_generate_article',
-                nonce: ajaxNonce,
-                product_id: productId, language: language, force: force ? 1 : 0
-            },
-            success: function (resp) {
-                if (resp.success) {
-                    $result.removeClass('success error').html('<em>' + (i18n.queued || 'Queued...') + '</em>');
-                    pollJob(resp.data.job_id, productId, $result, $btn, 0);
-                } else {
-                    $result.addClass('error').text((i18n.error || 'Error: ') + (resp.data && resp.data.message || ''));
+            $.ajax({
+                url: ajaxUrl,
+                type: 'POST',
+                dataType: 'json',
+                data: {
+                    action: 'lisun_generate_article',
+                    nonce: ajaxNonce,
+                    product_id: productId, language: language, force: sendForce ? 1 : 0
+                },
+                success: function (resp) {
+                    if (resp.success) {
+                        $result.removeClass('success error').html('<em>' + (i18n.queued || 'Queued...') + '</em>');
+                        pollJob(resp.data.job_id, productId, $result, $btn, 0);
+                    } else {
+                        $result.addClass('error').text((i18n.error || 'Error: ') + (resp.data && resp.data.message || ''));
+                        $btn.removeClass('generating').find('.dashicons').removeClass('spin');
+                        $btn.prop('disabled', false);
+                    }
+                },
+                error: function (xhr) {
+                    var payload = xhr.responseJSON && xhr.responseJSON.data ? xhr.responseJSON.data : {};
+                    if (payload.code === 'already_generated' && !sendForce) {
+                        if (confirm(i18n.confirm_regenerate || '该产品此语言已经生成过文章。仍要新建一篇草稿吗？')) {
+                            sendGenerate(true);
+                            return;
+                        }
+                    }
+                    var msg = payload.message ? payload.message : (i18n.network_error || 'Network error');
+                    $result.addClass('error').text((i18n.error || 'Error: ') + msg);
                     $btn.removeClass('generating').find('.dashicons').removeClass('spin');
                     $btn.prop('disabled', false);
                 }
-            },
-            error: function (xhr) {
-                var msg = xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message ? xhr.responseJSON.data.message : (i18n.network_error || 'Network error');
-                $result.addClass('error').text((i18n.error || 'Error: ') + msg);
-                $btn.removeClass('generating').find('.dashicons').removeClass('spin');
-                $btn.prop('disabled', false);
-            }
-        });
+            });
+        }
+
+        sendGenerate(force);
     });
 
     function pollJob(jobId, productId, $result, $btn, attempts) {

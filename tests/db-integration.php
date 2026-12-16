@@ -220,5 +220,36 @@ $budget=LISUN_AI_Writer_Budget_Guard::check();
 check(is_wp_error($budget)&&$budget->get_error_code()==='budget_exceeded','budget guard blocks before next paid call when spent exceeds daily cap');
 $err=$budget->get_error_data(); check(!empty($err['retry_at'])&&$err['retry_at']>time(),'budget block reports next reset time');
 
+// ---------- Admission quota is separate from paid-call budget ----------
+$wpdb->query("TRUNCATE TABLE `{$wpdb->prefix}lisun_ai_writer_jobs`");
+LISUN_AI_Writer_Settings::$data = array(
+    'pricing_rules' => array(),
+    'pricing_openai' => 10,
+    'daily_budget_cny' => 100,
+    'monthly_budget_cny' => 0,
+    'daily_job_limit' => 1,
+    'monthly_job_limit' => 0,
+);
+check(LISUN_AI_Writer_Budget_Guard::check_admission() === true, 'first job under daily quota is admitted');
+$admitted=LISUN_AI_Writer_Job_Repository::enqueue(array('product_id'=>505,'language'=>'en','max_attempts'=>2));
+check(is_int($admitted)&&$admitted>0,'admitted job is inserted');
+$admission=LISUN_AI_Writer_Budget_Guard::check_admission();
+check(is_wp_error($admission)&&$admission->get_error_code()==='job_limit_exceeded','job-count limit blocks only the next admission');
+check(LISUN_AI_Writer_Budget_Guard::check_budget() === true, 'paid-call budget check stays open for the already admitted job at quota');
+$admitted_claim=LISUN_AI_Writer_Job_Repository::claim_next(300);
+check($admitted_claim && (int)$admitted_claim->id===$admitted,'already admitted job can still be claimed at quota');
+
+// A manual or other-group active job on a member product must delay group completion.
+$wpdb->query("TRUNCATE TABLE `{$wpdb->prefix}lisun_ai_writer_jobs`");
+$wpdb->insert($wpdb->prefix.'lisun_ai_writer_group_products',array('group_id'=>88,'product_id'=>606));
+$external_job=LISUN_AI_Writer_Job_Repository::enqueue(array('group_id'=>null,'product_id'=>606,'language'=>'en','trigger_type'=>'manual','max_attempts'=>2));
+check(is_int($external_job),'manual job for group member is queued');
+check(LISUN_AI_Writer_Job_Repository::has_active_for_group(88,'en') === true,'member-product manual job blocks this group from declaring completion');
+$ext_claim=LISUN_AI_Writer_Job_Repository::claim_next(300);
+LISUN_AI_Writer_Job_Repository::mark_failed($external_job,$ext_claim->lease_owner,'failed','test failure');
+check(LISUN_AI_Writer_Job_Repository::has_active_for_group(88,'en') === true,'failed unresolved member job still blocks group completion');
+LISUN_AI_Writer_Job_Repository::cancel($external_job);
+check(LISUN_AI_Writer_Job_Repository::has_active_for_group(88,'en') === false,'cancelled external job no longer blocks group');
+
 echo "\n{$tests} DB checks, {$failed} failed\n";
 exit($failed ? 1 : 0);

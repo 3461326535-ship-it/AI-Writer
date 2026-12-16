@@ -236,7 +236,7 @@ class LISUN_AI_Writer_Product_Fetcher {
             WHERE pm.meta_key = '_lisun_product_id'
               AND pm.meta_value > 0
               AND p.post_type = %s
-              AND p.post_status IN ('publish','draft','pending')
+              AND p.post_status IN ('publish','draft','pending','private','future')
         ";
         $query_args = array(lisun_ai_writer_get_post_type());
 

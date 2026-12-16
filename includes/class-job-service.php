@@ -131,6 +131,10 @@ class LISUN_AI_Writer_Job_Service {
         if (empty($args['force']) && $fetcher->is_product_processed((int) $product_id, $language)) {
             return new WP_Error('already_generated', __('该产品此语言已经生成过文章；如需再生成一篇新草稿，请明确确认重新生成。', 'lisun-ai-writer'));
         }
+        $admission = LISUN_AI_Writer_Budget_Guard::check_admission();
+        if (is_wp_error($admission)) {
+            return $admission;
+        }
 
         $cycle_no = 1;
         $config = self::build_config(null, $language, $cycle_no);
@@ -185,6 +189,11 @@ class LISUN_AI_Writer_Job_Service {
         $cycle_no = max(1, (int) ($group['cycle_no'] ?? 1));
         if (!empty($group['cycle_completed_at_utc'])) {
             return null;
+        }
+
+        $admission = LISUN_AI_Writer_Budget_Guard::check_admission();
+        if (is_wp_error($admission)) {
+            return $admission;
         }
 
         $config = self::build_config($group, $language, $cycle_no);
@@ -304,6 +313,27 @@ class LISUN_AI_Writer_Job_Service {
             return true;
         }
         wp_schedule_single_event(time(), self::WORKER_HOOK);
+        return true;
+    }
+
+    /**
+     * Recover expired leases and make sure an existing queued/retry job has a
+     * future worker event even when the previous single event was lost or the
+     * worker was disabled when it fired.
+     */
+    public static function wake_existing_jobs() {
+        $settings = new LISUN_AI_Writer_Settings();
+        if (!$settings->get('worker_enabled', true)) {
+            return false;
+        }
+        LISUN_AI_Writer_Job_Repository::recover_expired();
+        $next = LISUN_AI_Writer_Job_Repository::next_available_at();
+        if (!$next) {
+            return false;
+        }
+        $next_ts = strtotime($next . ' UTC');
+        $delay = $next_ts === false ? 0 : max(0, $next_ts - time());
+        self::schedule_worker($delay);
         return true;
     }
 
