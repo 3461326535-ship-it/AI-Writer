@@ -52,6 +52,10 @@ $with_handler = $parsed;
 $with_handler['html'] = $good_html . '<img src="x" onerror = "alert(1)">';
 assert_same('unsafe_html', LISUN_AI_Writer_Content_Validator::validate_draft($with_handler, $context)->get_error_code(), 'real event-handler attribute is still rejected');
 
+$with_url_attr = $parsed;
+$with_url_attr['html'] = $good_html . '<p><a href="https://example.test/docs/online=1">Reference docs</a></p>';
+assert_true(!is_wp_error(LISUN_AI_Writer_Content_Validator::validate_draft($with_url_attr, $context)), 'URL attribute containing /online= is not mistaken for an event handler');
+
 $with_js_url = $parsed;
 $with_js_url['html'] = $good_html . '<a href="javascript:alert(1)">bad</a>';
 assert_same('unsafe_html', LISUN_AI_Writer_Content_Validator::validate_draft($with_js_url, $context)->get_error_code(), 'javascript URL in a tag is still rejected');

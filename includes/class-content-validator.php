@@ -201,19 +201,7 @@ class LISUN_AI_Writer_Content_Validator {
         if (preg_match('/<h1\b/i', $html)) {
             return new WP_Error('unexpected_h1', __('正文中不应包含 H1；title 字段才是文章标题。', 'lisun-ai-writer'));
         }
-        // Inspect opening tags for event-handler attributes. Applying the
-        // `on...=` pattern to ordinary body text falsely flags words such as
-        // "concentration = 10 ppm" in technical prose.
-        $unsafe_tag = preg_match('/<(?:script|style|iframe|object|embed|form)\b/i', $html);
-        if (!$unsafe_tag && preg_match_all('/<[^>]+>/s', $html, $tags)) {
-            foreach ($tags[0] as $tag) {
-                if (preg_match('/(?:\s|\/)on[a-z]+\s*=|(?:javascript|vbscript)\s*:/i', $tag)) {
-                    $unsafe_tag = true;
-                    break;
-                }
-            }
-        }
-        if ($unsafe_tag) {
+        if (self::has_unsafe_markup($html)) {
             return new WP_Error('unsafe_html', __('AI 输出包含不允许的可执行 HTML。', 'lisun-ai-writer'));
         }
 
@@ -292,6 +280,52 @@ class LISUN_AI_Writer_Content_Validator {
             'used_evidence_ids' => $used,
             'word_count'        => $word_count,
         );
+    }
+
+    /**
+     * Inspect real element/attribute names via the HTML parser instead of
+     * matching "on...=" against body text or quoted attribute values.
+     */
+    private static function has_unsafe_markup($html) {
+        if (!class_exists('DOMDocument')) {
+            // Conservative fallback for old PHP builds without ext-dom.
+            return (bool) preg_match('/<(?:script|style|iframe|object|embed|form)\b|<[^>]*(?:\s|\/)on[a-z]+\s*=/i', $html);
+        }
+
+        $previous = libxml_use_internal_errors(true);
+        $doc = new DOMDocument('1.0', 'UTF-8');
+        $loaded = $doc->loadHTML('<html><head><meta charset="utf-8"></head><body>' . $html . '</body></html>');
+        if (!$loaded) {
+            libxml_clear_errors();
+            libxml_use_internal_errors($previous);
+            return true;
+        }
+
+        $blocked_tags = array('script', 'style', 'iframe', 'object', 'embed', 'form');
+        $unsafe = false;
+        foreach ($doc->getElementsByTagName('*') as $element) {
+            if (in_array(strtolower($element->nodeName), $blocked_tags, true)) {
+                $unsafe = true;
+                break;
+            }
+            if (!$element->hasAttributes()) {
+                continue;
+            }
+            foreach ($element->attributes as $attribute) {
+                if (strpos(strtolower($attribute->nodeName), 'on') === 0) {
+                    $unsafe = true;
+                    break 2;
+                }
+                $value = html_entity_decode((string) $attribute->nodeValue, ENT_QUOTES, 'UTF-8');
+                if (preg_match('/^\s*(?:javascript|vbscript)\s*:/i', $value)) {
+                    $unsafe = true;
+                    break 2;
+                }
+            }
+        }
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+        return $unsafe;
     }
 
     /**
