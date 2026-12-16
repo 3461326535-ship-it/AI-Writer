@@ -105,6 +105,20 @@ assert_same(1, substr_count($out, 'lisun-ai-product-link'), 'one contextual inte
 assert_same(2, substr_count($out, '<a '), 'existing anchor preserved and exactly one new link added');
 assert_true(strpos($out, '<a href="https://example.test/old"><a') === false && strpos($out, 'lisun-ai-product-link"><a') === false, 'no nested anchors');
 assert_true(strpos($out, '<h2>test widget</h2>') !== false, 'heading left untouched');
+$two_html = '<div class="lisun-ai-article"><p>Widget Test is repeatable. A second widget test confirms the setup.</p><p>A third widget test stays unlinked.</p></div>';
+$two_out = LISUN_AI_Writer_Post_Type::add_internal_links($two_html, 'widget test', 'https://example.test/product');
+assert_same(2, substr_count($two_out, 'lisun-ai-product-link'), 'keyword gets exactly two contextual links when enough occurrences exist');
+assert_same(2, substr_count($two_out, '>Widget Test</a>') + substr_count($two_out, '>widget test</a>'), 'both contextual links preserve the original matched casing');
+assert_same(strip_tags($two_html), strip_tags($two_out), 'inserting two links does not alter article text');
+assert_same($two_out, LISUN_AI_Writer_Post_Type::add_internal_links($two_out, 'widget test', 'https://example.test/product'), 'second pass is idempotent and does not add a third contextual link');
+assert_true(strpos($two_out, 'A third <a href="https://example.test/product" class="lisun-ai-product-link">widget test</a> stays unlinked.') !== false, 'for two links the second goes to the last eligible occurrence near the article end');
+assert_true(strpos($two_out, 'A second widget test confirms') !== false, 'middle occurrences stay unlinked when two slots are spread first-to-last');
+$spaced_html = '<div class="lisun-ai-article"><h2>便携式X射线光谱仪标题</h2><p>这款便携式 X 射线光谱仪适用于现场检测。</p><div class="wp-caption"><p class="wp-caption-text">便携式X射线光谱仪说明</p></div></div>';
+$spaced_out = LISUN_AI_Writer_Post_Type::add_internal_links($spaced_html, '便携式X射线光谱仪', 'https://example.test/product-cn');
+assert_same(1, substr_count($spaced_out, 'lisun-ai-product-link'), 'whitespace-tolerant keyword match inserts one contextual link');
+assert_true(strpos($spaced_out, '<a href="https://example.test/product-cn" class="lisun-ai-product-link">便携式 X 射线光谱仪</a>') !== false, 'inserted Chinese link preserves the visible spacing from the article text');
+assert_true(strpos($spaced_out, '<h2>便携式X射线光谱仪标题</h2>') !== false, 'whitespace fallback still leaves headings untouched');
+assert_true(strpos($spaced_out, '<p class="wp-caption-text">便携式X射线光谱仪说明</p>') !== false, 'media caption text is not turned into an inline keyword link');
 
 // ---------- Provider key rotation ----------
 class Test_AI_Provider extends LISUN_AI_Writer_AI_Provider {
@@ -180,6 +194,61 @@ assert_true(strpos($restart_handler, 'restart_group_cycle') !== false && strpos(
 $fetcher = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-product-fetcher.php');
 assert_true(strpos($fetcher, "j.language = %s AND j.group_id = %d AND j.cycle_no = %d AND j.status = 'succeeded'") !== false, 'succeeded-cycle dedupe is scoped to the scheduled group');
 assert_true(strpos($fetcher, "j.language = %s AND j.active_key IS NOT NULL") !== false, 'active-job dedupe remains cross-group');
+
+// ---------- Theme ACF field synchronization ----------
+if (!function_exists('acf_get_field_groups')) {
+    function acf_get_field_groups($args) { return $GLOBALS['test_acf_field_groups'] ?? array(); }
+    function acf_get_fields($group_key) { return $GLOBALS['test_acf_field_defs'][$group_key] ?? array(); }
+    function update_field($key, $value, $post_id) {
+        $GLOBALS['test_acf_updates'][] = array('key' => $key, 'value' => $value, 'post_id' => $post_id);
+        return true;
+    }
+}
+$GLOBALS['test_acf_field_groups'] = array(array('key' => 'group_theme_article'), array('key' => 'group_theme_seo'));
+$GLOBALS['test_acf_field_defs'] = array(
+    'group_theme_article' => array(
+        array('key' => 'field_theme_articles_text', 'name' => 'articles-text'),
+        array('key' => 'field_theme_articles_image', 'name' => 'articles-image'),
+    ),
+    'group_theme_seo' => array(
+        array('key' => 'field_theme_seo_title', 'name' => 'title'),
+        array('key' => 'field_theme_seo_keywords', 'name' => 'keywords'),
+        array('key' => 'field_theme_seo_description', 'name' => 'description'),
+    ),
+);
+$GLOBALS['test_acf_updates'] = array();
+LISUN_AI_Writer_Post_Type::sync_theme_acf_seo_fields(4242, array(
+    'meta_title' => 'Theme SEO title', 'focus_keyword' => 'Theme keyword', 'meta_description' => 'Theme SEO description',
+));
+$acf_updates = $GLOBALS['test_acf_updates'];
+assert_same(3, count($acf_updates), 'theme ACF SEO sync writes title, keywords, description when fields exist');
+assert_same('Theme SEO title', $acf_updates[0]['value'] ?? null, 'theme ACF title receives generated meta title');
+assert_same('Theme keyword', $acf_updates[1]['value'] ?? null, 'theme ACF keywords receives generated focus keyword');
+assert_same('Theme SEO description', $acf_updates[2]['value'] ?? null, 'theme ACF description receives generated meta description');
+assert_same('field_theme_seo_title', $acf_updates[0]['key'] ?? null, 'theme ACF field is updated by its registered field key');
+assert_same(4242, $acf_updates[0]['post_id'] ?? null, 'theme ACF sync targets the generated post');
+assert_true(strpos($post_type, "update_theme_acf_field('articles-text', \$content, \$post_id)") !== false, 'standard post content is mirrored to the theme articles-text ACF field when present');
+assert_true(strpos($post_type, "update_theme_acf_field('articles-image', (int) \$image_id, \$post_id)") !== false, 'standard post cover is mirrored to the theme articles-image ACF field when present');
+assert_true(strpos($post_type, 'class="lisun-ai-article"') !== false, 'generated article HTML is wrapped in its isolated presentation scope');
+$media_php = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-media.php');
+assert_true(strpos($media_php, "wp_get_attachment_image(\$attachment_id, 'medium'") !== false, 'generated product image uses the theme archive medium size');
+assert_true(strpos($media_php, "class=\"wp-caption aligncenter\"") !== false && strpos($media_php, 'style="width: 410px"') !== false, 'generated image uses legacy centered caption geometry');
+assert_true(strpos($media_php, "class=\"video\" data-url=") !== false && strpos($media_php, 'sddefault.jpg') !== false, 'YouTube video renders the theme click-to-play thumbnail contract');
+$article_video_js = file_get_contents(LISUN_AI_WRITER_DIR . 'assets/js/article-video.js');
+assert_true(strpos($article_video_js, '.lisun-ai-article .video[data-url]') !== false && strpos($article_video_js, "closest('.news_detail_tabs')") !== false, 'fallback click-to-play script skips the LISUN theme container it must not double-bind');
+$article_css = file_get_contents(LISUN_AI_WRITER_DIR . 'assets/css/article.css');
+assert_true(strpos($article_css, 'all: revert !important') !== false, 'generated heading styles are isolated with an all-revert reset');
+assert_true(strpos($article_css, '.lisun-ai-article ul {') !== false && strpos($article_css, 'list-style-type: disc !important;') !== false, 'top-level generated unordered lists explicitly use disc markers');
+assert_true(strpos($article_css, '.lisun-ai-article ul ul {') !== false && strpos($article_css, 'list-style-type: circle !important;') !== false, 'nested generated unordered lists explicitly use circle markers');
+assert_true(strpos($article_css, '.lisun-ai-article ul ul ul {') !== false && strpos($article_css, 'list-style-type: square !important;') !== false, 'third-level generated unordered lists explicitly use square markers');
+assert_true(strpos($post_type, "wp_set_post_terms(\$post_id, array(\$model_tag), 'post_tag', true)") !== false && strpos($post_type, "get_product_model_name(\$product_id)") !== false, 'generated articles are tagged with the product model on creation');
+assert_true(strpos($post_type, 'preferred_news_term_id') !== false && strpos($post_type, "get_term_by('slug', \$slug, 'new')") !== false, 'generated news prefers the configured Technology News taxonomy term');
+assert_true(strpos($post_type, "get_post_meta(\$post->ID, 'articles-text', true)") !== false, 'theme articles-text is the canonical visible body for fingerprinting and safe retry');
+assert_true(strpos($post_type, '_lisun_generated_core_content_hash') !== false && strpos($post_type, '_lisun_generated_theme_content_hash') !== false, 'generated drafts store separate core and theme-body fingerprints');
+assert_true(strpos($post_type, "metadata_exists('post', \$post->ID, \$meta_key)") !== false && strpos($post_type, "'__aiw_absent__'") !== false, 'theme-body fingerprint distinguishes an absent field from a present field cleared to empty');
+assert_true(strpos($media_php, '$theme_handles_video') !== false && strpos($media_php, 'preserve their working iframe') !== false, 'unwrapped legacy articles keep direct iframe fallback on themes without the LISUN handler');
+assert_true(strpos($post_type, 'function resolve_product_url') !== false && strpos($post_type, "get_post_meta(\$product_id, '_lisun_external_link', true)") !== false, 'product destination resolution honors external-link mode with local fallback');
+assert_true(strpos($media_php, 'LISUN_AI_Writer_Post_Type::resolve_product_url') !== false && strpos($media_php, '? LISUN_AI_Writer_Post_Type::resolve_product_url') !== false, 'theme image caption link uses the shared product destination resolver');
 
 echo "\n{$tests} checks, {$failed} failed\n";
 exit($failed ? 1 : 0);

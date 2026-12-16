@@ -353,6 +353,58 @@ $edit_job_row = LISUN_AI_Writer_Job_Repository::get($edit_job);
 smoke_check($edit_job_row && $edit_job_row->last_error_code === 'manual_edit_detected', 'failed job records a clear manual-edit reason');
 LISUN_AI_Writer_Job_Service::cancel_job($edit_job);
 
+// A theme-editor draft has two generated bodies: core post_content and ACF
+// articles-text. Fingerprints must cover both independently.
+$fingerprint_ref = new ReflectionMethod('LISUN_AI_Writer_Post_Type', 'store_generated_fingerprint');
+$fingerprint_ref->setAccessible(true);
+$clear_job = LISUN_AI_Writer_Job_Repository::enqueue(array(
+    'group_id' => null, 'product_id' => $product_id, 'language' => 'zh', 'cycle_no' => null,
+    'trigger_type' => 'manual', 'requested_by' => 1, 'provider' => 'openai', 'model' => 'gpt-4o-mini',
+    'config' => $resume_config, 'max_attempts' => 3,
+));
+$clear_claim = LISUN_AI_Writer_Job_Repository::claim_next(300);
+$clear_draft = LISUN_AI_Writer_Post_Type::create_article(
+    'Widget Testing Theme Body Draft', '<p>Generated body mirrored into the theme ACF field.</p>', $product_id, 'zh',
+    'draft', 'manual', array(), null, null, 'Widget Testing', (int) $clear_job, 0, 0, 1, array(), $clear_claim->lease_owner
+);
+$generated_theme_body = (string) get_post_field('post_content', $clear_draft, 'raw');
+update_post_meta($clear_draft, 'articles-text', wp_slash($generated_theme_body));
+$fingerprint_ref->invoke(null, $clear_draft);
+smoke_check(get_post_meta($clear_draft, '_lisun_generated_theme_content_hash', true) !== '__aiw_absent__', 'generated theme body records a present-field fingerprint distinct from an absent field');
+// Human clears only the theme body. WordPress keeps an empty meta row.
+update_post_meta($clear_draft, 'articles-text', '');
+smoke_check(metadata_exists('post', $clear_draft, 'articles-text'), 'cleared theme body still physically exists as an empty ACF meta row');
+LISUN_AI_Writer_Job_Repository::mark_retry((int) $clear_job, $clear_claim->lease_owner, 'lease_expired', 'simulate timeout', 0);
+$requests_before_clear_retry = count($GLOBALS['aiw_smoke_http']);
+$clear_run = LISUN_AI_Writer_Job_Service::run_next($generator);
+smoke_check(isset($clear_run['status']) && $clear_run['status'] === 'failed' && ($clear_run['error_code'] ?? '') === 'manual_edit_detected', 'clearing the theme articles-text body is detected as a manual edit on retry');
+smoke_check(count($GLOBALS['aiw_smoke_http']) === $requests_before_clear_retry, 'cleared theme-body detection stops before any new AI request');
+smoke_check(get_post_meta($clear_draft, 'articles-text', true) === '' && get_post_field('post_content', $clear_draft, 'raw') === $generated_theme_body, 'cleared theme body and unchanged core body are preserved');
+LISUN_AI_Writer_Job_Service::cancel_job($clear_job);
+
+$core_edit_job = LISUN_AI_Writer_Job_Repository::enqueue(array(
+    'group_id' => null, 'product_id' => $product_id, 'language' => 'zh', 'cycle_no' => null,
+    'trigger_type' => 'manual', 'requested_by' => 1, 'provider' => 'openai', 'model' => 'gpt-4o-mini',
+    'config' => $resume_config, 'max_attempts' => 3,
+));
+$core_edit_claim = LISUN_AI_Writer_Job_Repository::claim_next(300);
+$core_edit_draft = LISUN_AI_Writer_Post_Type::create_article(
+    'Widget Testing Core Edit Draft', '<p>Generated body mirrored into the theme ACF field.</p>', $product_id, 'zh',
+    'draft', 'manual', array(), null, null, 'Widget Testing', (int) $core_edit_job, 0, 0, 1, array(), $core_edit_claim->lease_owner
+);
+$unchanged_theme_body = (string) get_post_field('post_content', $core_edit_draft, 'raw');
+update_post_meta($core_edit_draft, 'articles-text', wp_slash($unchanged_theme_body));
+$fingerprint_ref->invoke(null, $core_edit_draft);
+$human_core_content = $unchanged_theme_body . '<p>Human edit only in native post_content.</p>';
+wp_update_post(array('ID' => $core_edit_draft, 'post_content' => $human_core_content, 'post_status' => 'draft'));
+LISUN_AI_Writer_Job_Repository::mark_retry((int) $core_edit_job, $core_edit_claim->lease_owner, 'lease_expired', 'simulate timeout', 0);
+$requests_before_core_edit_retry = count($GLOBALS['aiw_smoke_http']);
+$core_edit_run = LISUN_AI_Writer_Job_Service::run_next($generator);
+smoke_check(isset($core_edit_run['status']) && $core_edit_run['status'] === 'failed' && ($core_edit_run['error_code'] ?? '') === 'manual_edit_detected', 'editing only native post_content while theme body is unchanged is detected as a manual edit');
+smoke_check(count($GLOBALS['aiw_smoke_http']) === $requests_before_core_edit_retry, 'core-only edit detection stops before any new AI request');
+smoke_check(get_post_field('post_content', $core_edit_draft, 'raw') === $human_core_content && get_post_meta($core_edit_draft, 'articles-text', true) === $unchanged_theme_body, 'core-only edit is preserved and the unchanged theme body is not overwritten');
+LISUN_AI_Writer_Job_Service::cancel_job($core_edit_job);
+
 // Status-only human action (submit for review) is also protected.
 $pending_job = LISUN_AI_Writer_Job_Repository::enqueue(array(
     'group_id' => null, 'product_id' => $product_id, 'language' => 'zh', 'cycle_no' => null,
@@ -476,9 +528,21 @@ smoke_check(is_array($available_for_b) && (int) ($available_for_b['id'] ?? 0) ==
 $dirty = '<h2>Heading</h2><p onclick="evil()">Body</p><script>alert(1)</script><a href="javascript:alert(1)">bad</a>';
 $clean = LISUN_AI_Writer_Content_Validator::sanitize_html($dirty);
 smoke_check(stripos($clean, '<script') === false && stripos($clean, 'onclick') === false && stripos($clean, 'javascript:') === false, 'real wp_kses strips executable HTML');
+$saved_global_post = isset($GLOBALS['post']) ? $GLOBALS['post'] : null;
+unset($GLOBALS['post']);
 $video = do_shortcode('[lisun_ai_video platform="youtube" id="abcDEF12345"]');
-smoke_check(strpos($video, '<iframe') !== false && strpos($video, 'youtube.com/embed/abcDEF12345') !== false, 'video shortcode renders an iframe');
-smoke_check(strpos($video, '<script') === false && strpos($video, 'loading="lazy"') !== false, 'video shortcode has lazy iframe and no inline script');
+smoke_check(strpos($video, 'class="lisun-ai-video"') !== false && strpos($video, '<iframe') !== false && strpos($video, 'youtube.com/embed/abcDEF12345?autoplay=0') !== false, 'legacy unwrapped YouTube content keeps its direct iframe fallback on generic themes');
+smoke_check(strpos($video, '<script') === false && strpos($video, 'loading="lazy"') !== false, 'legacy iframe remains lazy and contains no script');
+$GLOBALS['post'] = new WP_Post((object) array('ID' => 987654, 'post_type' => 'news', 'filter' => 'raw', 'post_content' => '<div class="lisun-ai-article"><p>Generated body</p></div>'));
+$news_video = do_shortcode('[lisun_ai_video platform="youtube" id="abcDEF12345"]');
+smoke_check(strpos($news_video, 'class="video"') !== false && strpos($news_video, 'data-url="https://www.youtube.com/embed/abcDEF12345?autoplay=1"') !== false, 'wrapped generated YouTube content renders click-to-play wrapper');
+smoke_check(strpos($news_video, 'https://i.ytimg.com/vi/abcDEF12345/sddefault.jpg') !== false && strpos($news_video, 'width="640" height="480"') !== false, 'wrapped YouTube thumbnail uses legacy article dimensions');
+smoke_check(strpos($news_video, '<iframe') === false && strpos($news_video, '<script') === false, 'wrapped video markup stores/renders no direct iframe or script');
+if ($saved_global_post !== null) {
+    $GLOBALS['post'] = $saved_global_post;
+} else {
+    unset($GLOBALS['post']);
+}
 
 echo "\n{$tests} WordPress smoke checks, {$failed} failed\n";
 exit($failed ? 1 : 0);

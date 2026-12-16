@@ -261,15 +261,12 @@ class LISUN_AI_Writer_Post_Type {
         // 1. 内链预处理：在创建文章前完成（避免 post 类型 INSERT 后再 UPDATE）
         // 根据内链模式选择链接来源：本站链接 或 外站产品映射链接
         $settings_obj = new LISUN_AI_Writer_Settings();
-        $link_mode = $settings_obj->get_internal_link_mode();
-        if ($link_mode === 'external') {
-            $ext_link = get_post_meta($product_id, '_lisun_external_link', true);
-            $product_url = !empty($ext_link) ? $ext_link : get_permalink($product_id);
-        } else {
-            $product_url = get_permalink($product_id);
-        }
+        $product_url = self::resolve_product_url($product_id);
         if ($focus_keyword && $product_url) {
             $content = self::add_internal_links($content, $focus_keyword, $product_url);
+        }
+        if (strpos($content, 'class="lisun-ai-article"') === false) {
+            $content = '<div class="lisun-ai-article">' . $content . '</div>';
         }
 
         // 2. 先写草稿并立即带任务追踪 meta；重试时复用同一篇草稿，避免崩溃窗口重复建稿。
@@ -341,6 +338,11 @@ class LISUN_AI_Writer_Post_Type {
             if (!$category_id) {
                 $category_id = (int) $settings_obj->get('article_category_id', 0);
             }
+            if (!$category_id) {
+                // Prefer the site's technical editorial section over whichever
+                // news term happens to come first in term-ID order.
+                $category_id = self::preferred_news_term_id();
+            }
             // news 分类 (taxonomy: new)
             if ($category_id) {
                 wp_set_post_terms($post_id, array((int) $category_id), 'new');
@@ -398,6 +400,11 @@ class LISUN_AI_Writer_Post_Type {
         // 4. 保存正文（news 类型：写入 ACF news-text，已含内链）
         if ($is_news && function_exists('update_field')) {
             update_field(self::ACF_NEWS_TEXT, $content, $post_id);
+        } elseif (!$is_news) {
+            // Themes such as the LISUN demo theme render standard posts from
+            // their own ACF fields. Fill those fields when present, while
+            // keeping core post_content as the portable fallback.
+            self::update_theme_acf_field('articles-text', $content, $post_id);
         }
 
         // 5. 封面图
@@ -414,6 +421,9 @@ class LISUN_AI_Writer_Post_Type {
             }
             // 统一设置 WordPress 特色图片
             set_post_thumbnail($post_id, $image_id);
+            if (!$is_news) {
+                self::update_theme_acf_field('articles-image', (int) $image_id, $post_id);
+            }
         } else {
             LISUN_AI_Writer_Logger::warning(
                 "封面图未找到: post_id={$post_id}, product_id={$product_id}，请检查产品 ACF product-image 字段",
@@ -428,6 +438,17 @@ class LISUN_AI_Writer_Post_Type {
         update_post_meta($post_id, '_lisun_generated_by', $generated_by);
         if (!empty($api_usage)) {
             update_post_meta($post_id, '_lisun_api_usage', wp_slash(wp_json_encode($api_usage)));
+        }
+
+        // 6b. Tag the generated article with its product model (e.g. EDX-3).
+        if ($product_id && is_object_in_taxonomy(get_post_type($post_id), 'post_tag')) {
+            $model_tag = self::get_product_model_name($product_id);
+            if ($model_tag !== '') {
+                $tagged = wp_set_post_terms($post_id, array($model_tag), 'post_tag', true);
+                if (is_wp_error($tagged)) {
+                    LISUN_AI_Writer_Logger::warning('产品型号标签写入失败: ' . $tagged->get_error_message(), array('post_id' => $post_id, 'product_id' => $product_id));
+                }
+            }
         }
 
         // 7. 在产品上关联这篇文章
@@ -501,7 +522,103 @@ class LISUN_AI_Writer_Post_Type {
             $value = get_post_meta($post->ID, self::ACF_NEWS_TEXT, true);
             return is_string($value) ? $value : '';
         }
+        // The LISUN theme displays and edits standard posts through its
+        // articles-text ACF body. When that field exists, it is the canonical
+        // visible body for manual-edit fingerprinting and safe resume.
+        $theme_body = get_post_meta($post->ID, 'articles-text', true);
+        if (is_string($theme_body) && trim($theme_body) !== '') {
+            return $theme_body;
+        }
         return (string) $post->post_content;
+    }
+
+    /**
+     * The single destination rule for inline and image product links.
+     */
+    public static function resolve_product_url($product_id) {
+        $product_id = (int) $product_id;
+        if ($product_id <= 0) {
+            return '';
+        }
+        $settings_obj = new LISUN_AI_Writer_Settings();
+        if ($settings_obj->get_internal_link_mode() === 'external') {
+            $ext_link = get_post_meta($product_id, '_lisun_external_link', true);
+            if (!empty($ext_link)) {
+                return (string) $ext_link;
+            }
+        }
+        return (string) get_permalink($product_id);
+    }
+
+    /**
+     * Mirror generated SEO metadata into the ACF fields used by the active
+     * theme when those fields are attached to this post.
+     */
+    public static function sync_theme_acf_seo_fields($post_id, $metadata) {
+        $fields = self::get_theme_acf_fields($post_id);
+        if (empty($fields)) {
+            return;
+        }
+        $map = array(
+            'title'       => 'meta_title',
+            'keywords'    => 'focus_keyword',
+            'description' => 'meta_description',
+        );
+        foreach ($map as $acf_name => $meta_key) {
+            if (empty($fields[$acf_name]['key']) || !isset($metadata[$meta_key]) || $metadata[$meta_key] === '') {
+                continue;
+            }
+            update_field($fields[$acf_name]['key'], (string) $metadata[$meta_key], (int) $post_id);
+        }
+    }
+
+    private static function update_theme_acf_field($field_name, $value, $post_id) {
+        if (!function_exists('update_field')) {
+            return false;
+        }
+        $fields = self::get_theme_acf_fields($post_id);
+        if (empty($fields[$field_name]['key'])) {
+            return false;
+        }
+        update_field($fields[$field_name]['key'], $value, (int) $post_id);
+        return true;
+    }
+
+    private static function get_theme_acf_fields($post_id) {
+        if (!function_exists('acf_get_field_groups') || !function_exists('acf_get_fields')) {
+            return array();
+        }
+        $map = array();
+        $groups = acf_get_field_groups(array('post_id' => (int) $post_id));
+        foreach ((array) $groups as $group) {
+            if (empty($group['key'])) {
+                continue;
+            }
+            foreach ((array) acf_get_fields($group['key']) as $field) {
+                if (!empty($field['name']) && !empty($field['key'])) {
+                    $map[$field['name']] = $field;
+                }
+            }
+        }
+        return $map;
+    }
+
+    private static function get_product_model_name($product_id) {
+        $fetcher = new LISUN_AI_Writer_Product_Fetcher();
+        $product = $fetcher->get_product((int) $product_id);
+        $model = is_array($product) ? trim((string) ($product['model'] ?? '')) : '';
+        return $model !== '' ? sanitize_text_field(wp_strip_all_tags($model)) : '';
+    }
+
+    private static function preferred_news_term_id() {
+        foreach (array('technology-news') as $slug) {
+            $term = get_term_by('slug', $slug, 'new');
+            if ($term && !is_wp_error($term)) {
+                return (int) $term->term_id;
+            }
+        }
+        $term = get_term_by('name', 'Technology News', 'new');
+        return ($term && !is_wp_error($term)) ? (int) $term->term_id : 0;
     }
 
     /**
@@ -525,7 +642,36 @@ class LISUN_AI_Writer_Post_Type {
         if (!hash_equals($title_hash, hash('sha256', (string) $post->post_title))) {
             return true;
         }
+        // Dual-body fingerprints: track core post_content and the theme ACF
+        // body independently. The theme value is either a SHA-256 or the
+        // explicit "absent" sentinel, so a generated field later cleared to
+        // an empty string (or deleted) cannot masquerade as never existing.
+        $core_hash = (string) get_post_meta($post->ID, '_lisun_generated_core_content_hash', true);
+        $theme_hash = (string) get_post_meta($post->ID, '_lisun_generated_theme_content_hash', true);
+        if ($core_hash !== '' && $theme_hash !== '') {
+            if (!hash_equals($core_hash, hash('sha256', (string) $post->post_content))) {
+                return true;
+            }
+            return !hash_equals($theme_hash, self::get_theme_body_fingerprint($post->ID));
+        }
+        // Legacy drafts only recorded the canonical body hash.
         return !hash_equals($content_hash, hash('sha256', self::get_article_content($post->ID)));
+    }
+
+    private static function get_theme_body_fingerprint($post_id) {
+        $post = get_post($post_id);
+        if (!$post) {
+            return '__aiw_absent__';
+        }
+        $meta_key = $post->post_type === 'news' ? self::ACF_NEWS_TEXT : 'articles-text';
+        if (!metadata_exists('post', $post->ID, $meta_key)) {
+            return '__aiw_absent__';
+        }
+        $value = get_post_meta($post->ID, $meta_key, true);
+        if (!is_string($value)) {
+            $value = is_scalar($value) ? (string) $value : wp_json_encode($value);
+        }
+        return hash('sha256', (string) $value);
     }
 
     private static function store_generated_fingerprint($post_id) {
@@ -535,6 +681,8 @@ class LISUN_AI_Writer_Post_Type {
         }
         update_post_meta($post->ID, '_lisun_generated_title_hash', hash('sha256', (string) $post->post_title));
         update_post_meta($post->ID, '_lisun_generated_content_hash', hash('sha256', self::get_article_content($post->ID)));
+        update_post_meta($post->ID, '_lisun_generated_core_content_hash', hash('sha256', (string) $post->post_content));
+        update_post_meta($post->ID, '_lisun_generated_theme_content_hash', self::get_theme_body_fingerprint($post->ID));
     }
 
     /**
@@ -542,10 +690,15 @@ class LISUN_AI_Writer_Post_Type {
      * existing link, headings, code, captions and non-content elements is
      * skipped so nested/invalid anchors are impossible.
      */
-    private static function add_internal_links($html, $keyword, $url) {
+    public static function add_internal_links($html, $keyword, $url, $max_links = 2) {
         $keyword = trim(wp_strip_all_tags((string) $keyword));
         $url = esc_url_raw($url);
         if ($keyword === '' || $url === '' || !class_exists('DOMDocument')) {
+            return $html;
+        }
+        $existing = substr_count((string) $html, 'lisun-ai-product-link');
+        $remaining = max(0, (int) $max_links - $existing);
+        if ($remaining === 0) {
             return $html;
         }
 
@@ -559,39 +712,83 @@ class LISUN_AI_Writer_Post_Type {
         }
 
         $xpath = new DOMXPath($doc);
-        $nodes = $xpath->query('//body//text()[not(ancestor::a) and not(ancestor::h1) and not(ancestor::h2) and not(ancestor::h3) and not(ancestor::h4) and not(ancestor::code) and not(ancestor::pre) and not(ancestor::figcaption) and not(ancestor::script) and not(ancestor::style)]');
-        $linked = false;
-
+        $nodes = $xpath->query('//body//text()[not(ancestor::a) and not(ancestor::h1) and not(ancestor::h2) and not(ancestor::h3) and not(ancestor::h4) and not(ancestor::code) and not(ancestor::pre) and not(ancestor::figcaption) and not(ancestor::*[contains(@class,"wp-caption-text")]) and not(ancestor::script) and not(ancestor::style)]');
+        // Collect every eligible occurrence, then spread the links: first
+        // occurrence in the opening text and the last one near the article end.
+        $matches = array();
         if ($nodes) {
             foreach ($nodes as $node) {
-                $text = $node->nodeValue;
-                $pos = stripos($text, $keyword);
-                if ($pos === false) {
-                    continue;
+                $original = $node->nodeValue;
+                $offset = 0;
+                $rest = $original;
+                while ($rest !== '') {
+                    $span = self::find_keyword_span($rest, $keyword);
+                    if ($span === null) {
+                        break;
+                    }
+                    $matches[] = array('node' => $node, 'text' => $original, 'start' => $offset + $span[0], 'length' => $span[1]);
+                    $advance = $span[0] + $span[1];
+                    $offset += $advance;
+                    $rest = substr($rest, $advance);
                 }
-                $before = substr($text, 0, $pos);
-                $matched = substr($text, $pos, strlen($keyword));
-                $after = substr($text, $pos + strlen($keyword));
+            }
+        }
+        if (empty($matches)) {
+            libxml_clear_errors();
+            libxml_use_internal_errors($previous);
+            return $html;
+        }
 
-                $link = $doc->createElement('a');
-                $link->setAttribute('href', $url);
-                $link->setAttribute('class', 'lisun-ai-product-link');
-                $link->appendChild($doc->createTextNode($matched));
-
-                $fragment = $doc->createDocumentFragment();
-                if ($before !== '') {
-                    $fragment->appendChild($doc->createTextNode($before));
+        $selected = array();
+        if ($remaining >= count($matches)) {
+            $selected = $matches;
+        } elseif ($remaining > 0) {
+            if ($remaining === 1) {
+                // One slot left (normally the opening link already exists):
+                // place it at the last eligible occurrence.
+                $selected[] = $matches[count($matches) - 1];
+            } elseif ($remaining === 2) {
+                $selected[] = $matches[0];
+                if (count($matches) > 1) {
+                    $selected[] = $matches[count($matches) - 1];
                 }
-                $fragment->appendChild($link);
-                if ($after !== '') {
-                    $fragment->appendChild($doc->createTextNode($after));
+            } else {
+                for ($i = 0; $i < $remaining; $i++) {
+                    $index = (int) round($i * (count($matches) - 1) / ($remaining - 1));
+                    $selected[] = $matches[$index];
                 }
-                $node->parentNode->replaceChild($fragment, $node);
-                $linked = true;
-                break;
             }
         }
 
+        $by_node = array();
+        foreach ($selected as $match) {
+            $id = spl_object_hash($match['node']);
+            $by_node[$id]['node'] = $match['node'];
+            $by_node[$id]['matches'][] = $match;
+        }
+        $linked = 0;
+        foreach ($by_node as $group) {
+            $node = $group['node'];
+            usort($group['matches'], function ($a, $b) { return $a['start'] <=> $b['start']; });
+            $fragment = $doc->createDocumentFragment();
+            $cursor = 0;
+            foreach ($group['matches'] as $match) {
+                if ($match['start'] > $cursor) {
+                    $fragment->appendChild($doc->createTextNode(substr($match['text'], $cursor, $match['start'] - $cursor)));
+                }
+                $link = $doc->createElement('a');
+                $link->setAttribute('href', $url);
+                $link->setAttribute('class', 'lisun-ai-product-link');
+                $link->appendChild($doc->createTextNode(substr($match['text'], $match['start'], $match['length'])));
+                $fragment->appendChild($link);
+                $cursor = $match['start'] + $match['length'];
+                $linked++;
+            }
+            if ($cursor < strlen($group['matches'][0]['text'])) {
+                $fragment->appendChild($doc->createTextNode(substr($group['matches'][0]['text'], $cursor)));
+            }
+            $node->parentNode->replaceChild($fragment, $node);
+        }
         if (!$linked) {
             libxml_clear_errors();
             libxml_use_internal_errors($previous);
@@ -606,5 +803,30 @@ class LISUN_AI_Writer_Post_Type {
         libxml_clear_errors();
         libxml_use_internal_errors($previous);
         return $output;
+    }
+
+    /**
+     * Exact case-insensitive match first; then tolerate optional whitespace
+     * between keyword characters (for example "便携式X射线光谱仪" in prose
+     * written as "便携式 X 射线光谱仪").
+     *
+     * @return array{0:int,1:int}|null Byte offset and byte length.
+     */
+    private static function find_keyword_span($text, $keyword) {
+        $pos = stripos($text, $keyword);
+        if ($pos !== false) {
+            return array($pos, strlen($keyword));
+        }
+        $chars = preg_split('//u', $keyword, -1, PREG_SPLIT_NO_EMPTY);
+        if (!$chars) {
+            return null;
+        }
+        $pattern = '/' . implode('\s*', array_map(function ($char) {
+            return preg_quote($char, '/');
+        }, $chars)) . '/iu';
+        if (preg_match($pattern, $text, $match, PREG_OFFSET_CAPTURE)) {
+            return array($match[0][1], strlen($match[0][0]));
+        }
+        return null;
     }
 }
