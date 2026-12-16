@@ -1,0 +1,428 @@
+<?php
+/**
+ * Coordinates durable generation jobs: enqueue, claim, run one job, retry.
+ */
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+class LISUN_AI_Writer_Job_Service {
+
+    const WORKER_HOOK  = 'lisun_ai_writer_run_next_job';
+    const LEASE_SECONDS = 1800;
+
+    /**
+     * Resolve and validate provider/model pair. Group overrides must name a
+     * model that belongs to that provider.
+     *
+     * @return array{provider:string,model:string}|WP_Error
+     */
+    public static function resolve_provider_model($group = null) {
+        $settings = new LISUN_AI_Writer_Settings();
+        $group = $group ? (is_array($group) ? $group : (array) $group) : array();
+        $provider = !empty($group['ai_provider'])
+            ? sanitize_key($group['ai_provider'])
+            : sanitize_key($settings->get_default_provider());
+
+        $api = LISUN_AI_Writer_AI_Provider::factory($provider, $settings->get_all());
+        if (!$api) {
+            return new WP_Error('invalid_provider', sprintf(__('不支持的 AI 提供商：%s', 'lisun-ai-writer'), $provider));
+        }
+        $models = $api->get_models();
+        if (!is_array($models) || empty($models)) {
+            return new WP_Error('no_models', __('该提供商没有可用模型。', 'lisun-ai-writer'));
+        }
+
+        $model = !empty($group['ai_model']) ? trim((string) $group['ai_model']) : '';
+        if ($model === '') {
+            $keys = array_keys($models);
+            $model = (string) $keys[0];
+        }
+        if (!isset($models[$model])) {
+            return new WP_Error(
+                'invalid_model',
+                sprintf(__('模型 %1$s 不属于提供商 %2$s。', 'lisun-ai-writer'), $model, $provider)
+            );
+        }
+
+        return array('provider' => $provider, 'model' => $model);
+    }
+
+    /**
+     * @return array|WP_Error
+     */
+    public static function build_config($group = null, $language = '', $cycle_no = 1) {
+        $settings = new LISUN_AI_Writer_Settings();
+        $group = $group ? (is_array($group) ? $group : (array) $group) : array();
+        $language = sanitize_key($language ?: $settings->get_default_language());
+        if (!in_array($language, array('zh', 'en'), true)) {
+            return new WP_Error('invalid_language', __('语言必须是 zh 或 en。', 'lisun-ai-writer'));
+        }
+        $pm = self::resolve_provider_model($group);
+        if (is_wp_error($pm)) {
+            return $pm;
+        }
+
+        $temperature = (isset($group['ai_temperature']) && $group['ai_temperature'] !== '' && $group['ai_temperature'] !== null)
+            ? (float) $group['ai_temperature'] : (float) $settings->get('default_temperature', 0.8);
+        $top_p = (isset($group['ai_top_p']) && $group['ai_top_p'] !== '' && $group['ai_top_p'] !== null)
+            ? (float) $group['ai_top_p'] : (float) $settings->get('default_top_p', 1.0);
+        $max_tokens = (isset($group['ai_max_tokens']) && $group['ai_max_tokens'] !== '' && $group['ai_max_tokens'] !== null)
+            ? (int) $group['ai_max_tokens'] : (int) $settings->get('default_max_tokens', 4096);
+
+        if ($temperature < 0 || $temperature > 2) {
+            return new WP_Error('invalid_temperature', __('temperature 必须在 0–2 之间。', 'lisun-ai-writer'));
+        }
+        if ($top_p < 0 || $top_p > 1) {
+            return new WP_Error('invalid_top_p', __('top_p 必须在 0–1 之间。', 'lisun-ai-writer'));
+        }
+        if ($max_tokens < 256 || $max_tokens > 100000) {
+            return new WP_Error('invalid_max_tokens', __('max_tokens 超出允许范围。', 'lisun-ai-writer'));
+        }
+
+        return array(
+            'language'     => $language,
+            'provider'     => $pm['provider'],
+            'model'        => $pm['model'],
+            'temperature'  => $temperature,
+            'top_p'        => $top_p,
+            'max_tokens'   => $max_tokens,
+            'cycle_no'     => max(1, (int) $cycle_no),
+        );
+    }
+
+    private static function keyword_helper() {
+        return new LISUN_AI_Writer_Article_Generator(
+            new LISUN_AI_Writer_Product_Fetcher(),
+            new LISUN_AI_Writer_Prompt_Builder()
+        );
+    }
+
+    /**
+     * Manual one-product enqueue. Re-clicking while a job is active is
+     * idempotent and returns the existing job id.
+     *
+     * @return array|WP_Error
+     */
+    public static function enqueue_manual($product_id, $language = '', $args = array()) {
+        $settings = new LISUN_AI_Writer_Settings();
+        if (!$settings->get('worker_enabled', true)) {
+            return new WP_Error('worker_disabled', __('生成 worker 已暂停，请先在设置中启用。', 'lisun-ai-writer'));
+        }
+        $language = sanitize_key($language ?: $settings->get_default_language());
+        if (!in_array($language, array('zh', 'en'), true)) {
+            return new WP_Error('invalid_language', __('语言必须是 zh 或 en。', 'lisun-ai-writer'));
+        }
+
+        $active = LISUN_AI_Writer_Job_Repository::find_active((int) $product_id, $language);
+        if ($active) {
+            if ($active->status === LISUN_AI_Writer_Job_Repository::STATUS_FAILED) {
+                return new WP_Error('job_requires_action', __('该产品有失败任务，请先在任务页重试或取消。', 'lisun-ai-writer'), array('job_id' => (int) $active->id));
+            }
+            return array('job_id' => (int) $active->id, 'status' => $active->status, 'existing' => true);
+        }
+
+        $fetcher = new LISUN_AI_Writer_Product_Fetcher();
+        $product = $fetcher->get_product((int) $product_id);
+        if (!$product) {
+            return new WP_Error('product_not_found', __('产品不存在或尚未发布。', 'lisun-ai-writer'));
+        }
+        if (empty($args['force']) && $fetcher->is_product_processed((int) $product_id, $language)) {
+            return new WP_Error('already_generated', __('该产品此语言已经生成过文章；如需再生成一篇新草稿，请明确确认重新生成。', 'lisun-ai-writer'));
+        }
+
+        $cycle_no = 1;
+        $config = self::build_config(null, $language, $cycle_no);
+        if (is_wp_error($config)) {
+            return $config;
+        }
+        $keyword = self::keyword_helper()->select_target_keyword((int) $product_id, array(
+            'language' => $language,
+            'cycle_no' => $cycle_no,
+        ));
+        $config['target_keyword'] = $keyword;
+
+        $job_id = LISUN_AI_Writer_Job_Repository::enqueue(array(
+            'group_id'   => null,
+            'product_id' => (int) $product_id,
+            'language'   => $language,
+            'cycle_no'   => null,
+            'trigger_type' => 'manual',
+            'requested_by' => get_current_user_id(),
+            'provider'   => $config['provider'],
+            'model'      => $config['model'],
+            'config'     => $config,
+        ));
+        if (is_wp_error($job_id)) {
+            if ($job_id->get_error_code() === 'job_exists') {
+                $data = $job_id->get_error_data();
+                return array('job_id' => (int) ($data['job_id'] ?? 0), 'status' => $data['status'] ?? 'queued', 'existing' => true);
+            }
+            return $job_id;
+        }
+
+        self::schedule_worker(0);
+        return array('job_id' => (int) $job_id, 'status' => LISUN_AI_Writer_Job_Repository::STATUS_QUEUED, 'existing' => false);
+    }
+
+    /**
+     * Enqueue the next eligible product for a due group.
+     *
+     * @return array|WP_Error|null Null means no job is currently available.
+     */
+    public static function enqueue_next_for_group($group, $language = '', $requested_by = 0) {
+        $settings = new LISUN_AI_Writer_Settings();
+        if (!$settings->get('worker_enabled', true)) {
+            return new WP_Error('worker_disabled', __('生成 worker 已暂停。', 'lisun-ai-writer'));
+        }
+        $group = is_array($group) ? $group : (array) $group;
+        if (empty($group['id'])) {
+            return new WP_Error('invalid_group', __('分组不存在。', 'lisun-ai-writer'));
+        }
+        $group_id = (int) $group['id'];
+        $language = sanitize_key($language ?: $settings->get_default_language());
+        $cycle_no = max(1, (int) ($group['cycle_no'] ?? 1));
+        if (!empty($group['cycle_completed_at_utc'])) {
+            return null;
+        }
+
+        $config = self::build_config($group, $language, $cycle_no);
+        if (is_wp_error($config)) {
+            return $config;
+        }
+        $fetcher = new LISUN_AI_Writer_Product_Fetcher();
+        $product = $fetcher->get_next_unprocessed_product_in_group($group_id, $language, $cycle_no);
+        $now = LISUN_AI_Writer_Job_Repository::utc_now();
+
+        if (!$product) {
+            if (LISUN_AI_Writer_Job_Repository::has_active_for_group($group_id, $language)) {
+                LISUN_AI_Writer_Product_Group::update($group_id, array('last_scheduled_at_utc' => $now));
+                return null;
+            }
+
+            $auto_restart = (bool) $settings->get('auto_restart_after_complete', false);
+            global $wpdb;
+            $table = LISUN_AI_Writer_DB::table(LISUN_AI_Writer_DB::TABLE_GROUPS);
+            if ($auto_restart) {
+                $updated = $wpdb->query($wpdb->prepare(
+                    "UPDATE {$table} SET cycle_no = cycle_no + 1, cycle_completed_at_utc = NULL,
+                     last_scheduled_at_utc = %s, updated_at = %s
+                     WHERE id = %d AND cycle_no = %d AND cycle_completed_at_utc IS NULL",
+                    $now,
+                    current_time('mysql'),
+                    $group_id,
+                    $cycle_no
+                ));
+                if ((int) $updated === 1) {
+                    LISUN_AI_Writer_Logger::info("分组 {$group_id} 已完成第 {$cycle_no} 轮，按设置进入下一轮", array('group_id' => $group_id));
+                }
+            } else {
+                $updated = $wpdb->query($wpdb->prepare(
+                    "UPDATE {$table} SET cycle_completed_at_utc = %s, last_scheduled_at_utc = %s
+                     WHERE id = %d AND cycle_no = %d AND cycle_completed_at_utc IS NULL",
+                    $now,
+                    $now,
+                    $group_id,
+                    $cycle_no
+                ));
+                if ((int) $updated === 1) {
+                    LISUN_AI_Writer_Logger::info("分组 {$group_id} 第 {$cycle_no} 轮已全部完成，自动调度停止", array('group_id' => $group_id));
+                }
+            }
+            return null;
+        }
+
+        $keyword = self::keyword_helper()->select_target_keyword((int) $product['id'], array(
+            'group_id' => $group_id,
+            'language' => $language,
+            'cycle_no' => $cycle_no,
+        ));
+        $config['target_keyword'] = $keyword;
+        $config['group_id'] = $group_id;
+
+        $result = LISUN_AI_Writer_Job_Repository::enqueue(array(
+            'group_id'     => $group_id,
+            'product_id'   => (int) $product['id'],
+            'language'     => $language,
+            'cycle_no'     => $cycle_no,
+            'trigger_type' => 'schedule',
+            'requested_by' => (int) $requested_by,
+            'provider'     => $config['provider'],
+            'model'        => $config['model'],
+            'config'       => $config,
+        ));
+        if (is_wp_error($result)) {
+            if ($result->get_error_code() === 'job_exists') {
+                $data = $result->get_error_data();
+                return array('job_id' => (int) ($data['job_id'] ?? 0), 'status' => $data['status'] ?? 'queued', 'existing' => true);
+            }
+            return $result;
+        }
+
+        LISUN_AI_Writer_Product_Group::update($group_id, array(
+            'last_scheduled_at_utc' => $now,
+            'cycle_completed_at_utc' => null,
+        ));
+        self::schedule_worker(0);
+        return array(
+            'job_id' => (int) $result,
+            'status' => LISUN_AI_Writer_Job_Repository::STATUS_QUEUED,
+            'existing' => false,
+            'product_id' => (int) $product['id'],
+            'group_id' => $group_id,
+        );
+    }
+
+    /**
+     * Legacy global-round fallback deliberately refuses to run. Group
+     * scheduling is the only automatic path.
+     */
+    public static function enqueue_next_for_any_group($trigger = 'cron', $requested_by = 0) {
+        return new WP_Error('legacy_dispatch_removed', __('旧的全站轮询已停用，请使用分组调度或手动生成。', 'lisun-ai-writer'));
+    }
+
+    public static function enqueue_group_batch($group_id, $language = '', $requested_by = 0) {
+        return new WP_Error('legacy_batch_removed', __('同步批量生成已停用，请通过任务队列逐项生成。', 'lisun-ai-writer'));
+    }
+
+    public static function schedule_worker($delay_seconds = 0) {
+        $settings = new LISUN_AI_Writer_Settings();
+        if (!$settings->get('worker_enabled', true)) {
+            return false;
+        }
+        $when = time() + max(0, (int) $delay_seconds);
+        if ($delay_seconds > 0) {
+            if (function_exists('wp_get_scheduled_event') && wp_get_scheduled_event(self::WORKER_HOOK, array(), $when)) {
+                return true;
+            }
+            wp_schedule_single_event($when, self::WORKER_HOOK);
+            return true;
+        }
+        $next = wp_next_scheduled(self::WORKER_HOOK);
+        if ($next && $next <= time() + 5) {
+            return true;
+        }
+        wp_schedule_single_event(time(), self::WORKER_HOOK);
+        return true;
+    }
+
+    /**
+     * Run at most one claimed job. Called by WP-Cron/CLI worker.
+     *
+     * @return array
+     */
+    public static function run_next($generator) {
+        $settings = new LISUN_AI_Writer_Settings();
+        if (!$settings->get('worker_enabled', true)) {
+            return array('status' => 'disabled');
+        }
+
+        $job = LISUN_AI_Writer_Job_Repository::claim_next(self::LEASE_SECONDS);
+        if (!$job) {
+            return array('status' => 'idle');
+        }
+        $job_id = (int) $job->id;
+        $owner = $job->lease_owner;
+        $config = json_decode((string) $job->config_snapshot, true);
+        if (!is_array($config)) {
+            $config = array();
+        }
+        $options = array_merge($config, array(
+            'provider'      => $job->provider ?: ($config['provider'] ?? ''),
+            'model'         => $job->model ?: ($config['model'] ?? ''),
+            'group_id'      => $job->group_id ? (int) $job->group_id : (int) ($config['group_id'] ?? 0),
+            'cycle_no'      => $job->cycle_no ? (int) $job->cycle_no : (int) ($config['cycle_no'] ?? 0),
+            'job_id'        => $job_id,
+            'attempt'       => (int) $job->attempt,
+            'requested_by'  => $job->requested_by ? (int) $job->requested_by : 0,
+            'target_keyword' => $config['target_keyword'] ?? '',
+            'repair_feedback' => !empty($job->last_error_message) ? (string) $job->last_error_message : '',
+        ));
+
+        try {
+            $generated_by = $job->trigger_type === 'schedule' ? 'cron' : 'manual';
+            $result = $generator->generate((int) $job->product_id, $job->language, 'draft', $generated_by, $options);
+        } catch (Throwable $e) {
+            $result = new WP_Error('exception', $e->getMessage());
+        }
+
+        if (is_wp_error($result)) {
+            $code = $result->get_error_code();
+            $message = $result->get_error_message();
+            $data = $result->get_error_data();
+            if (!is_array($data)) {
+                $data = array();
+            }
+
+            if ($code === 'budget_exceeded' || $code === 'job_limit_exceeded') {
+                $retry_at = !empty($data['retry_at']) ? (int) $data['retry_at'] : time() + HOUR_IN_SECONDS;
+                LISUN_AI_Writer_Job_Repository::park_until($job_id, $owner, $retry_at, $code, $message);
+                LISUN_AI_Writer_Logger::warning('生成任务因预算/上限暂停: ' . $message, array('job_id' => $job_id));
+                self::schedule_worker(max(60, $retry_at - time()));
+                return array('status' => 'paused', 'job_id' => $job_id, 'error' => $message);
+            }
+
+            $retryable = !empty($data['retryable']) || in_array($code, array(
+                'truncated_response', 'rate_limited', 'invalid_json', 'missing_title', 'missing_html',
+                'invalid_draft', 'invalid_title', 'title_too_long', 'unexpected_h1', 'unsafe_html',
+                'empty_html', 'missing_sections', 'content_too_short', 'keyword_missing_title',
+                'keyword_missing_body', 'evidence_missing', 'unknown_evidence', 'invalid_claim',
+                'claim_without_evidence', 'unknown_claim_evidence', 'unresolved_placeholder',
+            ), true);
+            if ($retryable) {
+                $delay = isset($data['retry_after']) && $data['retry_after'] !== null
+                    ? max(1, (int) $data['retry_after'])
+                    : min(1800, 60 * (int) pow(2, max(0, (int) $job->attempt - 1)));
+                $delay = (int) apply_filters('lisun_ai_writer_job_retry_delay', $delay, $job, $result);
+                $new_status = LISUN_AI_Writer_Job_Repository::mark_retry($job_id, $owner, $code, $message, $delay);
+                LISUN_AI_Writer_Logger::warning(
+                    "生成任务失败，状态={$new_status}: {$message}",
+                    array('job_id' => $job_id, 'product_id' => (int) $job->product_id, 'error_code' => $code)
+                );
+                if ($new_status === LISUN_AI_Writer_Job_Repository::STATUS_RETRY) {
+                    self::schedule_worker($delay);
+                }
+                self::schedule_follow_up();
+                return array('status' => $new_status ?: 'lease_lost', 'job_id' => $job_id, 'error' => $message, 'error_code' => $code);
+            }
+
+            LISUN_AI_Writer_Job_Repository::mark_failed($job_id, $owner, $code, $message);
+            LISUN_AI_Writer_Logger::error(
+                "生成任务永久失败: {$message}",
+                array('job_id' => $job_id, 'product_id' => (int) $job->product_id, 'error_code' => $code)
+            );
+            self::schedule_follow_up();
+            return array('status' => LISUN_AI_Writer_Job_Repository::STATUS_FAILED, 'job_id' => $job_id, 'error' => $message, 'error_code' => $code);
+        }
+
+        $post_id = (int) ($result['post_id'] ?? 0);
+        $marked = $post_id && LISUN_AI_Writer_Job_Repository::mark_succeeded($job_id, $owner, $post_id);
+        if (!$marked) {
+            LISUN_AI_Writer_Logger::error(
+                '生成任务完成但租约写入失败（可能已过期）',
+                array('job_id' => $job_id, 'post_id' => $post_id)
+            );
+        }
+        self::schedule_follow_up();
+        return array('status' => $marked ? LISUN_AI_Writer_Job_Repository::STATUS_SUCCEEDED : 'lease_lost', 'job_id' => $job_id, 'post_id' => $post_id);
+    }
+
+    private static function schedule_follow_up() {
+        if (LISUN_AI_Writer_Job_Repository::has_runnable()) {
+            self::schedule_worker(0);
+        }
+    }
+
+    public static function retry_job($job_id) {
+        $result = LISUN_AI_Writer_Job_Repository::retry_failed((int) $job_id);
+        if (!is_wp_error($result)) {
+            self::schedule_worker(0);
+        }
+        return $result;
+    }
+
+    public static function cancel_job($job_id) {
+        return LISUN_AI_Writer_Job_Repository::cancel((int) $job_id);
+    }
+}

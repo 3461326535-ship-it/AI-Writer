@@ -18,8 +18,6 @@ class LISUN_AI_Writer_Claude_API extends LISUN_AI_Writer_AI_Provider {
     const TIMEOUT       = 180;
     const API_VERSION   = '2023-06-01';
 
-    private $api_key;
-
     public function __construct($settings = array()) {
         $this->api_key = $settings['claude_api_key'] ?? '';
     }
@@ -165,8 +163,20 @@ class LISUN_AI_Writer_Claude_API extends LISUN_AI_Writer_AI_Provider {
         }
 
         $stop_reason = $data['stop_reason'] ?? '';
+        $usage = array(
+            'prompt_tokens'     => $data['usage']['input_tokens'] ?? 0,
+            'completion_tokens' => $data['usage']['output_tokens'] ?? 0,
+            'total_tokens'      => ($data['usage']['input_tokens'] ?? 0) + ($data['usage']['output_tokens'] ?? 0),
+            'model'             => $data['model'] ?? $model,
+        );
         if ($stop_reason === 'max_tokens') {
             LISUN_AI_Writer_Logger::warning('Claude 响应被截断 (stop_reason=max_tokens)');
+            return new WP_Error('truncated_response', __('AI 输出被截断，草稿未保存。', 'lisun-ai-writer'), array(
+                'finish_reason' => $stop_reason,
+                'model'         => $usage['model'],
+                'usage'         => $usage,
+                'retryable'     => true,
+            ));
         }
 
         // 使用基类方法
@@ -174,18 +184,11 @@ class LISUN_AI_Writer_Claude_API extends LISUN_AI_Writer_AI_Provider {
         $title   = $this->extract_title($message);
         $content = $this->remove_title_from_content($message, $title);
 
-        $usage = array(
-            'prompt_tokens'     => $data['usage']['input_tokens'] ?? 0,
-            'completion_tokens' => $data['usage']['output_tokens'] ?? 0,
-            'total_tokens'      => ($data['usage']['input_tokens'] ?? 0) + ($data['usage']['output_tokens'] ?? 0),
-            'model'             => $data['model'] ?? $model,
-        );
-
         LISUN_AI_Writer_Logger::debug(
             "Claude 用量: input={$usage['prompt_tokens']}, output={$usage['completion_tokens']}, total={$usage['total_tokens']}"
         );
 
-        return array('title' => $title, 'content' => $content, 'usage' => $usage);
+        return array('title' => $title, 'content' => $content, 'usage' => $usage, 'finish_reason' => $stop_reason);
     }
 
     /**
@@ -210,11 +213,4 @@ class LISUN_AI_Writer_Claude_API extends LISUN_AI_Writer_AI_Provider {
         return !empty($body_data['content']);
     }
 
-    private function get_api_key() {
-        if (empty($this->api_key)) {
-            $settings = new LISUN_AI_Writer_Settings();
-            $this->api_key = $settings->get('claude_api_key', '');
-        }
-        return $this->api_key;
-    }
 }

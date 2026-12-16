@@ -1,8 +1,6 @@
 <?php
 /**
- * 数据库管理
- *
- * 创建插件所需的数据库表，在激活时运行
+ * 数据库管理：版本化迁移、表结构校验与一次性升级。
  */
 
 if (!defined('ABSPATH')) {
@@ -11,25 +9,68 @@ if (!defined('ABSPATH')) {
 
 class LISUN_AI_Writer_DB {
 
-    /**
-     * 表名常量（不含前缀）
-     */
     const TABLE_GROUPS         = 'lisun_ai_writer_groups';
     const TABLE_GROUP_PRODUCTS = 'lisun_ai_writer_group_products';
     const TABLE_LOGS           = 'lisun_ai_writer_logs';
+    const TABLE_JOBS           = 'lisun_ai_writer_jobs';
+    const TABLE_API_CALLS      = 'lisun_ai_writer_api_calls';
+
+    const DB_VERSION = '2.8.0';
+
+    public static function table($name) {
+        global $wpdb;
+        return $wpdb->prefix . $name;
+    }
 
     /**
-     * 数据库版本（用于升级）
+     * Expected columns and indexes are checked after dbDelta because dbDelta
+     * returns messages but does not fail loudly on every DDL error.
      */
-    const DB_VERSION = '2.7.0';
+    private static function expected_schema() {
+        return array(
+            self::TABLE_GROUPS => array(
+                'columns' => array(
+                    'id', 'name', 'slug', 'description', 'keywords', 'sort_order',
+                    'cron_enabled', 'cron_interval', 'cron_max_posts', 'cron_last_run',
+                    'cycle_no', 'cycle_completed_at_utc', 'last_scheduled_at_utc',
+                    'ai_provider', 'ai_model', 'ai_temperature', 'ai_top_p', 'ai_max_tokens',
+                    'created_at', 'updated_at',
+                ),
+                'indexes' => array('PRIMARY', 'slug'),
+            ),
+            self::TABLE_GROUP_PRODUCTS => array(
+                'columns' => array('id', 'group_id', 'product_id', 'added_at'),
+                'indexes' => array('PRIMARY', 'group_product', 'product_id'),
+            ),
+            self::TABLE_LOGS => array(
+                'columns' => array('id', 'level', 'message', 'context', 'product_id', 'post_id', 'tokens', 'created_at'),
+                'indexes' => array('PRIMARY', 'level', 'product_id', 'post_id', 'created_at'),
+            ),
+            self::TABLE_JOBS => array(
+                'columns' => array(
+                    'id', 'active_key', 'group_id', 'product_id', 'language', 'cycle_no',
+                    'trigger_type', 'requested_by', 'status', 'attempt', 'max_attempts',
+                    'available_at_utc', 'lease_owner', 'lease_expires_at_utc', 'provider', 'model',
+                    'config_snapshot', 'post_id', 'last_error_code', 'last_error_message',
+                    'created_at_utc', 'updated_at_utc',
+                ),
+                'indexes' => array('PRIMARY', 'active_key', 'status_available', 'lease_expiry', 'product_language', 'group_cycle', 'post_id'),
+            ),
+            self::TABLE_API_CALLS => array(
+                'columns' => array(
+                    'id', 'job_id', 'post_id', 'product_id', 'operation', 'provider',
+                    'model_requested', 'model_returned', 'attempt_count', 'http_code', 'status',
+                    'finish_reason', 'prompt_tokens', 'completion_tokens', 'cached_tokens',
+                    'total_tokens', 'latency_ms', 'error_code', 'error_message',
+                    'estimated_cost_cny', 'cost_basis', 'created_at_utc',
+                ),
+                'indexes' => array('PRIMARY', 'job_id', 'post_id', 'provider_model', 'created_at_utc', 'operation_status'),
+            ),
+        );
+    }
 
     /**
-     * 创建/升级所有表
-     *
-     * dbDelta() 对 SQL 格式极其严格：
-     * - 每个字段独占一行
-     * - PRIMARY KEY / KEY / UNIQUE KEY 后必须 两个空格 再跟括号
-     * - 语句末尾不要分号（dbDelta 会自行处理）
+     * 创建/升级所有表。只有完整校验通过才返回 true。
      */
     public static function create_tables() {
         global $wpdb;
@@ -38,10 +79,11 @@ class LISUN_AI_Writer_DB {
         $groups_table  = $wpdb->prefix . self::TABLE_GROUPS;
         $gp_table      = $wpdb->prefix . self::TABLE_GROUP_PRODUCTS;
         $logs_table    = $wpdb->prefix . self::TABLE_LOGS;
+        $jobs_table    = $wpdb->prefix . self::TABLE_JOBS;
+        $calls_table   = $wpdb->prefix . self::TABLE_API_CALLS;
 
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 
-        // 1. 产品分组表
         $sql_groups = "CREATE TABLE {$groups_table} (
             id INT UNSIGNED NOT NULL AUTO_INCREMENT,
             name VARCHAR(100) NOT NULL,
@@ -53,8 +95,11 @@ class LISUN_AI_Writer_DB {
             cron_interval VARCHAR(20) DEFAULT 'daily',
             cron_max_posts INT DEFAULT 0,
             cron_last_run DATETIME DEFAULT NULL,
+            cycle_no INT UNSIGNED NOT NULL DEFAULT 1,
+            cycle_completed_at_utc DATETIME DEFAULT NULL,
+            last_scheduled_at_utc DATETIME DEFAULT NULL,
             ai_provider VARCHAR(20) DEFAULT '',
-            ai_model VARCHAR(50) DEFAULT '',
+            ai_model VARCHAR(100) DEFAULT '',
             ai_temperature DECIMAL(3,2) DEFAULT NULL,
             ai_top_p DECIMAL(3,2) DEFAULT NULL,
             ai_max_tokens INT DEFAULT NULL,
@@ -64,9 +109,6 @@ class LISUN_AI_Writer_DB {
             UNIQUE KEY  slug (slug)
         ) {$charset_collate}";
 
-        dbDelta($sql_groups);
-
-        // 2. 分组-产品关联表
         $sql_group_products = "CREATE TABLE {$gp_table} (
             id INT UNSIGNED NOT NULL AUTO_INCREMENT,
             group_id INT UNSIGNED NOT NULL,
@@ -77,9 +119,6 @@ class LISUN_AI_Writer_DB {
             KEY  product_id (product_id)
         ) {$charset_collate}";
 
-        dbDelta($sql_group_products);
-
-        // 3. 生成日志表
         $sql_logs = "CREATE TABLE {$logs_table} (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
             level VARCHAR(20) NOT NULL DEFAULT 'info',
@@ -96,79 +135,272 @@ class LISUN_AI_Writer_DB {
             KEY  created_at (created_at)
         ) {$charset_collate}";
 
+        $sql_jobs = "CREATE TABLE {$jobs_table} (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            active_key CHAR(64) DEFAULT NULL,
+            group_id INT UNSIGNED DEFAULT NULL,
+            product_id BIGINT(20) UNSIGNED NOT NULL,
+            language VARCHAR(10) NOT NULL DEFAULT 'en',
+            cycle_no INT UNSIGNED DEFAULT NULL,
+            trigger_type VARCHAR(20) NOT NULL DEFAULT 'manual',
+            requested_by BIGINT(20) UNSIGNED DEFAULT NULL,
+            status VARCHAR(20) NOT NULL DEFAULT 'queued',
+            attempt SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+            max_attempts SMALLINT UNSIGNED NOT NULL DEFAULT 3,
+            available_at_utc DATETIME NOT NULL,
+            lease_owner CHAR(36) DEFAULT NULL,
+            lease_expires_at_utc DATETIME DEFAULT NULL,
+            provider VARCHAR(30) NOT NULL DEFAULT '',
+            model VARCHAR(100) NOT NULL DEFAULT '',
+            config_snapshot LONGTEXT,
+            post_id BIGINT(20) UNSIGNED DEFAULT NULL,
+            last_error_code VARCHAR(64) DEFAULT NULL,
+            last_error_message TEXT,
+            created_at_utc DATETIME NOT NULL,
+            updated_at_utc DATETIME NOT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY  active_key (active_key),
+            KEY  status_available (status, available_at_utc),
+            KEY  lease_expiry (lease_expires_at_utc),
+            KEY  product_language (product_id, language),
+            KEY  group_cycle (group_id, cycle_no),
+            KEY  post_id (post_id)
+        ) {$charset_collate}";
+
+        $sql_calls = "CREATE TABLE {$calls_table} (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            job_id BIGINT(20) UNSIGNED DEFAULT NULL,
+            post_id BIGINT(20) UNSIGNED DEFAULT NULL,
+            product_id BIGINT(20) UNSIGNED DEFAULT NULL,
+            operation VARCHAR(20) NOT NULL DEFAULT 'article',
+            provider VARCHAR(30) NOT NULL DEFAULT '',
+            model_requested VARCHAR(100) NOT NULL DEFAULT '',
+            model_returned VARCHAR(100) NOT NULL DEFAULT '',
+            attempt_count SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+            http_code SMALLINT DEFAULT NULL,
+            status VARCHAR(20) NOT NULL DEFAULT 'failed',
+            finish_reason VARCHAR(50) DEFAULT NULL,
+            prompt_tokens INT UNSIGNED DEFAULT NULL,
+            completion_tokens INT UNSIGNED DEFAULT NULL,
+            cached_tokens INT UNSIGNED DEFAULT NULL,
+            total_tokens INT UNSIGNED DEFAULT NULL,
+            latency_ms INT UNSIGNED DEFAULT NULL,
+            error_code VARCHAR(64) DEFAULT NULL,
+            error_message TEXT,
+            estimated_cost_cny DECIMAL(16,6) DEFAULT NULL,
+            cost_basis VARCHAR(100) DEFAULT NULL,
+            created_at_utc DATETIME NOT NULL,
+            PRIMARY KEY  (id),
+            KEY  job_id (job_id),
+            KEY  post_id (post_id),
+            KEY  provider_model (provider, model_returned),
+            KEY  created_at_utc (created_at_utc),
+            KEY  operation_status (operation, status)
+        ) {$charset_collate}";
+
+        dbDelta($sql_groups);
+        dbDelta($sql_group_products);
         dbDelta($sql_logs);
+        dbDelta($sql_jobs);
+        dbDelta($sql_calls);
 
-        // 记录版本 + 清除表状态缓存（确保下次 maybe_create_tables 重新检查）
-        update_option('lisun_ai_writer_db_version', self::DB_VERSION);
         delete_transient('lisun_ai_writer_tables_ok');
+        return self::verify_schema();
     }
 
     /**
-     * 获取带前缀的完整表名
+     * Verify actual tables/columns/indexes rather than trusting dbDelta.
      */
-    public static function table($name) {
-        global $wpdb;
-        return $wpdb->prefix . $name;
-    }
-
-    /**
-     * 检查所有表是否存在 + 版本是否最新，缺一则全建（后台加载 + AJAX 前调用）
-     *
-     * @return bool 所有表是否已就绪
-     */
-    public static function maybe_create_tables() {
+    public static function verify_schema() {
         global $wpdb;
 
-        // 短暂存缓存（1 小时），避免每次 admin_init 都执行 SHOW TABLES 查询
-        $cache_key = 'lisun_ai_writer_tables_ok';
-        $cached = get_transient($cache_key);
-        if ($cached === '1') {
-            return true;
-        }
-
-        $stored_version = get_option('lisun_ai_writer_db_version', '0');
-
-        $tables = array(
-            self::TABLE_GROUPS,
-            self::TABLE_GROUP_PRODUCTS,
-            self::TABLE_LOGS,
-        );
-
-        $all_ok = true;
-        foreach ($tables as $name) {
-            $full = $wpdb->prefix . $name;
-            // esc_like() 防止 $wpdb->prefix 中的 _ 被当作 LIKE 单字符通配符
-            $exists = $wpdb->get_var(
-                $wpdb->prepare("SHOW TABLES LIKE %s", $wpdb->esc_like($full))
-            );
-            if ($exists !== $full) {
-                $all_ok = false;
-                break;
+        foreach (self::expected_schema() as $name => $expected) {
+            $table = $wpdb->prefix . $name;
+            $found = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table)));
+            if ($found !== $table) {
+                return false;
             }
-        }
 
-        // 表缺失 或 版本落后 → 运行 create_tables（dbDelta 幂等，可重复执行）
-        if (!$all_ok || version_compare($stored_version, self::DB_VERSION, '<')) {
-            $wpdb->suppress_errors(false);
-            self::create_tables();
-            $wpdb->suppress_errors(true);
+            $columns = $wpdb->get_col("SHOW COLUMNS FROM `{$table}`", 0);
+            foreach ($expected['columns'] as $column) {
+                if (!in_array($column, $columns, true)) {
+                    error_log("[LISUN AI Writer] schema missing column {$table}.{$column}");
+                    return false;
+                }
+            }
 
-            // 二次确认
-            foreach ($tables as $name) {
-                $full = $wpdb->prefix . $name;
-                $exists = $wpdb->get_var(
-                    $wpdb->prepare("SHOW TABLES LIKE %s", $wpdb->esc_like($full))
-                );
-                if ($exists !== $full) {
-                    error_log('[LISUN AI Writer] 建表失败: ' . $full . ' — 请检查 MySQL 权限');
-                    delete_transient($cache_key);
+            $index_rows = $wpdb->get_results("SHOW INDEX FROM `{$table}`", ARRAY_A);
+            $indexes = array();
+            foreach ((array) $index_rows as $row) {
+                if (isset($row['Key_name'])) {
+                    $indexes[] = $row['Key_name'];
+                }
+            }
+            foreach ($expected['indexes'] as $index) {
+                if (!in_array($index, $indexes, true)) {
+                    error_log("[LISUN AI Writer] schema missing index {$table}.{$index}");
                     return false;
                 }
             }
         }
 
-        // 缓存成功结果，减少后续开销（每次 dbDelta 或设置变更时由 create_tables 隐式刷新）
-        set_transient($cache_key, '1', HOUR_IN_SECONDS);
         return true;
+    }
+
+    public static function maybe_create_tables() {
+        global $wpdb;
+
+        $stored_version = (string) get_option('lisun_ai_writer_db_version', '0');
+        $cached = get_transient('lisun_ai_writer_tables_ok');
+        if ($cached === '1' && version_compare($stored_version, self::DB_VERSION, '>=')) {
+            return true;
+        }
+
+        $ok = self::verify_schema();
+        if (!$ok || version_compare($stored_version, self::DB_VERSION, '<')) {
+            $previous_suppress = $wpdb->suppress_errors(false);
+            $ok = self::create_tables();
+            $wpdb->suppress_errors($previous_suppress);
+
+            if (!$ok) {
+                error_log('[LISUN AI Writer] 数据库结构升级失败，版本号未推进。');
+                delete_transient('lisun_ai_writer_tables_ok');
+                return false;
+            }
+
+            try {
+                self::run_upgrades($stored_version);
+            } catch (Throwable $e) {
+                error_log('[LISUN AI Writer] 数据升级异常: ' . $e->getMessage());
+                delete_transient('lisun_ai_writer_tables_ok');
+                return false;
+            }
+
+            update_option('lisun_ai_writer_db_version', self::DB_VERSION);
+        }
+
+        if (class_exists('LISUN_AI_Writer_Capabilities')) {
+            LISUN_AI_Writer_Capabilities::install();
+        }
+
+        set_transient('lisun_ai_writer_tables_ok', '1', HOUR_IN_SECONDS);
+        return true;
+    }
+
+    /**
+     * One-time data migrations. All operations are idempotent.
+     */
+    private static function run_upgrades($from_version) {
+        global $wpdb;
+
+        if (version_compare($from_version, '2.8.0', '<')) {
+            $groups_table = $wpdb->prefix . self::TABLE_GROUPS;
+            $groups = $wpdb->get_results("SELECT * FROM `{$groups_table}`", ARRAY_A);
+            foreach ((array) $groups as $group) {
+                if (!empty($group['cron_last_run']) && empty($group['last_scheduled_at_utc'])) {
+                    try {
+                        $dt = new DateTimeImmutable($group['cron_last_run'], wp_timezone());
+                        $utc = $dt->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
+                        $wpdb->update(
+                            $groups_table,
+                            array('last_scheduled_at_utc' => $utc),
+                            array('id' => (int) $group['id']),
+                            array('%s'),
+                            array('%d')
+                        );
+                    } catch (Exception $e) {
+                        // An unparseable legacy date leaves the group due immediately.
+                    }
+                }
+            }
+
+            // Resolve legacy model-only group rows into an explicit provider/model pair.
+            $groups = $wpdb->get_results("SELECT * FROM `{$groups_table}`", ARRAY_A);
+            $provider_models = array();
+            foreach (array_keys(LISUN_AI_Writer_AI_Provider::get_available_providers()) as $provider_key) {
+                $api = LISUN_AI_Writer_AI_Provider::factory($provider_key, array());
+                if ($api) {
+                    $provider_models[$provider_key] = array_keys($api->get_models());
+                }
+            }
+            foreach ((array) $groups as $group) {
+                $provider = sanitize_key($group['ai_provider'] ?? '');
+                $model = trim((string) ($group['ai_model'] ?? ''));
+                if ($provider !== '' && !isset($provider_models[$provider])) {
+                    $provider = '';
+                }
+                if ($provider === '' && $model !== '') {
+                    $matches = array();
+                    foreach ($provider_models as $pkey => $models) {
+                        if (in_array($model, $models, true)) {
+                            $matches[] = $pkey;
+                        }
+                    }
+                    if (count($matches) === 1) {
+                        $provider = $matches[0];
+                    } else {
+                        $model = '';
+                    }
+                }
+                if ($provider !== '' && $model !== '' && !in_array($model, $provider_models[$provider], true)) {
+                    $model = '';
+                }
+                if ($provider !== ($group['ai_provider'] ?? '') || $model !== ($group['ai_model'] ?? '')) {
+                    $wpdb->update(
+                        $groups_table,
+                        array('ai_provider' => $provider, 'ai_model' => $model),
+                        array('id' => (int) $group['id']),
+                        array('%s', '%s'),
+                        array('%d')
+                    );
+                }
+            }
+
+            // Hash an existing external cron token; the raw token is never retained.
+            $options = get_option('lisun_ai_writer_settings', array());
+            if (is_array($options)) {
+                $changed = false;
+                if (!empty($options['external_cron_token']) && empty($options['external_cron_token_hash'])) {
+                    $options['external_cron_token_hash'] = hash('sha256', (string) $options['external_cron_token']);
+                    $options['external_cron_token'] = '';
+                    $changed = true;
+                }
+                if (!empty($options['default_status']) && $options['default_status'] !== 'draft') {
+                    $options['default_status'] = 'draft';
+                    $changed = true;
+                }
+                if ($changed) {
+                    update_option('lisun_ai_writer_settings', $options);
+                }
+            }
+
+            self::backfill_group_meta();
+        }
+    }
+
+    /**
+     * New posts record the group that produced them. For old posts we can only
+     * infer safely when the product belongs to exactly one group.
+     */
+    private static function backfill_group_meta() {
+        global $wpdb;
+        $posts = $wpdb->get_results(
+            "SELECT p.ID, pm.meta_value AS product_id
+             FROM {$wpdb->posts} p
+             INNER JOIN {$wpdb->postmeta} pm ON p.ID = pm.post_id AND pm.meta_key = '_lisun_product_id'
+             LEFT JOIN {$wpdb->postmeta} pg ON p.ID = pg.post_id AND pg.meta_key = '_lisun_group_id'
+             WHERE pg.post_id IS NULL",
+            ARRAY_A
+        );
+        if (!$posts) {
+            return;
+        }
+        foreach ($posts as $row) {
+            $product_id = (int) $row['product_id'];
+            $groups = LISUN_AI_Writer_Product_Group::get_groups_for_product($product_id);
+            if (count($groups) === 1) {
+                update_post_meta((int) $row['ID'], '_lisun_group_id', (int) $groups[0]['id']);
+            }
+        }
     }
 }

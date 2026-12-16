@@ -11,7 +11,7 @@
  * Plugin Name:       LISUN AI Writer
  * Plugin URI:        https://www.lisungroup.com
  * Description:       读取产品数据，通过 AI 自动生成学术论文格式行业文章。支持产品分组独立调度、多 AI 提供商、SEO 元数据生成、四级日志系统，中英文双语。
- * Version:           2.7.0
+ * Version:           2.8.0
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * Author:            LISUN Group
@@ -27,7 +27,7 @@ if (!defined('ABSPATH')) {
 }
 
 // ==================== 插件常量 ====================
-define('LISUN_AI_WRITER_VERSION', '2.7.0');
+define('LISUN_AI_WRITER_VERSION', '2.8.0');
 define('LISUN_AI_WRITER_DIR', plugin_dir_path(__FILE__));
 define('LISUN_AI_WRITER_URL', plugin_dir_url(__FILE__));
 define('LISUN_AI_WRITER_BASENAME', plugin_basename(__FILE__));
@@ -65,8 +65,13 @@ function lisun_ai_writer_get_model_from_tag($post_id) {
 
 // ==================== 加载模块 ====================
 require_once LISUN_AI_WRITER_DIR . 'includes/class-db.php';
+require_once LISUN_AI_WRITER_DIR . 'includes/class-capabilities.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-logger.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-settings.php';
+require_once LISUN_AI_WRITER_DIR . 'includes/class-api-ledger.php';
+require_once LISUN_AI_WRITER_DIR . 'includes/class-budget-guard.php';
+require_once LISUN_AI_WRITER_DIR . 'includes/class-job-repository.php';
+require_once LISUN_AI_WRITER_DIR . 'includes/class-job-service.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-product-group.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-post-type.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-product-fetcher.php';
@@ -77,6 +82,8 @@ require_once LISUN_AI_WRITER_DIR . 'includes/class-claude-api.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-gemini-api.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-openrouter-api.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-prompt-builder.php';
+require_once LISUN_AI_WRITER_DIR . 'includes/class-content-validator.php';
+require_once LISUN_AI_WRITER_DIR . 'includes/class-media.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-article-generator.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-group-scheduler.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-seo-generator.php';
@@ -98,6 +105,7 @@ class LISUN_AI_Writer {
     private $group_scheduler;
     private $cron;
     private $admin_ui;
+    private $media;
 
     public static function get_instance() {
         if (null === self::$instance) {
@@ -131,21 +139,31 @@ class LISUN_AI_Writer {
             $this->article_generator,
             $this->product_fetcher
         );
+        $this->media             = new LISUN_AI_Writer_Media();
     }
 
     private function register_hooks() {
         register_activation_hook(__FILE__, array($this, 'activate'));
         register_deactivation_hook(__FILE__, array($this, 'deactivate'));
         add_action('init', array($this, 'load_textdomain'));
+        add_action('init', array($this, 'maybe_upgrade'), 1);
     }
 
     /**
      * 插件激活：建表 + 安排 Cron
      */
     public function activate() {
-        LISUN_AI_Writer_DB::create_tables();
+        LISUN_AI_Writer_Capabilities::install();
+        LISUN_AI_Writer_DB::maybe_create_tables();
         $this->cron->schedule();
         LISUN_AI_Writer_Logger::info('Plugin activated');
+    }
+
+    /**
+     * Cheap version check; actual DDL only runs when schema/version is behind.
+     */
+    public function maybe_upgrade() {
+        LISUN_AI_Writer_DB::maybe_create_tables();
     }
 
     /**

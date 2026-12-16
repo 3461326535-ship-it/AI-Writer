@@ -17,8 +17,6 @@ class LISUN_AI_Writer_OpenRouter_API extends LISUN_AI_Writer_AI_Provider {
     const MAX_RETRIES   = 2;
     const TIMEOUT       = 180;
 
-    private $api_key;
-
     public function __construct($settings = array()) {
         $this->api_key = $settings['openrouter_api_key'] ?? '';
     }
@@ -142,8 +140,20 @@ class LISUN_AI_Writer_OpenRouter_API extends LISUN_AI_Writer_AI_Provider {
         }
 
         $finish_reason = $choices[0]['finish_reason'] ?? '';
+        $usage = array(
+            'prompt_tokens'     => $data['usage']['prompt_tokens'] ?? 0,
+            'completion_tokens' => $data['usage']['completion_tokens'] ?? 0,
+            'total_tokens'      => $data['usage']['total_tokens'] ?? 0,
+            'model'             => $data['model'] ?? $model,
+        );
         if ($finish_reason === 'length') {
             LISUN_AI_Writer_Logger::warning('OpenRouter 响应被截断 (finish_reason=length)');
+            return new WP_Error('truncated_response', __('AI 输出被截断，草稿未保存。', 'lisun-ai-writer'), array(
+                'finish_reason' => $finish_reason,
+                'model'         => $usage['model'],
+                'usage'         => $usage,
+                'retryable'     => true,
+            ));
         }
 
         // 使用基类方法
@@ -151,18 +161,11 @@ class LISUN_AI_Writer_OpenRouter_API extends LISUN_AI_Writer_AI_Provider {
         $title   = $this->extract_title($message);
         $content = $this->remove_title_from_content($message, $title);
 
-        $usage = array(
-            'prompt_tokens'     => $data['usage']['prompt_tokens'] ?? 0,
-            'completion_tokens' => $data['usage']['completion_tokens'] ?? 0,
-            'total_tokens'      => $data['usage']['total_tokens'] ?? 0,
-            'model'             => $data['model'] ?? $model,
-        );
-
         LISUN_AI_Writer_Logger::debug(
             "OpenRouter 用量: prompt={$usage['prompt_tokens']}, completion={$usage['completion_tokens']}, total={$usage['total_tokens']}"
         );
 
-        return array('title' => $title, 'content' => $content, 'usage' => $usage);
+        return array('title' => $title, 'content' => $content, 'usage' => $usage, 'finish_reason' => $finish_reason);
     }
 
     /**
@@ -187,11 +190,4 @@ class LISUN_AI_Writer_OpenRouter_API extends LISUN_AI_Writer_AI_Provider {
         return !empty($body_data['choices']);
     }
 
-    private function get_api_key() {
-        if (empty($this->api_key)) {
-            $settings = new LISUN_AI_Writer_Settings();
-            $this->api_key = $settings->get('openrouter_api_key', '');
-        }
-        return $this->api_key;
-    }
 }

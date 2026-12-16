@@ -4,7 +4,7 @@ Tags: ai, content, article, product, seo, deepseek, openai, claude, gemini, open
 Requires at least: 5.8
 Tested up to: 6.7
 Requires PHP: 7.4
-Stable tag: 2.7.0
+Stable tag: 2.8.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -51,6 +51,15 @@ Two modes are available: CPT mode reads from a "products" custom post type, and 
 Yes, each product group can have its own schedule. You can also use the external cron REST API endpoint for precise Linux crontab timing.
 
 == Changelog ==
+
+= 2.8.0 =
+* Security: dedicated plugin capabilities, object-level checks on product data, strict schedule/model validation; automatic publishing removed (all generated posts are review drafts).
+* Scheduling: fixed the group array/object mismatch; added durable jobs, unique active jobs, atomic DB leases, bounded retries and cycle completion.
+* Provider fixes: per-group provider+model pair, correct first-key handling, 429 key rotation, Retry-After, Gemini header auth, DeepSeek top_p.
+* Reliability: truncated or structurally invalid model responses are rejected; generation retries are bounded and visible on a Jobs screen.
+* Content: structured evidence-mapped JSON drafts, server-side HTML validation/sanitization, safe server-rendered media shortcode, deterministic keyword assignment, DOM-based internal links.
+* Observability: append-only API call ledger with input/output tokens and optional per-model pricing; Dashboard KPIs no longer count log lines.
+* Operations: daily/monthly budget and job limits, worker kill switch, masked API key fields, hashed external Cron token with POST + Authorization header.
 
 = 2.7.0 =
 * Added Dashboard page with stats overview, group status, and recent activity

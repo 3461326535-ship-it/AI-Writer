@@ -19,6 +19,38 @@ class LISUN_AI_Writer_Admin_Ajax {
         $this->product_fetcher = $product_fetcher;
     }
 
+    private function require_manage() {
+        check_ajax_referer('lisun_ai_writer_nonce', 'nonce');
+        if (!LISUN_AI_Writer_Capabilities::can_manage()) {
+            wp_send_json_error(array('message' => __('没有管理 AI Writer 的权限。', 'lisun-ai-writer')), 403);
+        }
+    }
+
+    private function require_generate() {
+        check_ajax_referer('lisun_ai_writer_nonce', 'nonce');
+        if (!LISUN_AI_Writer_Capabilities::can_generate()) {
+            wp_send_json_error(array('message' => __('没有生成文章的权限。', 'lisun-ai-writer')), 403);
+        }
+    }
+
+    private function require_product_access($pid) {
+        $pid = (int) $pid;
+        if (!$pid || !get_post($pid) || get_post_type($pid) !== LISUN_AI_Writer_Product_Fetcher::get_product_post_type()) {
+            wp_send_json_error(array('message' => __('产品不存在。', 'lisun-ai-writer')), 400);
+        }
+        if (!current_user_can('edit_post', $pid)) {
+            wp_send_json_error(array('message' => __('没有编辑该产品的权限。', 'lisun-ai-writer')), 403);
+        }
+    }
+
+    private function post_text($key, $default = '') {
+        return isset($_POST[$key]) && is_scalar($_POST[$key]) ? sanitize_text_field(wp_unslash($_POST[$key])) : $default;
+    }
+
+    private function post_textarea($key, $default = '') {
+        return isset($_POST[$key]) && is_scalar($_POST[$key]) ? sanitize_textarea_field(wp_unslash($_POST[$key])) : $default;
+    }
+
     /**
      * 确保表就绪（AJAX handler 开头调用）
      */
@@ -31,40 +63,43 @@ class LISUN_AI_Writer_Admin_Ajax {
     // ==================== 生成文章 ====================
 
     public function ajax_generate_article() {
-        check_ajax_referer('lisun_ai_writer_nonce', 'nonce');
-        if (!current_user_can('edit_posts')) wp_send_json_error();
+        $this->require_generate();
         $this->require_tables();
 
         $pid = (int) ($_POST['product_id'] ?? 0);
-        $lang   = sanitize_text_field($_POST['language'] ?? '');
-        $status = sanitize_text_field($_POST['status'] ?? '');
+        $lang = sanitize_key($this->post_text('language', ''));
+        $force = !empty($_POST['force']);
 
         if (!$pid) wp_send_json_error(array('message' => __('请指定产品。', 'lisun-ai-writer')));
-
-        // 并发锁：防止快速点击重复发起 API 调用
-        $lock_key = 'lisun_generating_' . $pid;
-        if (get_transient($lock_key)) {
-            wp_send_json_error(array('message' => __('该产品正在生成中，请稍候再试。', 'lisun-ai-writer')));
+        if (!in_array($lang, array('zh', 'en'), true)) {
+            wp_send_json_error(array('message' => __('语言参数无效。', 'lisun-ai-writer')), 400);
         }
-        set_transient($lock_key, 1, 180); // 3 分钟 TTL，覆盖 API 超时
 
-        $result = $this->generator->generate($pid, $lang, $status, 'manual');
-
-        // 生成完成（无论成败）释放锁
-        delete_transient($lock_key);
-
-        if (is_wp_error($result)) wp_send_json_error(array('message' => $result->get_error_message()));
-        wp_send_json_success($result);
+        $result = LISUN_AI_Writer_Job_Service::enqueue_manual($pid, $lang, array('force' => $force));
+        if (is_wp_error($result)) {
+            wp_send_json_error(array(
+                'message' => $result->get_error_message(),
+                'code'    => $result->get_error_code(),
+                'data'    => $result->get_error_data(),
+            ), $result->get_error_code() === 'already_generated' ? 409 : 400);
+        }
+        wp_send_json_success(array(
+            'job_id'   => (int) $result['job_id'],
+            'status'   => $result['status'],
+            'existing' => !empty($result['existing']),
+            'message'  => !empty($result['existing'])
+                ? __('任务已在进行中。', 'lisun-ai-writer')
+                : __('已加入任务队列，完成后会生成待审草稿。', 'lisun-ai-writer'),
+        ), 202);
     }
 
     // ==================== 测试 API ====================
 
     public function ajax_test_api() {
-        check_ajax_referer('lisun_ai_writer_nonce', 'nonce');
-        if (!current_user_can('manage_options')) wp_send_json_error();
+        $this->require_manage();
 
-        $provider = sanitize_text_field($_POST['provider'] ?? 'deepseek');
-        $api_key  = sanitize_text_field($_POST['api_key'] ?? '');
+        $provider = sanitize_key($this->post_text('provider', 'deepseek'));
+        $api_key  = trim($this->post_text('api_key', ''));
         $settings = new LISUN_AI_Writer_Settings();
 
         if (empty($api_key)) {
@@ -94,38 +129,45 @@ class LISUN_AI_Writer_Admin_Ajax {
     // ==================== 手动触发 Cron ====================
 
     public function ajax_cron_trigger() {
-        check_ajax_referer('lisun_ai_writer_nonce', 'nonce');
-        if (!current_user_can('manage_options')) wp_send_json_error();
+        $this->require_manage();
         $scheduler = new LISUN_AI_Writer_Group_Scheduler();
         $cron = new LISUN_AI_Writer_Cron($this->generator, $scheduler);
         $result = $cron->trigger_now();
-        if (is_null($result)) wp_send_json_success(array('completed' => true, 'message' => __('无待处理产品。', 'lisun-ai-writer')));
-        if (is_wp_error($result)) wp_send_json_error(array('message' => $result->get_error_message()));
-        wp_send_json_success(array_merge($result, array('completed' => false)));
+        $queued = 0;
+        foreach ((array) $result as $item) {
+            if (($item['status'] ?? '') === 'queued') {
+                $queued++;
+            }
+        }
+        wp_send_json_success(array(
+            'completed' => $queued === 0,
+            'queued'    => $queued,
+            'results'   => $result,
+            'message'   => $queued > 0
+                ? sprintf(__('已入队 %d 个生成任务。', 'lisun-ai-writer'), $queued)
+                : __('当前没有到期分组或可入队产品。', 'lisun-ai-writer'),
+        ));
     }
 
     // ==================== 分组管理 ====================
 
     public function ajax_create_group() {
-        check_ajax_referer('lisun_ai_writer_nonce', 'nonce');
-        if (!current_user_can('edit_posts')) wp_send_json_error();
+        $this->require_manage();
         $this->require_tables();
-        $id = LISUN_AI_Writer_Product_Group::create(array('name' => sanitize_text_field($_POST['name'] ?? '')));
+        $id = LISUN_AI_Writer_Product_Group::create(array('name' => $this->post_text('name', '')));
         if (!$id) wp_send_json_error(array('message' => __('创建失败，请检查数据库表是否存在。', 'lisun-ai-writer')));
         wp_send_json_success(array('group_id' => $id));
     }
 
     public function ajax_delete_group() {
-        check_ajax_referer('lisun_ai_writer_nonce', 'nonce');
-        if (!current_user_can('edit_posts')) wp_send_json_error();
+        $this->require_manage();
         $this->require_tables();
         LISUN_AI_Writer_Product_Group::delete((int) ($_POST['group_id'] ?? 0));
         wp_send_json_success();
     }
 
     public function ajax_add_to_group() {
-        check_ajax_referer('lisun_ai_writer_nonce', 'nonce');
-        if (!current_user_can('edit_posts')) wp_send_json_error();
+        $this->require_manage();
         $this->require_tables();
         $gid = (int) ($_POST['group_id'] ?? 0);
         $pids = array_map('intval', (array) ($_POST['product_ids'] ?? array()));
@@ -134,8 +176,7 @@ class LISUN_AI_Writer_Admin_Ajax {
     }
 
     public function ajax_remove_from_group() {
-        check_ajax_referer('lisun_ai_writer_nonce', 'nonce');
-        if (!current_user_can('edit_posts')) wp_send_json_error();
+        $this->require_manage();
         $this->require_tables();
         LISUN_AI_Writer_Product_Group::remove_product(
             (int) ($_POST['group_id'] ?? 0),
@@ -145,8 +186,7 @@ class LISUN_AI_Writer_Admin_Ajax {
     }
 
     public function ajax_get_group_products() {
-        check_ajax_referer('lisun_ai_writer_nonce', 'nonce');
-        if (!current_user_can('edit_posts')) wp_send_json_error();
+        $this->require_manage();
         $this->require_tables();
         $gid = (int) ($_POST['group_id'] ?? 0);
         if (!$gid) wp_send_json_error(array('message' => 'Missing group_id'));
@@ -172,45 +212,68 @@ class LISUN_AI_Writer_Admin_Ajax {
     }
 
     public function ajax_save_keywords() {
-        check_ajax_referer('lisun_ai_writer_nonce', 'nonce');
-        if (!current_user_can('edit_posts')) wp_send_json_error();
+        $this->require_manage();
         $this->require_tables();
         $gid = (int) ($_POST['group_id'] ?? 0);
-        $kw  = sanitize_textarea_field($_POST['keywords'] ?? '');
+        $kw  = $this->post_textarea('keywords', '');
         $ok  = LISUN_AI_Writer_Product_Group::update($gid, array('keywords' => $kw));
         if (!$ok) wp_send_json_error(array('message' => __('保存失败，请检查数据库表。', 'lisun-ai-writer')));
         wp_send_json_success();
     }
 
     public function ajax_save_group_schedule() {
-        check_ajax_referer('lisun_ai_writer_nonce', 'nonce');
-        if (!current_user_can('edit_posts')) wp_send_json_error();
+        $this->require_manage();
         $this->require_tables();
 
         $gid     = (int) ($_POST['group_id'] ?? 0);
-        $enabled = (int) ($_POST['cron_enabled'] ?? 0);
-        $interval = sanitize_text_field($_POST['cron_interval'] ?? 'daily');
+        $group = LISUN_AI_Writer_Product_Group::get($gid);
+        if (!$group) wp_send_json_error(array('message' => __('分组不存在。', 'lisun-ai-writer')), 404);
+        $enabled = !empty($_POST['cron_enabled']) ? 1 : 0;
+        $interval = $this->post_text('cron_interval', 'daily');
 
         $valid_intervals = array_keys(LISUN_AI_Writer_Settings::get_cron_intervals());
         if (!in_array($interval, $valid_intervals, true)) {
-            $interval = 'daily';
+            wp_send_json_error(array('message' => __('无效的调度间隔。', 'lisun-ai-writer')), 400);
         }
 
         $max_posts = (int) ($_POST['cron_max_posts'] ?? 0);
+        if ($max_posts < 0) wp_send_json_error(array('message' => __('上限不能为负数。', 'lisun-ai-writer')), 400);
 
-        $ai_temp  = $_POST['ai_temperature'] ?? null;
-        $ai_topp  = $_POST['ai_top_p'] ?? null;
-        $ai_maxtk = $_POST['ai_max_tokens'] ?? null;
-        $ai_prov  = sanitize_text_field($_POST['ai_provider'] ?? '');
-        $ai_model = sanitize_text_field($_POST['ai_model'] ?? '');
+        $ai_temp  = isset($_POST['ai_temperature']) && is_scalar($_POST['ai_temperature']) ? trim(wp_unslash($_POST['ai_temperature'])) : '';
+        $ai_topp  = isset($_POST['ai_top_p']) && is_scalar($_POST['ai_top_p']) ? trim(wp_unslash($_POST['ai_top_p'])) : '';
+        $ai_maxtk = isset($_POST['ai_max_tokens']) && is_scalar($_POST['ai_max_tokens']) ? trim(wp_unslash($_POST['ai_max_tokens'])) : '';
+        $ai_temp  = $ai_temp === '' ? null : (float) $ai_temp;
+        $ai_topp  = $ai_topp === '' ? null : (float) $ai_topp;
+        $ai_maxtk = $ai_maxtk === '' ? null : (int) $ai_maxtk;
+
+        if ($ai_temp !== null && ($ai_temp < 0 || $ai_temp > 2)) wp_send_json_error(array('message' => __('temperature 必须在 0–2 之间。', 'lisun-ai-writer')), 400);
+        if ($ai_topp !== null && ($ai_topp < 0 || $ai_topp > 1)) wp_send_json_error(array('message' => __('top_p 必须在 0–1 之间。', 'lisun-ai-writer')), 400);
+        if ($ai_maxtk !== null && ($ai_maxtk < 256 || $ai_maxtk > 100000)) wp_send_json_error(array('message' => __('max_tokens 超出允许范围。', 'lisun-ai-writer')), 400);
+
+        // Missing fields mean "leave unchanged" so an older UI cannot accidentally wipe provider/model.
+        $ai_prov = array_key_exists('ai_provider', $_POST)
+            ? sanitize_key($this->post_text('ai_provider', ''))
+            : sanitize_key($group->ai_provider ?? '');
+        $ai_model = array_key_exists('ai_model', $_POST)
+            ? $this->post_text('ai_model', '')
+            : (string) ($group->ai_model ?? '');
+
+        if ($ai_prov !== '' || $ai_model !== '') {
+            $settings = new LISUN_AI_Writer_Settings();
+            $api = LISUN_AI_Writer_AI_Provider::factory($ai_prov, $settings->get_all());
+            if (!$api) wp_send_json_error(array('message' => __('请选择有效的 AI 提供商。', 'lisun-ai-writer')), 400);
+            if ($ai_model !== '' && !isset($api->get_models()[$ai_model])) {
+                wp_send_json_error(array('message' => __('所选模型不属于当前 AI 提供商。', 'lisun-ai-writer')), 400);
+            }
+        }
 
         $ok = LISUN_AI_Writer_Product_Group::update($gid, array(
             'cron_enabled'   => $enabled,
             'cron_interval'  => $interval,
             'cron_max_posts' => $max_posts,
-            'ai_temperature' => ($ai_temp === '' || $ai_temp === null) ? null : round((float) $ai_temp, 2),
-            'ai_top_p'        => ($ai_topp === '' || $ai_topp === null) ? null : round((float) $ai_topp, 2),
-            'ai_max_tokens'   => ($ai_maxtk === '' || $ai_maxtk === null) ? null : (int) $ai_maxtk,
+            'ai_temperature' => $ai_temp === null ? null : round($ai_temp, 2),
+            'ai_top_p'        => $ai_topp === null ? null : round($ai_topp, 2),
+            'ai_max_tokens'   => $ai_maxtk,
             'ai_provider'     => $ai_prov,
             'ai_model'        => $ai_model,
         ));
@@ -223,28 +286,26 @@ class LISUN_AI_Writer_Admin_Ajax {
     }
 
     public function ajax_save_product_keywords() {
-        check_ajax_referer('lisun_ai_writer_nonce', 'nonce');
-        if (!current_user_can('edit_posts')) wp_send_json_error();
+        $this->require_generate();
         $pid = (int) ($_POST['product_id'] ?? 0);
-        $kw  = sanitize_textarea_field($_POST['keywords'] ?? '');
-        if (!$pid) wp_send_json_error();
+        $this->require_product_access($pid);
+        $kw  = $this->post_textarea('keywords', '');
         update_post_meta($pid, '_lisun_ai_keywords', $kw);
         wp_send_json_success();
     }
 
     public function ajax_get_product_keywords() {
-        check_ajax_referer('lisun_ai_writer_nonce', 'nonce');
-        if (!current_user_can('edit_posts')) wp_send_json_error();
+        $this->require_generate();
         $pid = (int) ($_POST['product_id'] ?? 0);
-        if (!$pid) wp_send_json_error();
+        $this->require_product_access($pid);
         $kw = get_post_meta($pid, '_lisun_ai_keywords', true) ?: '';
         wp_send_json_success(array('keywords' => $kw));
     }
 
     public function ajax_search_products() {
-        if (!current_user_can('edit_posts')) wp_send_json_error();
+        $this->require_generate();
 
-        $search = sanitize_text_field($_POST['search'] ?? '');
+        $search = $this->post_text('search', '');
         $exclude_ids = array_map('intval', (array) ($_POST['exclude_ids'] ?? array()));
         $limit = 20;
 
@@ -284,7 +345,7 @@ class LISUN_AI_Writer_Admin_Ajax {
         if ($is_cat) {
             $cat_id = LISUN_AI_Writer_Product_Fetcher::get_category_id();
             if ($cat_id) {
-                $where .= " AND p.ID IN (SELECT object_id FROM {$wpdb->term_relationships} WHERE term_taxonomy_id = %d)";
+                $where .= " AND p.ID IN (SELECT tr.object_id FROM {$wpdb->term_relationships} tr INNER JOIN {$wpdb->term_taxonomy} tt ON tt.term_taxonomy_id = tr.term_taxonomy_id WHERE tt.taxonomy = 'category' AND tt.term_id = %d)";
                 $values[] = $cat_id;
             }
         }
@@ -334,8 +395,7 @@ class LISUN_AI_Writer_Admin_Ajax {
     // ==================== 日志 ====================
 
     public function ajax_get_logs() {
-        check_ajax_referer('lisun_ai_writer_nonce', 'nonce');
-        if (!current_user_can('edit_posts')) wp_send_json_error();
+        $this->require_manage();
         $this->require_tables();
         $filters = array();
         if (!empty($_POST['level'])) $filters['level'] = sanitize_text_field($_POST['level']);
@@ -345,15 +405,13 @@ class LISUN_AI_Writer_Admin_Ajax {
     }
 
     public function ajax_log_stats() {
-        check_ajax_referer('lisun_ai_writer_nonce', 'nonce');
-        if (!current_user_can('edit_posts')) wp_send_json_error();
+        $this->require_manage();
         $this->require_tables();
         wp_send_json_success(LISUN_AI_Writer_Logger::get_stats());
     }
 
     public function ajax_clear_debug_logs() {
-        check_ajax_referer('lisun_ai_writer_nonce', 'nonce');
-        if (!current_user_can('manage_options')) wp_send_json_error();
+        $this->require_manage();
         $this->require_tables();
         $count = LISUN_AI_Writer_Logger::cleanup(0);
         LISUN_AI_Writer_Logger::info("Debug logs cleared: {$count} entries");
@@ -363,8 +421,7 @@ class LISUN_AI_Writer_Admin_Ajax {
     // ==================== 分组已生成文章列表 ====================
 
     public function ajax_get_group_articles() {
-        check_ajax_referer('lisun_ai_writer_nonce', 'nonce');
-        if (!current_user_can('edit_posts')) wp_send_json_error();
+        $this->require_manage();
         $this->require_tables();
 
         $gid = (int) ($_POST['group_id'] ?? 0);
@@ -386,6 +443,7 @@ class LISUN_AI_Writer_Admin_Ajax {
                  INNER JOIN {$wpdb->postmeta} pm ON p.ID = pm.post_id AND pm.meta_key = '_lisun_product_id'
                  LEFT JOIN {$wpdb->postmeta} pm2 ON p.ID = pm2.post_id AND pm2.meta_key = '_lisun_language'
                  WHERE p.post_type = %s
+                   AND p.post_status <> 'trash'
                    AND pm.meta_value IN ({$ids_placeholder})
                  ORDER BY p.post_date DESC
                  LIMIT 50",
@@ -412,11 +470,10 @@ class LISUN_AI_Writer_Admin_Ajax {
     // ==================== 外站链接（产品级） ====================
 
     public function ajax_save_external_link() {
-        check_ajax_referer('lisun_ai_writer_nonce', 'nonce');
-        if (!current_user_can('edit_posts')) wp_send_json_error();
+        $this->require_generate();
         $pid = (int) ($_POST['product_id'] ?? 0);
-        $url = esc_url_raw($_POST['external_link'] ?? '');
-        if (!$pid) wp_send_json_error(array('message' => __('Missing product_id', 'lisun-ai-writer')));
+        $this->require_product_access($pid);
+        $url = esc_url_raw(wp_unslash($_POST['external_link'] ?? ''));
         if ($url) {
             update_post_meta($pid, '_lisun_external_link', $url);
         } else {
@@ -426,10 +483,9 @@ class LISUN_AI_Writer_Admin_Ajax {
     }
 
     public function ajax_get_external_link() {
-        check_ajax_referer('lisun_ai_writer_nonce', 'nonce');
-        if (!current_user_can('edit_posts')) wp_send_json_error();
+        $this->require_generate();
         $pid = (int) ($_POST['product_id'] ?? 0);
-        if (!$pid) wp_send_json_error(array('message' => __('Missing product_id', 'lisun-ai-writer')));
+        $this->require_product_access($pid);
         $url = get_post_meta($pid, '_lisun_external_link', true) ?: '';
         wp_send_json_success(array('external_link' => $url));
     }
@@ -437,11 +493,10 @@ class LISUN_AI_Writer_Admin_Ajax {
     // ==================== 备用视频（产品级） ====================
 
     public function ajax_save_fallback_video() {
-        check_ajax_referer('lisun_ai_writer_nonce', 'nonce');
-        if (!current_user_can('edit_posts')) wp_send_json_error();
+        $this->require_generate();
         $pid = (int) ($_POST['product_id'] ?? 0);
-        $vid = sanitize_text_field($_POST['fallback_video'] ?? '');
-        if (!$pid) wp_send_json_error(array('message' => __('Missing product_id', 'lisun-ai-writer')));
+        $this->require_product_access($pid);
+        $vid = $this->post_text('fallback_video', '');
         if ($vid) {
             update_post_meta($pid, '_lisun_fallback_video', $vid);
         } else {
@@ -451,10 +506,9 @@ class LISUN_AI_Writer_Admin_Ajax {
     }
 
     public function ajax_get_fallback_video() {
-        check_ajax_referer('lisun_ai_writer_nonce', 'nonce');
-        if (!current_user_can('edit_posts')) wp_send_json_error();
+        $this->require_generate();
         $pid = (int) ($_POST['product_id'] ?? 0);
-        if (!$pid) wp_send_json_error(array('message' => __('Missing product_id', 'lisun-ai-writer')));
+        $this->require_product_access($pid);
         $vid = get_post_meta($pid, '_lisun_fallback_video', true) ?: '';
         wp_send_json_success(array('fallback_video' => $vid));
     }
@@ -462,8 +516,7 @@ class LISUN_AI_Writer_Admin_Ajax {
     // ==================== 分组导入/导出 ====================
 
     public function ajax_export_group() {
-        check_ajax_referer('lisun_ai_writer_nonce', 'nonce');
-        if (!current_user_can('edit_posts')) wp_send_json_error();
+        $this->require_manage();
         $this->require_tables();
 
         $gid = (int) ($_POST['group_id'] ?? 0);
@@ -504,47 +557,70 @@ class LISUN_AI_Writer_Admin_Ajax {
     }
 
     public function ajax_import_group() {
-        check_ajax_referer('lisun_ai_writer_nonce', 'nonce');
-        if (!current_user_can('edit_posts')) wp_send_json_error();
+        $this->require_manage();
         $this->require_tables();
 
-        $json = $_POST['json'] ?? '';
-        if (empty($json)) wp_send_json_error(array('message' => __('请提供 JSON 数据。', 'lisun-ai-writer')));
+        $json = isset($_POST['json']) && is_string($_POST['json']) ? wp_unslash($_POST['json']) : '';
+        if ($json === '') wp_send_json_error(array('message' => __('请提供 JSON 数据。', 'lisun-ai-writer')));
 
-        $data = json_decode(stripslashes($json), true);
-        if (json_last_error() !== JSON_ERROR_NONE || empty($data['group'])) {
+        $data = json_decode($json, true);
+        if (json_last_error() !== JSON_ERROR_NONE || empty($data['group']) || !is_array($data['group'])) {
             wp_send_json_error(array('message' => __('JSON 格式无效。', 'lisun-ai-writer')));
         }
 
         $group_data = $data['group'];
-        $products = $data['products'] ?? array();
+        $products = isset($data['products']) && is_array($data['products']) ? $data['products'] : array();
+        $name = isset($group_data['name']) && is_scalar($group_data['name']) ? sanitize_text_field($group_data['name']) : '';
+        if ($name === '') wp_send_json_error(array('message' => __('分组名称无效。', 'lisun-ai-writer')));
+
+        $update_data = array(
+            'cron_enabled'   => empty($group_data['cron_enabled']) ? 0 : 1,
+            'cron_interval'  => 'daily',
+            'cron_max_posts' => max(0, (int) ($group_data['cron_max_posts'] ?? 0)),
+        );
+        if (!empty($group_data['cron_interval'])) {
+            $interval = sanitize_text_field($group_data['cron_interval']);
+            if (!array_key_exists($interval, LISUN_AI_Writer_Settings::get_cron_intervals())) {
+                wp_send_json_error(array('message' => __('JSON 中的调度间隔无效。', 'lisun-ai-writer')), 400);
+            }
+            $update_data['cron_interval'] = $interval;
+        }
+
+        $provider = !empty($group_data['ai_provider']) ? sanitize_key($group_data['ai_provider']) : '';
+        $model = !empty($group_data['ai_model']) ? sanitize_text_field($group_data['ai_model']) : '';
+        if ($provider !== '' || $model !== '') {
+            $pm = LISUN_AI_Writer_Job_Service::resolve_provider_model(array('ai_provider' => $provider, 'ai_model' => $model));
+            if (is_wp_error($pm)) wp_send_json_error(array('message' => $pm->get_error_message()), 400);
+            $update_data['ai_provider'] = $pm['provider'];
+            $update_data['ai_model'] = $pm['model'];
+        }
+
+        foreach (array('ai_temperature' => 2, 'ai_top_p' => 1) as $field => $max) {
+            if (isset($group_data[$field]) && $group_data[$field] !== null && $group_data[$field] !== '') {
+                $value = (float) $group_data[$field];
+                if ($value < 0 || $value > $max) wp_send_json_error(array('message' => __('JSON 中的 AI 参数超出允许范围。', 'lisun-ai-writer')), 400);
+                $update_data[$field] = $value;
+            }
+        }
+        if (isset($group_data['ai_max_tokens']) && $group_data['ai_max_tokens'] !== null && $group_data['ai_max_tokens'] !== '') {
+            $value = (int) $group_data['ai_max_tokens'];
+            if ($value < 256 || $value > 100000) wp_send_json_error(array('message' => __('JSON 中的 max_tokens 超出允许范围。', 'lisun-ai-writer')), 400);
+            $update_data['ai_max_tokens'] = $value;
+        }
 
         // 创建分组
         $gid = LISUN_AI_Writer_Product_Group::create(array(
-            'name'        => sanitize_text_field($group_data['name']),
+            'name'        => $name,
             'slug'        => !empty($group_data['slug']) ? sanitize_title($group_data['slug']) : '',
-            'description' => sanitize_textarea_field($group_data['description'] ?? ''),
-            'keywords'    => sanitize_textarea_field($group_data['keywords'] ?? ''),
+            'description' => isset($group_data['description']) && is_scalar($group_data['description']) ? sanitize_textarea_field($group_data['description']) : '',
+            'keywords'    => isset($group_data['keywords']) && is_scalar($group_data['keywords']) ? sanitize_textarea_field($group_data['keywords']) : '',
         ));
 
         if (!$gid) {
             wp_send_json_error(array('message' => __('创建分组失败。', 'lisun-ai-writer')));
         }
 
-        // 恢复分组配置
-        $update_data = array();
-        if (!empty($group_data['cron_enabled'])) $update_data['cron_enabled'] = (int) $group_data['cron_enabled'];
-        if (!empty($group_data['cron_interval'])) $update_data['cron_interval'] = sanitize_text_field($group_data['cron_interval']);
-        if (!empty($group_data['cron_max_posts'])) $update_data['cron_max_posts'] = (int) $group_data['cron_max_posts'];
-        if (!empty($group_data['ai_provider'])) $update_data['ai_provider'] = sanitize_text_field($group_data['ai_provider']);
-        if (!empty($group_data['ai_model'])) $update_data['ai_model'] = sanitize_text_field($group_data['ai_model']);
-        if (isset($group_data['ai_temperature']) && $group_data['ai_temperature'] !== null) $update_data['ai_temperature'] = (float) $group_data['ai_temperature'];
-        if (isset($group_data['ai_top_p']) && $group_data['ai_top_p'] !== null) $update_data['ai_top_p'] = (float) $group_data['ai_top_p'];
-        if (isset($group_data['ai_max_tokens']) && $group_data['ai_max_tokens'] !== null) $update_data['ai_max_tokens'] = (int) $group_data['ai_max_tokens'];
-
-        if (!empty($update_data)) {
-            LISUN_AI_Writer_Product_Group::update($gid, $update_data);
-        }
+        LISUN_AI_Writer_Product_Group::update($gid, $update_data);
 
         // 添加产品
         $added = 0;
@@ -563,7 +639,75 @@ class LISUN_AI_Writer_Admin_Ajax {
             'products_added' => $added,
             'total_products' => count($products),
             'message' => sprintf(__('已导入分组 "%s"，添加 %d 个产品。', 'lisun-ai-writer'),
-                $group_data['name'], $added),
+                $name, $added),
+        ));
+    }
+
+    // ==================== 任务队列 ====================
+
+    public function ajax_get_jobs() {
+        $this->require_manage();
+        $this->require_tables();
+        $jobs = LISUN_AI_Writer_Job_Repository::list_recent(100);
+        $out = array();
+        foreach ((array) $jobs as $job) {
+            $out[] = array(
+                'id'              => (int) $job->id,
+                'product_id'      => (int) $job->product_id,
+                'product_title'   => get_the_title((int) $job->product_id),
+                'group_id'        => (int) $job->group_id,
+                'language'        => $job->language,
+                'status'          => $job->status,
+                'attempt'         => (int) $job->attempt,
+                'max_attempts'    => (int) $job->max_attempts,
+                'provider'        => $job->provider,
+                'model'           => $job->model,
+                'post_id'         => (int) $job->post_id,
+                'edit_url'        => $job->post_id ? get_edit_post_link((int) $job->post_id, 'raw') : '',
+                'last_error_code' => $job->last_error_code,
+                'last_error'      => $job->last_error_message,
+                'available_at'    => $job->available_at_utc,
+                'created_at'      => $job->created_at_utc,
+                'can_retry'       => $job->status === 'failed',
+                'can_cancel'      => in_array($job->status, array('queued', 'retry_wait', 'failed'), true),
+            );
+        }
+        wp_send_json_success(array('jobs' => $out, 'counts' => LISUN_AI_Writer_Job_Repository::status_counts()));
+    }
+
+    public function ajax_retry_job() {
+        $this->require_manage();
+        $this->require_tables();
+        $job_id = (int) ($_POST['job_id'] ?? 0);
+        $result = LISUN_AI_Writer_Job_Service::retry_job($job_id);
+        if (is_wp_error($result)) {
+            wp_send_json_error(array('message' => $result->get_error_message()), 400);
+        }
+        wp_send_json_success(array('message' => __('任务已重新入队。', 'lisun-ai-writer'), 'job_id' => $job_id));
+    }
+
+    public function ajax_cancel_job() {
+        $this->require_manage();
+        $this->require_tables();
+        $job_id = (int) ($_POST['job_id'] ?? 0);
+        if (!LISUN_AI_Writer_Job_Service::cancel_job($job_id)) {
+            wp_send_json_error(array('message' => __('当前状态不能取消该任务。', 'lisun-ai-writer')), 400);
+        }
+        wp_send_json_success(array('message' => __('任务已取消。', 'lisun-ai-writer'), 'job_id' => $job_id));
+    }
+
+    public function ajax_job_status() {
+        $this->require_generate();
+        $this->require_tables();
+        $job = LISUN_AI_Writer_Job_Repository::get((int) ($_POST['job_id'] ?? 0));
+        if (!$job) wp_send_json_error(array('message' => __('任务不存在。', 'lisun-ai-writer')), 404);
+        wp_send_json_success(array(
+            'job_id'    => (int) $job->id,
+            'status'    => $job->status,
+            'post_id'   => (int) $job->post_id,
+            'edit_url'  => $job->post_id ? get_edit_post_link((int) $job->post_id, 'raw') : '',
+            'view_url'  => $job->post_id ? get_permalink((int) $job->post_id) : '',
+            'last_error' => in_array($job->status, array('failed', 'retry_wait'), true) ? $job->last_error_message : '',
         ));
     }
 }

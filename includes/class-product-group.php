@@ -133,14 +133,6 @@ class LISUN_AI_Writer_Product_Group {
             return false;
         }
 
-        error_log(
-            '[LISUN AI Writer] create() INSERT 成功: '
-            . 'insert_id=' . $insert_id
-            . ' | name=' . $name
-            . ' | slug=' . $slug
-            . ' | SQL=' . $sql
-        );
-
         return $insert_id;
     }
 
@@ -179,6 +171,15 @@ class LISUN_AI_Writer_Product_Group {
         }
         if (isset($data['cron_max_posts'])) {
             $update_data['cron_max_posts'] = (int) $data['cron_max_posts'];
+        }
+        if (isset($data['cycle_no'])) {
+            $update_data['cycle_no'] = max(1, (int) $data['cycle_no']);
+        }
+        if (array_key_exists('cycle_completed_at_utc', $data)) {
+            $update_data['cycle_completed_at_utc'] = $data['cycle_completed_at_utc'] ?: null;
+        }
+        if (array_key_exists('last_scheduled_at_utc', $data)) {
+            $update_data['last_scheduled_at_utc'] = $data['last_scheduled_at_utc'] ?: null;
         }
 
         // AI 配置字段
@@ -268,10 +269,19 @@ class LISUN_AI_Writer_Product_Group {
             return true; // 已存在，不算失败
         }
 
-        return $wpdb->insert($table, array(
+        $inserted = $wpdb->insert($table, array(
             'group_id'   => $group_id,
             'product_id' => $product_id,
-        )) !== false;
+        ));
+        if ($inserted !== false) {
+            // A completed cycle must become schedulable again when a product is added.
+            $groups_table = LISUN_AI_Writer_DB::table(LISUN_AI_Writer_DB::TABLE_GROUPS);
+            $wpdb->query($wpdb->prepare(
+                "UPDATE {$groups_table} SET cycle_completed_at_utc = NULL WHERE id = %d AND cycle_completed_at_utc IS NOT NULL",
+                (int) $group_id
+            ));
+        }
+        return $inserted !== false;
     }
 
     /**

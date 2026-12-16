@@ -1,0 +1,296 @@
+<?php
+/**
+ * Parses and validates structured AI article responses.
+ *
+ * Model output is untrusted input. Nothing from a response may reach
+ * wp_insert_post() or an ACF field before it passes through this class.
+ */
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+class LISUN_AI_Writer_Content_Validator {
+
+    /**
+     * Pull the first JSON object from a model response, tolerating code fences
+     * and a short leading/trailing explanation.
+     *
+     * @return array|null
+     */
+    public static function extract_json_object($raw) {
+        if (!is_string($raw)) {
+            return null;
+        }
+
+        $text = trim(preg_replace('/^\xEF\xBB\xBF/', '', $raw));
+        $text = preg_replace('/^```[a-zA-Z0-9_-]*\s*\n?/', '', $text);
+        $text = preg_replace('/\n?```\s*$/', '', $text);
+        $text = trim($text);
+
+        $decoded = json_decode($text, true);
+        if (is_array($decoded)) {
+            return $decoded;
+        }
+
+        $length = strlen($text);
+        $depth  = 0;
+        $start  = null;
+        $in_string = false;
+        $escaped = false;
+
+        for ($i = 0; $i < $length; $i++) {
+            $char = $text[$i];
+
+            if ($in_string) {
+                if ($escaped) {
+                    $escaped = false;
+                } elseif ($char === '\\') {
+                    $escaped = true;
+                } elseif ($char === '"') {
+                    $in_string = false;
+                }
+                continue;
+            }
+
+            if ($char === '"') {
+                $in_string = true;
+                continue;
+            }
+
+            if ($char === '{') {
+                if ($depth === 0) {
+                    $start = $i;
+                }
+                $depth++;
+            } elseif ($char === '}') {
+                if ($depth > 0) {
+                    $depth--;
+                    if ($depth === 0 && $start !== null) {
+                        $candidate = substr($text, $start, $i - $start + 1);
+                        $decoded = json_decode($candidate, true);
+                        if (is_array($decoded)) {
+                            return $decoded;
+                        }
+                        $start = null;
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Parse the article envelope requested by Prompt_Builder.
+     *
+     * Required keys: title, html, claims, used_evidence_ids.
+     *
+     * @return array|WP_Error
+     */
+    public static function parse_article_response($raw) {
+        $data = self::extract_json_object($raw);
+        if (!is_array($data)) {
+            return new WP_Error('invalid_json', __('AI 返回内容不是合法 JSON。', 'lisun-ai-writer'));
+        }
+
+        if (!isset($data['title']) || !is_string($data['title']) || trim($data['title']) === '') {
+            return new WP_Error('missing_title', __('AI 返回 JSON 缺少有效 title。', 'lisun-ai-writer'));
+        }
+        if (!isset($data['html']) || !is_string($data['html']) || trim($data['html']) === '') {
+            return new WP_Error('missing_html', __('AI 返回 JSON 缺少有效 html。', 'lisun-ai-writer'));
+        }
+
+        $claims = isset($data['claims']) && is_array($data['claims']) ? $data['claims'] : array();
+        $used   = isset($data['used_evidence_ids']) && is_array($data['used_evidence_ids'])
+            ? $data['used_evidence_ids'] : array();
+
+        return array(
+            'title'             => trim(wp_strip_all_tags($data['title'])),
+            'html'              => trim($data['html']),
+            'claims'            => $claims,
+            'used_evidence_ids' => array_values(array_unique(array_filter(array_map('strval', $used)))),
+        );
+    }
+
+    /**
+     * Allowed post-HTML tags. Scripts, styles, iframes, forms, embeds and all
+     * event-handler attributes are intentionally absent.
+     */
+    public static function allowed_html() {
+        return array(
+            'h2'         => array(),
+            'h3'         => array(),
+            'h4'         => array(),
+            'p'          => array(),
+            'br'         => array(),
+            'strong'     => array(),
+            'em'         => array(),
+            'ul'         => array(),
+            'ol'         => array(),
+            'li'         => array(),
+            'blockquote' => array(),
+            'a'          => array('href' => true, 'title' => true, 'target' => true, 'rel' => true),
+            'img'        => array(
+                'src' => true, 'alt' => true, 'width' => true, 'height' => true,
+                'loading' => true, 'decoding' => true, 'class' => true,
+                'srcset' => true, 'sizes' => true,
+            ),
+            'table'      => array(),
+            'caption'    => array(),
+            'thead'      => array(),
+            'tbody'      => array(),
+            'tr'         => array(),
+            'th'         => array('scope' => true, 'colspan' => true, 'rowspan' => true),
+            'td'         => array('colspan' => true, 'rowspan' => true),
+            'figure'     => array(),
+            'figcaption' => array(),
+            'hr'         => array(),
+            'code'       => array(),
+            'pre'        => array(),
+            'sup'        => array(),
+            'sub'        => array(),
+            'div'        => array('class' => true),
+            'span'       => array(),
+        );
+    }
+
+    public static function sanitize_html($html) {
+        $clean = wp_kses((string) $html, self::allowed_html(), array(
+            'http', 'https', 'mailto',
+        ));
+        return force_balance_tags($clean);
+    }
+
+    /**
+     * Count Chinese characters + alphabetic words without requiring mbstring.
+     */
+    public static function count_words($text, $language = 'en') {
+        $plain = html_entity_decode(wp_strip_all_tags((string) $text), ENT_QUOTES, 'UTF-8');
+        if ($language === 'zh' || preg_match('/\p{Han}/u', $plain)) {
+            $han = preg_match_all('/\p{Han}/u', $plain, $unused);
+            $rest = preg_replace('/\p{Han}/u', ' ', $plain);
+            return (int) $han + str_word_count($rest);
+        }
+        return (int) str_word_count($plain);
+    }
+
+    /**
+     * Validate a raw parsed draft. Returns a sanitized copy or WP_Error.
+     *
+     * Expected context keys: word_min, language, target_keyword, evidence_ids.
+     *
+     * @return array|WP_Error
+     */
+    public static function validate_draft($draft, $context = array()) {
+        if (!is_array($draft)) {
+            return new WP_Error('invalid_draft', __('草稿数据无效。', 'lisun-ai-writer'));
+        }
+
+        $title = isset($draft['title']) ? trim((string) $draft['title']) : '';
+        $html  = isset($draft['html']) ? (string) $draft['html'] : '';
+        $lang  = $context['language'] ?? 'en';
+
+        if ($title === '' || in_array(mb_strtolower($title), array('abstract', '摘要', 'introduction', '引言'), true)) {
+            return new WP_Error('invalid_title', __('文章标题为空或误用了章节标题。', 'lisun-ai-writer'));
+        }
+        if (mb_strlen($title) > 300) {
+            return new WP_Error('title_too_long', __('文章标题过长。', 'lisun-ai-writer'));
+        }
+
+        if (preg_match('/<h1\b/i', $html)) {
+            return new WP_Error('unexpected_h1', __('正文中不应包含 H1；title 字段才是文章标题。', 'lisun-ai-writer'));
+        }
+        if (preg_match('/<(script|style|iframe|object|embed|form)\b|on[a-z]+\s*=|javascript\s*:/i', $html)) {
+            return new WP_Error('unsafe_html', __('AI 输出包含不允许的可执行 HTML。', 'lisun-ai-writer'));
+        }
+
+        $clean_html = self::sanitize_html($html);
+        if (trim(wp_strip_all_tags($clean_html)) === '') {
+            return new WP_Error('empty_html', __('清理后的正文为空。', 'lisun-ai-writer'));
+        }
+
+        $h2_count = preg_match_all('/<h2\b/i', $clean_html);
+        if ($h2_count < 3) {
+            return new WP_Error('missing_sections', __('正文 H2 章节少于 3 个，结构不完整。', 'lisun-ai-writer'));
+        }
+
+        $word_min = isset($context['word_min']) ? (int) $context['word_min'] : 0;
+        $word_count = self::count_words($clean_html, $lang);
+        $required_words = (int) floor($word_min * 0.8);
+        if ($required_words > 0 && $word_count < $required_words) {
+            return new WP_Error(
+                'content_too_short',
+                sprintf(__('正文字数 %1$d 低于最低要求 %2$d。', 'lisun-ai-writer'), $word_count, $required_words)
+            );
+        }
+
+        $keyword = isset($context['target_keyword']) ? trim((string) $context['target_keyword']) : '';
+        if ($keyword !== '') {
+            if (mb_stripos($title, $keyword) === false) {
+                return new WP_Error('keyword_missing_title', __('标题没有包含目标任务关键词。', 'lisun-ai-writer'));
+            }
+            if (mb_stripos(wp_strip_all_tags($clean_html), $keyword) === false) {
+                return new WP_Error('keyword_missing_body', __('正文没有包含目标任务关键词。', 'lisun-ai-writer'));
+            }
+        }
+
+        $valid_ids = array_map('strval', $context['evidence_ids'] ?? array());
+        $used = isset($draft['used_evidence_ids']) && is_array($draft['used_evidence_ids'])
+            ? array_values(array_unique(array_map('strval', $draft['used_evidence_ids']))) : array();
+        if (!empty($valid_ids)) {
+            if (empty($used)) {
+                return new WP_Error('evidence_missing', __('草稿未标明使用了哪些证据。', 'lisun-ai-writer'));
+            }
+            foreach ($used as $id) {
+                if (!in_array($id, $valid_ids, true)) {
+                    return new WP_Error('unknown_evidence', sprintf(__('引用了不存在的证据 ID：%s', 'lisun-ai-writer'), $id));
+                }
+            }
+        }
+
+        $claims = isset($draft['claims']) && is_array($draft['claims']) ? $draft['claims'] : array();
+        $clean_claims = array();
+        foreach ($claims as $claim) {
+            if (!is_array($claim) || empty($claim['text']) || !is_string($claim['text'])) {
+                return new WP_Error('invalid_claim', __('claims 中存在缺少 text 的条目。', 'lisun-ai-writer'));
+            }
+            $ids = isset($claim['evidence_ids']) && is_array($claim['evidence_ids'])
+                ? array_values(array_unique(array_map('strval', $claim['evidence_ids']))) : array();
+            if (!empty($valid_ids)) {
+                if (empty($ids)) {
+                    return new WP_Error('claim_without_evidence', __('存在没有 evidence_ids 的事实主张。', 'lisun-ai-writer'));
+                }
+                foreach ($ids as $id) {
+                    if (!in_array($id, $valid_ids, true)) {
+                        return new WP_Error('unknown_claim_evidence', sprintf(__('claim 引用了不存在的证据 ID：%s', 'lisun-ai-writer'), $id));
+                    }
+                }
+            }
+            $clean_claims[] = array(
+                'text'         => sanitize_text_field($claim['text']),
+                'evidence_ids' => $ids,
+            );
+        }
+
+        return array(
+            'title'             => sanitize_text_field($title),
+            'html'              => $clean_html,
+            'claims'            => $clean_claims,
+            'used_evidence_ids' => $used,
+            'word_count'        => $word_count,
+        );
+    }
+
+    /**
+     * Last check after media placeholders have been replaced.
+     *
+     * @return true|WP_Error
+     */
+    public static function validate_rendered_html($html) {
+        if (preg_match('/\{\{[A-Z0-9_]+\}\}/', (string) $html, $m)) {
+            return new WP_Error('unresolved_placeholder', sprintf(__('正文仍包含未替换的占位符：%s', 'lisun-ai-writer'), $m[0]));
+        }
+        return true;
+    }
+}

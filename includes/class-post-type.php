@@ -201,15 +201,27 @@ class LISUN_AI_Writer_Post_Type {
         $content,
         $product_id,
         $language,
-        $status,
+        $status = 'draft',
         $generated_by = 'manual',
         $api_usage = array(),
         $category_id = null,
         $cover_image_id = null,
-        $focus_keyword = ''
+        $focus_keyword = '',
+        $job_id = 0,
+        $group_id = 0,
+        $cycle_no = 0,
+        $author_id = null
     ) {
         $post_type = self::get_active_post_type();
         $is_news   = self::is_news_type();
+
+        // Generated content always enters as a draft. Publishing is a separate
+        // capability-checked editorial action in WordPress.
+        $status = 'draft';
+
+        if ($is_news && !function_exists('update_field')) {
+            return new WP_Error('acf_missing', __('news 类型需要 ACF 的 update_field() 才能安全写入正文。', 'lisun-ai-writer'));
+        }
 
         // 0. news 类型：临时移除网站自带的 news 验证钩子，避免 ACF 字段写入前被误判为空
         if ($is_news) {
@@ -230,20 +242,67 @@ class LISUN_AI_Writer_Post_Type {
             $content = self::add_internal_links($content, $focus_keyword, $product_url);
         }
 
-        // 2. 创建文章
+        // 2. 先写草稿并立即带任务追踪 meta；重试时复用同一篇草稿，避免崩溃窗口重复建稿。
         $post_data = array(
             'post_type'    => $post_type,
             'post_title'   => wp_strip_all_tags($title),
             'post_status'  => $status,
-            'post_author'  => get_current_user_id(),
+            'post_author'  => $author_id !== null ? (int) $author_id : get_current_user_id(),
         );
-
-        // post 类型：正文直接写入 post_content（已含内链）
         if (!$is_news) {
             $post_data['post_content'] = $content;
         }
 
-        $post_id = wp_insert_post($post_data, true);
+        $tracking = array(
+            '_lisun_product_id' => (int) $product_id,
+            '_lisun_language' => $language,
+            '_lisun_generated_at' => current_time('mysql'),
+            '_lisun_generated_by' => $generated_by,
+            '_lisun_review_status' => 'pending_review',
+            '_lisun_target_keyword' => sanitize_text_field($focus_keyword),
+        );
+        if ($job_id) {
+            $tracking['_lisun_job_id'] = (int) $job_id;
+        }
+        if ($group_id) {
+            $tracking['_lisun_group_id'] = (int) $group_id;
+        }
+        if ($cycle_no) {
+            $tracking['_lisun_cycle_no'] = (int) $cycle_no;
+        }
+        if (!empty($api_usage)) {
+            $tracking['_lisun_api_usage'] = wp_json_encode($api_usage);
+        }
+
+        $existing_post_id = 0;
+        if ($job_id) {
+            $found = get_posts(array(
+                'post_type'   => $post_type,
+                'post_status' => array('draft', 'pending', 'auto-draft'),
+                'numberposts' => 1,
+                'fields'      => 'ids',
+                'meta_key'    => '_lisun_job_id',
+                'meta_value'  => (int) $job_id,
+            ));
+            if (!empty($found)) {
+                $existing_post_id = (int) $found[0];
+            }
+        }
+
+        if ($existing_post_id) {
+            $post_id = wp_update_post(array(
+                'ID'           => $existing_post_id,
+                'post_title'   => wp_strip_all_tags($title),
+                'post_content' => $is_news ? '' : $content,
+                'post_status'  => 'draft',
+            ), true);
+            foreach ($tracking as $meta_key => $meta_value) {
+                update_post_meta($existing_post_id, $meta_key, $meta_value);
+            }
+        } else {
+            $post_data['meta_input'] = $tracking;
+            $post_id = wp_insert_post($post_data, true);
+        }
 
         if (is_wp_error($post_id)) {
             if ($is_news) {
@@ -251,8 +310,21 @@ class LISUN_AI_Writer_Post_Type {
             }
             return $post_id;
         }
+        if (!$post_id) {
+            if ($is_news) {
+                add_action('save_post', 'news_validate_required', 10, 3);
+            }
+            return new WP_Error('post_create_failed', __('写入文章草稿失败。', 'lisun-ai-writer'));
+        }
 
-        // 3. 设置分类
+        if (!$category_id) {
+            $category_id = (int) $settings_obj->get('article_category_id', 0);
+            if (!$category_id && !$is_news) {
+                $category_id = (int) get_option('default_category', 0);
+            }
+        }
+
+        // 3. 设置分类（使用显式配置/WordPress 默认分类，不再盲取第一个分类）
         if ($is_news) {
             // news 分类 (taxonomy: new)
             if ($category_id) {
@@ -268,24 +340,7 @@ class LISUN_AI_Writer_Post_Type {
             if ($category_id) {
                 wp_set_post_categories($post_id, array((int) $category_id));
             } else {
-                // 尝试设置为第一个可用的分类
-                // category 产品源模式：排除产品源分类，避免文章被误标为产品
-                $exclude_ids = array();
-                if (LISUN_AI_Writer_Settings::is_category_product_source_static()) {
-                    $src_cat_id = LISUN_AI_Writer_Settings::get_product_source_category_id_static();
-                    if ($src_cat_id) {
-                        $exclude_ids[] = $src_cat_id;
-                    }
-                }
-                $terms = get_terms(array(
-                    'taxonomy'   => 'category',
-                    'hide_empty' => false,
-                    'number'     => 1,
-                    'exclude'    => $exclude_ids,
-                ));
-                if (!empty($terms) && !is_wp_error($terms)) {
-                    wp_set_post_categories($post_id, array($terms[0]->term_id));
-                }
+                // No configured/default category: leave the post's category empty.
             }
         }
 
@@ -345,79 +400,90 @@ class LISUN_AI_Writer_Post_Type {
                 } elseif (!is_array($related)) {
                     $related = array($related);
                 }
-                $related[] = $post_id;
-                update_field($acf_field, array_unique($related), $product_id);
+                $related = array_values(array_filter(array_map('intval', $related)));
+                if (!in_array((int) $post_id, $related, true)) {
+                    $related[] = (int) $post_id;
+                    update_field($acf_field, array_unique($related), $product_id);
+                }
             }
         }
 
-        // 8. news: 恢复验证钩子；若原状态为 publish 但被其他钩子改为 draft，修正回来
+        // 8. news: restore the site's validation hook. The post stays a draft.
         if ($is_news) {
             add_action('save_post', 'news_validate_required', 10, 3);
-
-            if ($status === 'publish') {
-                $current = get_post_status($post_id);
-                if ($current !== 'publish') {
-                    wp_update_post(array('ID' => $post_id, 'post_status' => 'publish'));
-                }
-            }
         }
 
         return $post_id;
     }
 
     /**
-     * 文章内链：第一个和最后一个关键词出现处加产品链接
-     *
-     * 只在 HTML 文本节点中匹配（> 和 < 之间的内容），
-     * 避免破坏 HTML 标签或属性。
-     *
-     * @param string $html     文章 HTML 内容
-     * @param string $keyword  要链接的关键词
-     * @param string $url      产品页面 URL
-     * @return string          加了内链的 HTML
+     * Add one contextual product link using DOM traversal. Text inside an
+     * existing link, headings, code, captions and non-content elements is
+     * skipped so nested/invalid anchors are impossible.
      */
     private static function add_internal_links($html, $keyword, $url) {
-        $keyword = trim($keyword);
-        if (empty($keyword) || empty($url)) {
+        $keyword = trim(wp_strip_all_tags((string) $keyword));
+        $url = esc_url_raw($url);
+        if ($keyword === '' || $url === '' || !class_exists('DOMDocument')) {
             return $html;
         }
 
-        $escaped_kw = preg_quote($keyword, '/');
-        $pattern = '/(?<=>|^)((?:(?!<).)*?)(' . $escaped_kw . ')((?:(?!<).)*?)(?=<|$)/iu';
-
-        $matches = array();
-        if (!preg_match_all($pattern, $html, $matches_all, PREG_OFFSET_CAPTURE | PREG_SET_ORDER)) {
+        $previous = libxml_use_internal_errors(true);
+        $doc = new DOMDocument('1.0', 'UTF-8');
+        $loaded = $doc->loadHTML('<?xml encoding="utf-8" ?><html><head><meta charset="utf-8"></head><body>' . $html . '</body></html>');
+        if (!$loaded) {
+            libxml_clear_errors();
+            libxml_use_internal_errors($previous);
             return $html;
         }
 
-        $first_offset = null;
-        $last_offset  = null;
-        $first_length = 0;
+        $xpath = new DOMXPath($doc);
+        $nodes = $xpath->query('//body//text()[not(ancestor::a) and not(ancestor::h1) and not(ancestor::h2) and not(ancestor::h3) and not(ancestor::h4) and not(ancestor::code) and not(ancestor::pre) and not(ancestor::figcaption) and not(ancestor::script) and not(ancestor::style)]');
+        $linked = false;
 
-        foreach ($matches_all as $m) {
-            $kw_offset = $m[2][1];
-            $kw_length = strlen($m[2][0]);
-            if ($first_offset === null) {
-                $first_offset = $kw_offset;
-                $first_length = $kw_length;
+        if ($nodes) {
+            foreach ($nodes as $node) {
+                $text = $node->nodeValue;
+                $pos = stripos($text, $keyword);
+                if ($pos === false) {
+                    continue;
+                }
+                $before = substr($text, 0, $pos);
+                $matched = substr($text, $pos, strlen($keyword));
+                $after = substr($text, $pos + strlen($keyword));
+
+                $link = $doc->createElement('a');
+                $link->setAttribute('href', $url);
+                $link->setAttribute('class', 'lisun-ai-product-link');
+                $link->appendChild($doc->createTextNode($matched));
+
+                $fragment = $doc->createDocumentFragment();
+                if ($before !== '') {
+                    $fragment->appendChild($doc->createTextNode($before));
+                }
+                $fragment->appendChild($link);
+                if ($after !== '') {
+                    $fragment->appendChild($doc->createTextNode($after));
+                }
+                $node->parentNode->replaceChild($fragment, $node);
+                $linked = true;
+                break;
             }
-            $last_offset  = $kw_offset;
-            $last_length  = $kw_length;
         }
 
-        if ($first_offset === $last_offset) {
-            $last_offset = null;
+        if (!$linked) {
+            libxml_clear_errors();
+            libxml_use_internal_errors($previous);
+            return $html;
         }
 
-        $link = '<a href="' . esc_url($url) . '" target="_blank" rel="noopener">' . esc_html($keyword) . '</a>';
-
-        if ($last_offset !== null) {
-            $html = substr_replace($html, $link, $last_offset, $last_length);
+        $body = $doc->getElementsByTagName('body')->item(0);
+        $output = '';
+        foreach ($body->childNodes as $child) {
+            $output .= $doc->saveHTML($child);
         }
-        if ($first_offset !== null) {
-            $html = substr_replace($html, $link, $first_offset, $first_length);
-        }
-
-        return $html;
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+        return $output;
     }
 }

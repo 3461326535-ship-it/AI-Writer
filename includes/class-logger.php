@@ -171,9 +171,8 @@ class LISUN_AI_Writer_Logger {
         $where_clause = implode(' AND ', $where);
 
         // 总数
-        $total = $wpdb->get_var(
-            $wpdb->prepare("SELECT COUNT(*) FROM {$table} WHERE {$where_clause}", $values)
-        );
+        $count_sql = "SELECT COUNT(*) FROM {$table} WHERE {$where_clause}";
+        $total = $wpdb->get_var($values ? $wpdb->prepare($count_sql, $values) : $count_sql);
 
         // 分页
         $offset = ($page - 1) * $per_page;
@@ -213,7 +212,6 @@ class LISUN_AI_Writer_Logger {
 
         $where = array('1=1');
         $values = array();
-
         if ($date_from) {
             $where[] = 'created_at >= %s';
             $values[] = $date_from . ' 00:00:00';
@@ -222,68 +220,35 @@ class LISUN_AI_Writer_Logger {
             $where[] = 'created_at <= %s';
             $values[] = $date_to . ' 23:59:59';
         }
-
         $where_clause = implode(' AND ', $where);
 
-        // 按级别统计
-        $by_level = $wpdb->get_results(
-            $wpdb->prepare("SELECT level, COUNT(*) as cnt FROM {$table} WHERE {$where_clause} GROUP BY level", $values),
-            ARRAY_A
-        );
+        $by_level_sql = "SELECT level, COUNT(*) as cnt FROM {$table} WHERE {$where_clause} GROUP BY level";
+        $by_level = $wpdb->get_results($values ? $wpdb->prepare($by_level_sql, $values) : $by_level_sql, ARRAY_A);
+        $count_sql = "SELECT COUNT(*) FROM {$table} WHERE {$where_clause}";
+        $total = $wpdb->get_var($values ? $wpdb->prepare($count_sql, $values) : $count_sql);
 
-        // 总数
-        $total = $wpdb->get_var(
-            $wpdb->prepare("SELECT COUNT(*) FROM {$table} WHERE {$where_clause}", $values)
-        );
-
-        // 成功生成数
-        $success = $wpdb->get_var(
-            $wpdb->prepare("SELECT COUNT(*) FROM {$table} WHERE {$where_clause} AND level = 'info'", $values)
-        );
-
-        // 失败数
-        $errors = $wpdb->get_var(
-            $wpdb->prepare("SELECT COUNT(*) FROM {$table} WHERE {$where_clause} AND level = 'error'", $values)
-        );
-
-        // Token 总用量（直接 SQL SUM，避免加载全部 context 到 PHP 内存）
-        $total_tokens = (int) $wpdb->get_var(
-            $wpdb->prepare(
-                "SELECT COALESCE(SUM(tokens), 0) FROM {$table} WHERE {$where_clause} AND level = 'info' AND tokens IS NOT NULL",
-                $values
-            )
-        );
-
-        // API 总调用次数（info + error 级别）
-        $total_calls = (int) $wpdb->get_var(
-            $wpdb->prepare(
-                "SELECT COUNT(*) FROM {$table} WHERE {$where_clause} AND level IN ('info','error')",
-                $values
-            )
-        );
-
-        // 错误率
-        $error_rate = ($total_calls > 0) ? round(($errors / $total_calls) * 100, 2) : 0;
-
-        // Token 成本估算
+        // KPIs come from the API ledger and job table, never from lifecycle logs.
+        $from_utc = $date_from ? get_gmt_from_date($date_from . ' 00:00:00') : null;
+        $to_utc = $date_to ? get_gmt_from_date($date_to . ' 23:59:59') : null;
+        $api = LISUN_AI_Writer_Api_Ledger::summary($from_utc, $to_utc);
+        $jobs = LISUN_AI_Writer_Job_Repository::status_counts();
         $settings = new LISUN_AI_Writer_Settings();
-        $default_provider = $settings->get_default_provider();
-        $cost = $settings->calculate_cost($total_tokens, $default_provider);
 
         return array(
             'total'            => (int) $total,
-            'success'          => (int) $success,
-            'errors'           => (int) $errors,
-            'total_tokens'     => $total_tokens,
-            'total_calls'      => $total_calls,
-            'error_rate'       => $error_rate,
-            'estimated_cost'   => round($cost, 2),
+            'success'          => (int) ($jobs['succeeded'] ?? 0),
+            'errors'           => (int) ($jobs['failed'] ?? 0),
+            'total_tokens'     => (int) $api['total_tokens'],
+            'total_calls'      => (int) $api['calls'],
+            'error_rate'       => $api['error_rate'],
+            'estimated_cost'   => $api['estimated_cost'],
             'currency'         => 'CNY',
-            'default_provider' => $default_provider,
+            'default_provider' => $settings->get_default_provider(),
             'by_level'         => $by_level ?: array(),
+            'api'              => $api,
+            'jobs'             => $jobs,
         );
     }
-
     /**
      * 清理旧日志
      *
