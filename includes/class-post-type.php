@@ -441,6 +441,17 @@ class LISUN_AI_Writer_Post_Type {
             update_post_meta($post_id, '_lisun_api_usage', wp_slash(wp_json_encode($api_usage)));
         }
 
+        // 6b. Tag the generated article with its product model (e.g. EDX-3).
+        if ($product_id && is_object_in_taxonomy(get_post_type($post_id), 'post_tag')) {
+            $model_tag = self::get_product_model_name($product_id);
+            if ($model_tag !== '') {
+                $tagged = wp_set_post_terms($post_id, array($model_tag), 'post_tag', true);
+                if (is_wp_error($tagged)) {
+                    LISUN_AI_Writer_Logger::warning('产品型号标签写入失败: ' . $tagged->get_error_message(), array('post_id' => $post_id, 'product_id' => $product_id));
+                }
+            }
+        }
+
         // 7. 在产品上关联这篇文章
         //    news 类型：使用已知 ACF 字段 related-news
         //    post 类型：仅当 ACF 字段 related-posts 存在时才关联（避免意外创建字段）
@@ -568,6 +579,13 @@ class LISUN_AI_Writer_Post_Type {
         return $map;
     }
 
+    private static function get_product_model_name($product_id) {
+        $fetcher = new LISUN_AI_Writer_Product_Fetcher();
+        $product = $fetcher->get_product((int) $product_id);
+        $model = is_array($product) ? trim((string) ($product['model'] ?? '')) : '';
+        return $model !== '' ? sanitize_text_field(wp_strip_all_tags($model)) : '';
+    }
+
     /**
      * Detect human edits (title/body/status) since the AI generated the draft.
      * Missing legacy hashes return false only because the resume path is
@@ -606,10 +624,15 @@ class LISUN_AI_Writer_Post_Type {
      * existing link, headings, code, captions and non-content elements is
      * skipped so nested/invalid anchors are impossible.
      */
-    public static function add_internal_links($html, $keyword, $url) {
+    public static function add_internal_links($html, $keyword, $url, $max_links = 2) {
         $keyword = trim(wp_strip_all_tags((string) $keyword));
         $url = esc_url_raw($url);
         if ($keyword === '' || $url === '' || !class_exists('DOMDocument')) {
+            return $html;
+        }
+        $existing = substr_count((string) $html, 'lisun-ai-product-link');
+        $remaining = max(0, (int) $max_links - $existing);
+        if ($remaining === 0) {
             return $html;
         }
 
@@ -624,36 +647,43 @@ class LISUN_AI_Writer_Post_Type {
 
         $xpath = new DOMXPath($doc);
         $nodes = $xpath->query('//body//text()[not(ancestor::a) and not(ancestor::h1) and not(ancestor::h2) and not(ancestor::h3) and not(ancestor::h4) and not(ancestor::code) and not(ancestor::pre) and not(ancestor::figcaption) and not(ancestor::*[contains(@class,"wp-caption-text")]) and not(ancestor::script) and not(ancestor::style)]');
-        $linked = false;
+        $linked = 0;
 
-        if ($nodes) {
+        if ($nodes && $remaining > 0) {
             foreach ($nodes as $node) {
-                $text = $node->nodeValue;
-                $span = self::find_keyword_span($text, $keyword);
-                if ($span === null) {
-                    continue;
+                if ($remaining <= 0) {
+                    break;
                 }
-                $pos = $span[0];
-                $before = substr($text, 0, $pos);
-                $matched = substr($text, $pos, $span[1]);
-                $after = substr($text, $pos + $span[1]);
-
-                $link = $doc->createElement('a');
-                $link->setAttribute('href', $url);
-                $link->setAttribute('class', 'lisun-ai-product-link');
-                $link->appendChild($doc->createTextNode($matched));
-
+                $rest = $node->nodeValue;
                 $fragment = $doc->createDocumentFragment();
-                if ($before !== '') {
-                    $fragment->appendChild($doc->createTextNode($before));
+                $made = false;
+                while ($remaining > 0) {
+                    $span = self::find_keyword_span($rest, $keyword);
+                    if ($span === null) {
+                        break;
+                    }
+                    $pos = $span[0];
+                    $before = substr($rest, 0, $pos);
+                    $matched = substr($rest, $pos, $span[1]);
+                    if ($before !== '') {
+                        $fragment->appendChild($doc->createTextNode($before));
+                    }
+                    $link = $doc->createElement('a');
+                    $link->setAttribute('href', $url);
+                    $link->setAttribute('class', 'lisun-ai-product-link');
+                    $link->appendChild($doc->createTextNode($matched));
+                    $fragment->appendChild($link);
+                    $rest = substr($rest, $pos + $span[1]);
+                    $remaining--;
+                    $made = true;
                 }
-                $fragment->appendChild($link);
-                if ($after !== '') {
-                    $fragment->appendChild($doc->createTextNode($after));
+                if ($made) {
+                    if ($rest !== '') {
+                        $fragment->appendChild($doc->createTextNode($rest));
+                    }
+                    $node->parentNode->replaceChild($fragment, $node);
+                    $linked++;
                 }
-                $node->parentNode->replaceChild($fragment, $node);
-                $linked = true;
-                break;
             }
         }
 

@@ -18,6 +18,18 @@
     clear: both;
 }
 
+/* Explicit nested unordered-list markers, independent of theme list rules. */
+.lisun-ai-article ul {
+    list-style-type: disc !important;
+    list-style-image: none !important;
+}
+.lisun-ai-article ul ul {
+    list-style-type: circle !important;
+}
+.lisun-ai-article ul ul ul {
+    list-style-type: square !important;
+}
+
 .lisun-ai-article .lisun-ai-video {
     clear: both;
     margin: 20px auto;

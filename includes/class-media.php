@@ -39,13 +39,13 @@ class LISUN_AI_Writer_Media {
             'lisun-ai-writer-article',
             LISUN_AI_WRITER_URL . 'assets/css/article.css',
             array(),
-            LISUN_AI_WRITER_VERSION
+            (string) (filemtime(LISUN_AI_WRITER_DIR . 'assets/css/article.css') ?: LISUN_AI_WRITER_VERSION)
         );
         wp_enqueue_script(
             'lisun-ai-writer-article-video',
             LISUN_AI_WRITER_URL . 'assets/js/article-video.js',
             array('jquery'),
-            LISUN_AI_WRITER_VERSION,
+            (string) (filemtime(LISUN_AI_WRITER_DIR . 'assets/js/article-video.js') ?: LISUN_AI_WRITER_VERSION),
             true
         );
     }
