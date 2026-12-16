@@ -30,8 +30,8 @@ final class LISUN_AI_Writer_Scheduled_Topics {
         }
         if ($mode !== 'configured') {
             $settings = new LISUN_AI_Writer_Settings();
-            if (empty($settings->get_api_keys_for_provider('openai')[0])) {
-                return new WP_Error('topic_missing_key', __('自动选题需要先配置 OpenAI API Key。', 'lisun-ai-writer'));
+            if (empty($settings->get_api_keys_for_provider('deepseek')[0])) {
+                return new WP_Error('topic_missing_key', __('自动选题需要先配置 DeepSeek API Key。', 'lisun-ai-writer'));
             }
         }
         if (!LISUN_AI_Writer_Admission_Lock::acquire(5)) {

@@ -52,7 +52,7 @@ final class LISUN_AI_Writer_Topic_Admin {
         echo '<select id="lisun-topic-language" name="topic_language"><option value="en"' . selected($language, 'en', false) . '>English</option>';
         echo '<option value="zh"' . selected($language, 'zh', false) . '>简体中文</option></select> ';
         submit_button(__('搜索并推荐选题', 'lisun-ai-writer'), 'primary', 'submit', false);
-        echo '<p class="description">' . esc_html__('使用现有 OpenAI Key，可能产生模型及搜索费用。相同输入 24 小时内复用；每站每天最多 10 次。', 'lisun-ai-writer') . '</p></form>';
+        echo '<p class="description">' . esc_html__('使用现有 DeepSeek Key 联网搜索，可能产生模型用量及 DeepSeek 搜索请求费用。相同输入 24 小时内复用；每站每天最多 10 次选题。', 'lisun-ai-writer') . '</p></form>';
         if (is_wp_error($result)) {
             echo '<div class="notice notice-warning inline"><p>' . esc_html($result->get_error_message()) . '</p></div>';
         } elseif (is_array($result)) {
