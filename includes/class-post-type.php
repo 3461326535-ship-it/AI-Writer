@@ -398,6 +398,11 @@ class LISUN_AI_Writer_Post_Type {
         // 4. 保存正文（news 类型：写入 ACF news-text，已含内链）
         if ($is_news && function_exists('update_field')) {
             update_field(self::ACF_NEWS_TEXT, $content, $post_id);
+        } elseif (!$is_news) {
+            // Themes such as the LISUN demo theme render standard posts from
+            // their own ACF fields. Fill those fields when present, while
+            // keeping core post_content as the portable fallback.
+            self::update_theme_acf_field('articles-text', $content, $post_id);
         }
 
         // 5. 封面图
@@ -414,6 +419,9 @@ class LISUN_AI_Writer_Post_Type {
             }
             // 统一设置 WordPress 特色图片
             set_post_thumbnail($post_id, $image_id);
+            if (!$is_news) {
+                self::update_theme_acf_field('articles-image', (int) $image_id, $post_id);
+            }
         } else {
             LISUN_AI_Writer_Logger::warning(
                 "封面图未找到: post_id={$post_id}, product_id={$product_id}，请检查产品 ACF product-image 字段",
@@ -502,6 +510,59 @@ class LISUN_AI_Writer_Post_Type {
             return is_string($value) ? $value : '';
         }
         return (string) $post->post_content;
+    }
+
+    /**
+     * Mirror generated SEO metadata into the ACF fields used by the active
+     * theme when those fields are attached to this post.
+     */
+    public static function sync_theme_acf_seo_fields($post_id, $metadata) {
+        $fields = self::get_theme_acf_fields($post_id);
+        if (empty($fields)) {
+            return;
+        }
+        $map = array(
+            'title'       => 'meta_title',
+            'keywords'    => 'focus_keyword',
+            'description' => 'meta_description',
+        );
+        foreach ($map as $acf_name => $meta_key) {
+            if (empty($fields[$acf_name]['key']) || !isset($metadata[$meta_key]) || $metadata[$meta_key] === '') {
+                continue;
+            }
+            update_field($fields[$acf_name]['key'], (string) $metadata[$meta_key], (int) $post_id);
+        }
+    }
+
+    private static function update_theme_acf_field($field_name, $value, $post_id) {
+        if (!function_exists('update_field')) {
+            return false;
+        }
+        $fields = self::get_theme_acf_fields($post_id);
+        if (empty($fields[$field_name]['key'])) {
+            return false;
+        }
+        update_field($fields[$field_name]['key'], $value, (int) $post_id);
+        return true;
+    }
+
+    private static function get_theme_acf_fields($post_id) {
+        if (!function_exists('acf_get_field_groups') || !function_exists('acf_get_fields')) {
+            return array();
+        }
+        $map = array();
+        $groups = acf_get_field_groups(array('post_id' => (int) $post_id));
+        foreach ((array) $groups as $group) {
+            if (empty($group['key'])) {
+                continue;
+            }
+            foreach ((array) acf_get_fields($group['key']) as $field) {
+                if (!empty($field['name']) && !empty($field['key'])) {
+                    $map[$field['name']] = $field;
+                }
+            }
+        }
+        return $map;
     }
 
     /**

@@ -336,5 +336,10 @@ class LISUN_AI_Writer_SEO_Generator {
         // 4. AIOSEO (All in One SEO)
         if ($meta_title)       update_post_meta($post_id, '_aioseo_title', $meta_title);
         if ($meta_description) update_post_meta($post_id, '_aioseo_description', $meta_description);
+
+        // 5. Theme ACF SEO panel (title/keywords/description) when attached.
+        if (class_exists('LISUN_AI_Writer_Post_Type') && method_exists('LISUN_AI_Writer_Post_Type', 'sync_theme_acf_seo_fields')) {
+            LISUN_AI_Writer_Post_Type::sync_theme_acf_seo_fields((int) $post_id, $metadata);
+        }
     }
 }

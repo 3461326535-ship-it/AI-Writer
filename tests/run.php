@@ -181,5 +181,40 @@ $fetcher = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-product-fetch
 assert_true(strpos($fetcher, "j.language = %s AND j.group_id = %d AND j.cycle_no = %d AND j.status = 'succeeded'") !== false, 'succeeded-cycle dedupe is scoped to the scheduled group');
 assert_true(strpos($fetcher, "j.language = %s AND j.active_key IS NOT NULL") !== false, 'active-job dedupe remains cross-group');
 
+// ---------- Theme ACF field synchronization ----------
+if (!function_exists('acf_get_field_groups')) {
+    function acf_get_field_groups($args) { return $GLOBALS['test_acf_field_groups'] ?? array(); }
+    function acf_get_fields($group_key) { return $GLOBALS['test_acf_field_defs'][$group_key] ?? array(); }
+    function update_field($key, $value, $post_id) {
+        $GLOBALS['test_acf_updates'][] = array('key' => $key, 'value' => $value, 'post_id' => $post_id);
+        return true;
+    }
+}
+$GLOBALS['test_acf_field_groups'] = array(array('key' => 'group_theme_article'), array('key' => 'group_theme_seo'));
+$GLOBALS['test_acf_field_defs'] = array(
+    'group_theme_article' => array(
+        array('key' => 'field_theme_articles_text', 'name' => 'articles-text'),
+        array('key' => 'field_theme_articles_image', 'name' => 'articles-image'),
+    ),
+    'group_theme_seo' => array(
+        array('key' => 'field_theme_seo_title', 'name' => 'title'),
+        array('key' => 'field_theme_seo_keywords', 'name' => 'keywords'),
+        array('key' => 'field_theme_seo_description', 'name' => 'description'),
+    ),
+);
+$GLOBALS['test_acf_updates'] = array();
+LISUN_AI_Writer_Post_Type::sync_theme_acf_seo_fields(4242, array(
+    'meta_title' => 'Theme SEO title', 'focus_keyword' => 'Theme keyword', 'meta_description' => 'Theme SEO description',
+));
+$acf_updates = $GLOBALS['test_acf_updates'];
+assert_same(3, count($acf_updates), 'theme ACF SEO sync writes title, keywords, description when fields exist');
+assert_same('Theme SEO title', $acf_updates[0]['value'] ?? null, 'theme ACF title receives generated meta title');
+assert_same('Theme keyword', $acf_updates[1]['value'] ?? null, 'theme ACF keywords receives generated focus keyword');
+assert_same('Theme SEO description', $acf_updates[2]['value'] ?? null, 'theme ACF description receives generated meta description');
+assert_same('field_theme_seo_title', $acf_updates[0]['key'] ?? null, 'theme ACF field is updated by its registered field key');
+assert_same(4242, $acf_updates[0]['post_id'] ?? null, 'theme ACF sync targets the generated post');
+assert_true(strpos($post_type, "update_theme_acf_field('articles-text', \$content, \$post_id)") !== false, 'standard post content is mirrored to the theme articles-text ACF field when present');
+assert_true(strpos($post_type, "update_theme_acf_field('articles-image', (int) \$image_id, \$post_id)") !== false, 'standard post cover is mirrored to the theme articles-image ACF field when present');
+
 echo "\n{$tests} checks, {$failed} failed\n";
 exit($failed ? 1 : 0);
