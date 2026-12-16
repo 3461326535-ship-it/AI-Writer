@@ -111,6 +111,8 @@ assert_same(2, substr_count($two_out, 'lisun-ai-product-link'), 'keyword gets ex
 assert_same(2, substr_count($two_out, '>Widget Test</a>') + substr_count($two_out, '>widget test</a>'), 'both contextual links preserve the original matched casing');
 assert_same(strip_tags($two_html), strip_tags($two_out), 'inserting two links does not alter article text');
 assert_same($two_out, LISUN_AI_Writer_Post_Type::add_internal_links($two_out, 'widget test', 'https://example.test/product'), 'second pass is idempotent and does not add a third contextual link');
+assert_true(strpos($two_out, 'A third <a href="https://example.test/product" class="lisun-ai-product-link">widget test</a> stays unlinked.') !== false, 'for two links the second goes to the last eligible occurrence near the article end');
+assert_true(strpos($two_out, 'A second widget test confirms') !== false, 'middle occurrences stay unlinked when two slots are spread first-to-last');
 $spaced_html = '<div class="lisun-ai-article"><h2>便携式X射线光谱仪标题</h2><p>这款便携式 X 射线光谱仪适用于现场检测。</p><div class="wp-caption"><p class="wp-caption-text">便携式X射线光谱仪说明</p></div></div>';
 $spaced_out = LISUN_AI_Writer_Post_Type::add_internal_links($spaced_html, '便携式X射线光谱仪', 'https://example.test/product-cn');
 assert_same(1, substr_count($spaced_out, 'lisun-ai-product-link'), 'whitespace-tolerant keyword match inserts one contextual link');
@@ -240,6 +242,7 @@ assert_true(strpos($article_css, '.lisun-ai-article ul {') !== false && strpos($
 assert_true(strpos($article_css, '.lisun-ai-article ul ul {') !== false && strpos($article_css, 'list-style-type: circle !important;') !== false, 'nested generated unordered lists explicitly use circle markers');
 assert_true(strpos($article_css, '.lisun-ai-article ul ul ul {') !== false && strpos($article_css, 'list-style-type: square !important;') !== false, 'third-level generated unordered lists explicitly use square markers');
 assert_true(strpos($post_type, "wp_set_post_terms(\$post_id, array(\$model_tag), 'post_tag', true)") !== false && strpos($post_type, "get_product_model_name(\$product_id)") !== false, 'generated articles are tagged with the product model on creation');
+assert_true(strpos($post_type, 'preferred_news_term_id') !== false && strpos($post_type, "get_term_by('slug', \$slug, 'new')") !== false, 'generated news prefers the configured Technology News taxonomy term');
 
 echo "\n{$tests} checks, {$failed} failed\n";
 exit($failed ? 1 : 0);

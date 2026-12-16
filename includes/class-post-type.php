@@ -344,6 +344,11 @@ class LISUN_AI_Writer_Post_Type {
             if (!$category_id) {
                 $category_id = (int) $settings_obj->get('article_category_id', 0);
             }
+            if (!$category_id) {
+                // Prefer the site's technical editorial section over whichever
+                // news term happens to come first in term-ID order.
+                $category_id = self::preferred_news_term_id();
+            }
             // news 分类 (taxonomy: new)
             if ($category_id) {
                 wp_set_post_terms($post_id, array((int) $category_id), 'new');
@@ -586,6 +591,17 @@ class LISUN_AI_Writer_Post_Type {
         return $model !== '' ? sanitize_text_field(wp_strip_all_tags($model)) : '';
     }
 
+    private static function preferred_news_term_id() {
+        foreach (array('technology-news') as $slug) {
+            $term = get_term_by('slug', $slug, 'new');
+            if ($term && !is_wp_error($term)) {
+                return (int) $term->term_id;
+            }
+        }
+        $term = get_term_by('name', 'Technology News', 'new');
+        return ($term && !is_wp_error($term)) ? (int) $term->term_id : 0;
+    }
+
     /**
      * Detect human edits (title/body/status) since the AI generated the draft.
      * Missing legacy hashes return false only because the resume path is
@@ -647,46 +663,82 @@ class LISUN_AI_Writer_Post_Type {
 
         $xpath = new DOMXPath($doc);
         $nodes = $xpath->query('//body//text()[not(ancestor::a) and not(ancestor::h1) and not(ancestor::h2) and not(ancestor::h3) and not(ancestor::h4) and not(ancestor::code) and not(ancestor::pre) and not(ancestor::figcaption) and not(ancestor::*[contains(@class,"wp-caption-text")]) and not(ancestor::script) and not(ancestor::style)]');
-        $linked = 0;
-
-        if ($nodes && $remaining > 0) {
+        // Collect every eligible occurrence, then spread the links: first
+        // occurrence in the opening text and the last one near the article end.
+        $matches = array();
+        if ($nodes) {
             foreach ($nodes as $node) {
-                if ($remaining <= 0) {
-                    break;
-                }
-                $rest = $node->nodeValue;
-                $fragment = $doc->createDocumentFragment();
-                $made = false;
-                while ($remaining > 0) {
+                $original = $node->nodeValue;
+                $offset = 0;
+                $rest = $original;
+                while ($rest !== '') {
                     $span = self::find_keyword_span($rest, $keyword);
                     if ($span === null) {
                         break;
                     }
-                    $pos = $span[0];
-                    $before = substr($rest, 0, $pos);
-                    $matched = substr($rest, $pos, $span[1]);
-                    if ($before !== '') {
-                        $fragment->appendChild($doc->createTextNode($before));
-                    }
-                    $link = $doc->createElement('a');
-                    $link->setAttribute('href', $url);
-                    $link->setAttribute('class', 'lisun-ai-product-link');
-                    $link->appendChild($doc->createTextNode($matched));
-                    $fragment->appendChild($link);
-                    $rest = substr($rest, $pos + $span[1]);
-                    $remaining--;
-                    $made = true;
+                    $matches[] = array('node' => $node, 'text' => $original, 'start' => $offset + $span[0], 'length' => $span[1]);
+                    $advance = $span[0] + $span[1];
+                    $offset += $advance;
+                    $rest = substr($rest, $advance);
                 }
-                if ($made) {
-                    if ($rest !== '') {
-                        $fragment->appendChild($doc->createTextNode($rest));
-                    }
-                    $node->parentNode->replaceChild($fragment, $node);
-                    $linked++;
+            }
+        }
+        if (empty($matches)) {
+            libxml_clear_errors();
+            libxml_use_internal_errors($previous);
+            return $html;
+        }
+
+        $selected = array();
+        if ($remaining >= count($matches)) {
+            $selected = $matches;
+        } elseif ($remaining > 0) {
+            if ($remaining === 1) {
+                // One slot left (normally the opening link already exists):
+                // place it at the last eligible occurrence.
+                $selected[] = $matches[count($matches) - 1];
+            } elseif ($remaining === 2) {
+                $selected[] = $matches[0];
+                if (count($matches) > 1) {
+                    $selected[] = $matches[count($matches) - 1];
+                }
+            } else {
+                for ($i = 0; $i < $remaining; $i++) {
+                    $index = (int) round($i * (count($matches) - 1) / ($remaining - 1));
+                    $selected[] = $matches[$index];
                 }
             }
         }
 
+        $by_node = array();
+        foreach ($selected as $match) {
+            $id = spl_object_hash($match['node']);
+            $by_node[$id]['node'] = $match['node'];
+            $by_node[$id]['matches'][] = $match;
+        }
+        $linked = 0;
+        foreach ($by_node as $group) {
+            $node = $group['node'];
+            usort($group['matches'], function ($a, $b) { return $a['start'] <=> $b['start']; });
+            $fragment = $doc->createDocumentFragment();
+            $cursor = 0;
+            foreach ($group['matches'] as $match) {
+                if ($match['start'] > $cursor) {
+                    $fragment->appendChild($doc->createTextNode(substr($match['text'], $cursor, $match['start'] - $cursor)));
+                }
+                $link = $doc->createElement('a');
+                $link->setAttribute('href', $url);
+                $link->setAttribute('class', 'lisun-ai-product-link');
+                $link->appendChild($doc->createTextNode(substr($match['text'], $match['start'], $match['length'])));
+                $fragment->appendChild($link);
+                $cursor = $match['start'] + $match['length'];
+                $linked++;
+            }
+            if ($cursor < strlen($group['matches'][0]['text'])) {
+                $fragment->appendChild($doc->createTextNode(substr($group['matches'][0]['text'], $cursor)));
+            }
+            $node->parentNode->replaceChild($fragment, $node);
+        }
         if (!$linked) {
             libxml_clear_errors();
             libxml_use_internal_errors($previous);
