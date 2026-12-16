@@ -12,6 +12,9 @@ final class LISUN_AI_Writer_Topic_Research {
 
     public static function discover(array $product, $language) {
         $product_id = (int) $product['id'];
+        if (!self::is_public_product($product_id)) {
+            return new WP_Error('topic_private_product', __('只能研究公开、未设密码的产品。', 'lisun-ai-writer'));
+        }
         $language = $language === 'zh' ? 'zh' : 'en';
         // Only public catalog data goes to the provider, not internal drafts, logs or contacts.
         $public = array(
@@ -48,7 +51,7 @@ final class LISUN_AI_Writer_Topic_Research {
             $quota = get_option('lisun_aiw_topic_quota', array());
             $count = ($quota['day'] ?? '') === $day ? (int) ($quota['count'] ?? 0) : 0;
             if ($count >= self::LIMIT) {
-                return new WP_Error('topic_limit', __('今日站点选题检索次数已用完（10 次）。', 'lisun-ai-writer'));
+                return new WP_Error('topic_limit', __('今日站点选题检索次数已用完（10 次）。', 'lisun-ai-writer'), array('retry_at' => LISUN_AI_Writer_Budget_Guard::periods()['next_day_ts']));
             }
             if (!update_option('lisun_aiw_topic_quota', array('day' => $day, 'count' => $count + 1), false)) {
                 return new WP_Error('topic_quota_write', __('暂时无法记录选题额度，未发起搜索。', 'lisun-ai-writer'));
@@ -64,9 +67,14 @@ final class LISUN_AI_Writer_Topic_Research {
         return $result;
     }
 
+    public static function is_public_product($product_id) {
+        $post = get_post($product_id);
+        return $post && $post->post_status === 'publish' && $post->post_password === '';
+    }
+
     private static function published_titles($product_id) {
         $posts = get_posts(array(
-            'post_type' => LISUN_AI_Writer_Post_Type::get_active_post_type(),
+            'post_type' => LISUN_AI_Writer_Settings::get_active_post_type(),
             'post_status' => 'publish',
             'numberposts' => 20,
             'meta_key' => '_lisun_product_id',
@@ -129,7 +137,8 @@ final class LISUN_AI_Writer_Topic_Research {
         $http = is_wp_error($response) ? 0 : (int) wp_remote_retrieve_response_code($response);
         $body = $http === 200 ? json_decode(wp_remote_retrieve_body($response), true) : null;
         if (!is_array($body)) {
-            $result = new WP_Error('topic_search_failed', __('网页搜索暂不可用。请检查 OpenAI Key、模型权限或额度后再试。', 'lisun-ai-writer'));
+            $result = new WP_Error('topic_search_failed', __('网页搜索暂不可用。请检查 OpenAI Key、模型权限或额度后再试。', 'lisun-ai-writer'),
+                array('retryable' => $http === 0 || $http === 429 || $http >= 500));
         } else {
             $result = self::parse_response($body);
         }

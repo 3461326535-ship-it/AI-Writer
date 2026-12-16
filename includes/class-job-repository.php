@@ -234,6 +234,19 @@ class LISUN_AI_Writer_Job_Repository {
         )) === 1;
     }
 
+    public static function save_topic_config($id, $owner, array $config) {
+        global $wpdb;
+        $table = self::table();
+        $json = wp_json_encode($config);
+        if (!is_string($json) || !$owner) return false;
+        $now = self::utc_now();
+        return (int) $wpdb->query($wpdb->prepare(
+            "UPDATE {$table} SET config_snapshot = %s, updated_at_utc = %s
+             WHERE id = %d AND status = %s AND lease_owner = %s AND lease_expires_at_utc >= %s",
+            $json, $now, (int) $id, self::STATUS_RUNNING, $owner, $now
+        )) === 1;
+    }
+
     public static function mark_succeeded($id, $owner, $post_id) {
         global $wpdb;
         $table = self::table();

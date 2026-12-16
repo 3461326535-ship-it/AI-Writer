@@ -1,0 +1,194 @@
+<?php
+/** Explicit, per-group permission for scheduled web research and publishing. */
+if (!defined('ABSPATH')) exit;
+
+final class LISUN_AI_Writer_Scheduled_Topics {
+    const OPTION = 'lisun_aiw_scheduled_workflows';
+
+    public static function modes() {
+        return array(
+            'configured' => __('原流程：使用已配置关键词，生成草稿', 'lisun-ai-writer'),
+            'web_draft' => __('自动选题 → 写作 → 待审草稿', 'lisun-ai-writer'),
+            'web_publish' => __('全自动：选题 → 写作 → 发布', 'lisun-ai-writer'),
+        );
+    }
+
+    public static function get($group_id) {
+        $all = get_option(self::OPTION, array());
+        return is_array($all[$group_id] ?? null) ? $all[$group_id] : array();
+    }
+
+    public static function save($group_id, $mode, $confirmed) {
+        if (!LISUN_AI_Writer_Capabilities::can_manage() || !isset(self::modes()[$mode])
+            || !LISUN_AI_Writer_Product_Group::get($group_id)) {
+            return new WP_Error('workflow_invalid', __('无法保存此分组的定时流程。', 'lisun-ai-writer'));
+        }
+        $user = get_current_user_id();
+        $post_type = LISUN_AI_Writer_Settings::get_active_post_type();
+        if ($mode === 'web_publish' && (!$confirmed || !self::can_publish($user, $post_type))) {
+            return new WP_Error('workflow_confirmation', __('启用自动发布需要明确勾选确认，并拥有当前文章类型的发布权限。', 'lisun-ai-writer'));
+        }
+        if ($mode !== 'configured') {
+            $settings = new LISUN_AI_Writer_Settings();
+            if (empty($settings->get_api_keys_for_provider('openai')[0])) {
+                return new WP_Error('topic_missing_key', __('自动选题需要先配置 OpenAI API Key。', 'lisun-ai-writer'));
+            }
+        }
+        if (!LISUN_AI_Writer_Admission_Lock::acquire(5)) {
+            return new WP_Error('workflow_busy', __('分组设置正在使用，请稍后再试。', 'lisun-ai-writer'));
+        }
+        try {
+            $all = get_option(self::OPTION, array());
+            if (!is_array($all)) $all = array();
+            if ($mode === 'configured') {
+                if (!isset($all[$group_id])) return true;
+                unset($all[$group_id]);
+            } else {
+                $all[$group_id] = array(
+                    'mode' => $mode, 'publisher' => $user, 'post_type' => $post_type,
+                    'revision' => wp_generate_uuid4(),
+                );
+            }
+            return update_option(self::OPTION, $all, false) ? true
+                : new WP_Error('workflow_save_failed', __('定时流程未保存。', 'lisun-ai-writer'));
+        } finally {
+            LISUN_AI_Writer_Admission_Lock::release();
+        }
+    }
+
+    private static function can_publish($user_id, $post_type) {
+        $type = get_post_type_object($post_type);
+        return $user_id > 0 && !empty($type->cap->publish_posts)
+            && user_can($user_id, $type->cap->publish_posts)
+            && (user_can($user_id, LISUN_AI_Writer_Capabilities::MANAGE) || user_can($user_id, 'manage_options'));
+    }
+
+    private static function is_current($group_id, array $profile) {
+        $group = LISUN_AI_Writer_Product_Group::get($group_id);
+        return $group && !empty($group->cron_enabled) && !empty($profile['revision'])
+            && $profile === self::get($group_id)
+            && ($profile['post_type'] ?? '') === LISUN_AI_Writer_Settings::get_active_post_type();
+    }
+
+    /** The worker alone may turn a research suggestion into a stable job input. */
+    public static function prepare($job, $owner, array $config) {
+        $profile = $config['topic_workflow'] ?? array();
+        if ($job->trigger_type !== 'schedule' || !$profile) return $config;
+        if (!empty($config['researched_topic'])) return $config; // durable input for retries
+        if (!self::is_current((int) $job->group_id, $profile)) {
+            return new WP_Error('topic_workflow_changed', __('分组定时模式已更改，未执行网页选题。', 'lisun-ai-writer'));
+        }
+        $product = (new LISUN_AI_Writer_Product_Fetcher())->get_product((int) $job->product_id);
+        if (!$product) {
+            return new WP_Error('product_not_found', __('产品不存在或尚未发布。', 'lisun-ai-writer'));
+        }
+        $topics = LISUN_AI_Writer_Topic_Research::discover($product, $job->language);
+        if (is_wp_error($topics)) return $topics;
+        $topic = self::select_new($topics, $job->language, $profile['post_type']);
+        if (!$topic) {
+            return new WP_Error('topic_no_new', __('没有证据充分且不重复的新选题，未写稿或发布。', 'lisun-ai-writer'));
+        }
+        $config['researched_topic'] = $topic;
+        $config['target_keyword'] = $topic['keyword'];
+        if (!LISUN_AI_Writer_Job_Repository::save_topic_config((int) $job->id, $owner, $config)) {
+            return new WP_Error('lease_lost', __('任务租约已失效，未继续写稿。', 'lisun-ai-writer'));
+        }
+        return $config;
+    }
+
+    public static function select_new(array $topics, $language, $post_type) {
+        foreach ($topics as $topic) {
+            if (($topic['recommendation'] ?? '') !== 'new' || empty($topic['sources']) || empty($topic['keyword'])) continue;
+            // Factual demand is not search volume. Do not auto-create pages targeting a keyword
+            // already assigned to an existing site draft or article in this language.
+            $matches = get_posts(array(
+                'post_type' => $post_type, 'post_status' => array('publish', 'draft', 'pending', 'private', 'future'),
+                'fields' => 'ids', 'numberposts' => 1,
+                'meta_query' => array(
+                    array('key' => '_lisun_language', 'value' => $language),
+                    array('key' => '_lisun_target_keyword', 'value' => $topic['keyword']),
+                ),
+            ));
+            if (!$matches) {
+                $same_title = get_posts(array(
+                    'post_type' => $post_type, 'post_status' => array('publish', 'draft', 'pending', 'private', 'future'),
+                    'title' => $topic['title'], 'fields' => 'ids', 'numberposts' => 1,
+                ));
+                if (!$same_title) return $topic;
+            }
+        }
+        return null;
+    }
+
+    public static function published_checkpoint($job) {
+        $config = json_decode((string) $job->config_snapshot, true);
+        if ($job->trigger_type !== 'schedule' || ($config['topic_workflow']['mode'] ?? '') !== 'web_publish'
+            || empty($config['researched_topic']) || empty($job->post_id)) return 0;
+        $id = (int) $job->post_id;
+        return get_post_status($id) === 'publish'
+            && (int) get_post_meta($id, '_lisun_job_id', true) === (int) $job->id
+            && (int) get_post_meta($id, '_lisun_auto_publish_job_id', true) === (int) $job->id ? $id : 0;
+    }
+
+    /** Return published/draft, or WP_Error when an attempted publication cannot be confirmed. */
+    public static function finish($job, $owner, array $config, $post_id) {
+        $profile = $config['topic_workflow'] ?? array();
+        if ($job->trigger_type !== 'schedule' || ($profile['mode'] ?? '') !== 'web_publish') return 'draft';
+        if (!LISUN_AI_Writer_Admission_Lock::acquire(5)) {
+            return new WP_Error('publish_busy', __('自动发布稍后重试。', 'lisun-ai-writer'), array('retryable' => true));
+        }
+        try {
+            if (!LISUN_AI_Writer_Job_Repository::owns_lease((int) $job->id, $owner)) {
+                return new WP_Error('lease_lost', __('租约失效，未发布。', 'lisun-ai-writer'));
+            }
+            LISUN_AI_Writer_Settings::flush_cache();
+            $settings = new LISUN_AI_Writer_Settings();
+            $publisher = (int) ($profile['publisher'] ?? 0);
+            $post = get_post($post_id);
+            $product = get_post((int) $job->product_id);
+            if (!$settings->get('worker_enabled', true) || !self::is_current((int) $job->group_id, $profile)
+                || !self::can_publish($publisher, $profile['post_type'] ?? '') || !user_can($publisher, 'edit_post', $post_id)
+                || !$product || $product->post_status !== 'publish' || $product->post_password !== ''
+                || !$post || $post->post_type !== $profile['post_type'] || $post->post_status !== 'draft'
+                || $post->post_password !== '' || (int) get_post_meta($post_id, '_lisun_job_id', true) !== (int) $job->id
+                || get_post_meta($post_id, '_lisun_review_status', true) !== 'pending_review'
+                || ($config['researched_topic']['recommendation'] ?? '') !== 'new'
+                || empty($config['researched_topic']['sources'])
+                || get_post_meta($post_id, '_lisun_generated_core_content_hash', true) === ''
+                || get_post_meta($post_id, '_lisun_generated_theme_content_hash', true) === ''
+                || LISUN_AI_Writer_Post_Type::is_article_manually_modified($post_id)) {
+                LISUN_AI_Writer_Logger::warning('自动发布条件不再满足，保留草稿。', array('job_id' => (int) $job->id, 'post_id' => $post_id));
+                return 'draft';
+            }
+            $duplicates = get_posts(array(
+                'post_type' => $post->post_type, 'post_status' => array('publish', 'private', 'future'),
+                'title' => $post->post_title, 'post__not_in' => array($post_id), 'fields' => 'ids', 'numberposts' => 1,
+            ));
+            if ($duplicates) {
+                LISUN_AI_Writer_Logger::warning('生成的文章标题与现有文章相同，保留草稿。', array('job_id' => (int) $job->id, 'post_id' => $post_id));
+                return 'draft';
+            }
+            if ($settings->get('seo_metadata_enabled', true) && get_post_meta($post_id, '_lisun_seo_status', true) === '') {
+                return new WP_Error('publish_seo_pending', __('SEO 尚未保存，自动发布稍后重试。', 'lisun-ai-writer'), array('retryable' => true));
+            }
+            if (!$post->post_author) {
+                return new WP_Error('publish_missing_author', __('自动发布缺少文章作者，已保留草稿。', 'lisun-ai-writer'));
+            }
+            $job_id = (int) $job->id;
+            update_post_meta($post_id, '_lisun_auto_publish_job_id', $job_id);
+            if ((int) get_post_meta($post_id, '_lisun_auto_publish_job_id', true) !== $job_id) {
+                return new WP_Error('publish_checkpoint_failed', __('自动发布标记写入失败，已保留草稿。', 'lisun-ai-writer'));
+            }
+            $updated = wp_update_post(array(
+                'ID' => $post_id, 'post_status' => 'publish',
+                'post_date' => current_time('mysql'), 'post_date_gmt' => current_time('mysql', true),
+            ), true);
+            if (!$updated || is_wp_error($updated) || get_post_status($post_id) !== 'publish') {
+                return new WP_Error('publish_failed', __('未能确认 WordPress 已发布，保留任务供人工检查。', 'lisun-ai-writer'));
+            }
+            return 'publish';
+        } finally {
+            LISUN_AI_Writer_Admission_Lock::release();
+        }
+    }
+}

@@ -1,8 +1,12 @@
 <?php
 require __DIR__ . '/bootstrap.php';
+require LISUN_AI_WRITER_DIR . 'includes/class-settings.php';
+require LISUN_AI_WRITER_DIR . 'includes/class-post-type.php';
 require LISUN_AI_WRITER_DIR . 'includes/class-topic-research.php';
 
 define('DAY_IN_SECONDS', 86400);
+function add_action($tag, $callback) {}
+function wp_parse_args($args, $defaults) { return array_merge($defaults, $args); }
 function get_permalink($id) { return 'https://catalog.example/item/' . $id; }
 function home_url($path) { return 'https://catalog.example' . $path; }
 function wp_date($format) { return '2026-12-16'; }
@@ -10,16 +14,14 @@ function get_posts($args) {
     $GLOBALS['topic_posts_args'] = $args;
     return array((object) array('post_title' => 'Existing published guide'));
 }
-class LISUN_AI_Writer_Settings {
-    public static $key = 'test-key';
-    public function get_api_keys_for_provider($provider) { return array(self::$key); }
+function get_post($id) {
+    return (object) array('post_status' => 'publish', 'post_password' => $id === 9 ? 'secret' : '');
 }
-class LISUN_AI_Writer_Post_Type {
-    public static function get_active_post_type() { return 'post'; }
-}
+update_option(LISUN_AI_Writer_Settings::OPTION_NAME, array('openai_api_key' => 'test-key'));
 class LISUN_AI_Writer_Budget_Guard {
     public static $ok = true;
     public static function check_budget() { return self::$ok ? true : new WP_Error('budget_exceeded'); }
+    public static function periods() { return array('next_day_ts' => 1797465600); }
 }
 class LISUN_AI_Writer_Admission_Lock {
     public static $held = false;
@@ -89,8 +91,13 @@ LISUN_AI_Writer_Budget_Guard::$ok = true;
 update_option('lisun_aiw_topic_quota', array('day' => '2026-12-16', 'count' => 10));
 $error = LISUN_AI_Writer_Topic_Research::discover($product, 'en');
 t(is_wp_error($error) && $error->get_error_code() === 'topic_limit' && !$GLOBALS['test_http_requests'], 'site quota prevents outbound search at the cap');
-LISUN_AI_Writer_Settings::$key = '';
+update_option(LISUN_AI_Writer_Settings::OPTION_NAME, array('openai_api_key' => ''));
+LISUN_AI_Writer_Settings::flush_cache();
 $error = LISUN_AI_Writer_Topic_Research::discover($product, 'en');
 t(is_wp_error($error) && $error->get_error_code() === 'topic_missing_key' && !$GLOBALS['test_http_requests'], 'missing key never triggers HTTP');
+$protected = $product; $protected['id'] = 9;
+$error = LISUN_AI_Writer_Topic_Research::discover($protected, 'en');
+t(is_wp_error($error) && $error->get_error_code() === 'topic_private_product' && !$GLOBALS['test_http_requests'], 'protected published product is rejected before any HTTP (including scheduled selections)');
+t(($GLOBALS['topic_posts_args']['post_type'] ?? '') === 'post', 'public settings accessor works with the real production post type class');
 echo "$checks checks, $failed failed" . PHP_EOL;
 exit($failed ? 1 : 0);

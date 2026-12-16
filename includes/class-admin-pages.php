@@ -607,6 +607,9 @@ class LISUN_AI_Writer_Admin_Pages {
                                                    min="0" step="1" placeholder="0">
                                             <span class="lisun-field-hint">0=不限</span>
                                         </div>
+                                        <div class="lisun-schedule-field">
+                                            <a href="<?php echo esc_url(add_query_arg(array('page' => 'lisun-ai-writer-topics', 'workflow_group' => (int) $group['id']), admin_url('admin.php'))); ?>"><?php esc_html_e('选题与自动发布模式', 'lisun-ai-writer'); ?></a>
+                                        </div>
                                         <div class="lisun-schedule-field lisun-schedule-ai">
                                             <label>AI</label>
                                             <span class="lisun-ai-params">

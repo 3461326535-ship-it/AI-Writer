@@ -277,12 +277,15 @@ class LISUN_AI_Writer_Job_Service {
             return null;
         }
 
-        $keyword = self::keyword_helper()->select_target_keyword((int) $product['id'], array(
-            'group_id' => $group_id,
-            'language' => $language,
-            'cycle_no' => $cycle_no,
-        ));
-        $config['target_keyword'] = $keyword;
+        $workflow = LISUN_AI_Writer_Scheduled_Topics::get($group_id);
+        if ($workflow) {
+            $config['topic_workflow'] = $workflow;
+            $requested_by = (int) $workflow['publisher'];
+        } else {
+            $config['target_keyword'] = self::keyword_helper()->select_target_keyword((int) $product['id'], array(
+                'group_id' => $group_id, 'language' => $language, 'cycle_no' => $cycle_no,
+            ));
+        }
         $config['group_id'] = $group_id;
 
         $result = LISUN_AI_Writer_Job_Repository::enqueue(array(
@@ -455,6 +458,16 @@ class LISUN_AI_Writer_Job_Service {
         if (!is_array($config)) {
             $config = array();
         }
+        $post_status = 'draft';
+        try {
+            $published = !empty($config['topic_workflow']) ? LISUN_AI_Writer_Scheduled_Topics::published_checkpoint($job) : 0;
+            $prepared = !empty($config['topic_workflow']) && !$published
+                ? LISUN_AI_Writer_Scheduled_Topics::prepare($job, $owner, $config) : $config;
+        } catch (Throwable $ignored) {
+            $published = 0;
+            $prepared = new WP_Error('topic_exception', __('自动选题未完成，请查看配置后重试。', 'lisun-ai-writer'));
+        }
+        if (is_array($prepared)) $config = $prepared;
         $options = array_merge($config, array(
             'provider'      => $job->provider ?: ($config['provider'] ?? ''),
             'model'         => $job->model ?: ($config['model'] ?? ''),
@@ -470,7 +483,18 @@ class LISUN_AI_Writer_Job_Service {
 
         try {
             $generated_by = $job->trigger_type === 'schedule' ? 'cron' : 'manual';
-            $result = $generator->generate((int) $job->product_id, $job->language, 'draft', $generated_by, $options);
+            if ($published) {
+                $result = array('post_id' => $published);
+                $post_status = 'publish';
+            } elseif (is_wp_error($prepared)) {
+                $result = $prepared;
+            } else {
+                $result = $generator->generate((int) $job->product_id, $job->language, 'draft', $generated_by, $options);
+                if (!is_wp_error($result) && !empty($result['post_id']) && !empty($config['topic_workflow'])) {
+                    $post_status = LISUN_AI_Writer_Scheduled_Topics::finish($job, $owner, $config, (int) $result['post_id']);
+                    if (is_wp_error($post_status)) $result = $post_status;
+                }
+            }
         } catch (Throwable $e) {
             $result = new WP_Error('exception', $e->getMessage());
         }
@@ -490,7 +514,7 @@ class LISUN_AI_Writer_Job_Service {
                 return array('status' => 'lease_lost', 'job_id' => $job_id, 'error' => $message, 'error_code' => $code);
             }
 
-            if ($code === 'budget_exceeded' || $code === 'job_limit_exceeded') {
+            if (in_array($code, array('budget_exceeded', 'job_limit_exceeded', 'topic_limit'), true)) {
                 $retry_at = !empty($data['retry_at']) ? (int) $data['retry_at'] : time() + HOUR_IN_SECONDS;
                 LISUN_AI_Writer_Job_Repository::park_until($job_id, $owner, $retry_at, $code, $message);
                 LISUN_AI_Writer_Logger::warning('生成任务因预算/上限暂停: ' . $message, array('job_id' => $job_id));
@@ -539,8 +563,13 @@ class LISUN_AI_Writer_Job_Service {
                 array('job_id' => $job_id, 'post_id' => $post_id)
             );
         }
+        if ($marked && $post_status === 'publish') {
+            update_post_meta($post_id, '_lisun_review_status', 'published');
+            LISUN_AI_Writer_Logger::info('定时任务已自动发布。', array('job_id' => $job_id, 'post_id' => $post_id));
+        }
         self::schedule_follow_up();
-        return array('status' => $marked ? LISUN_AI_Writer_Job_Repository::STATUS_SUCCEEDED : 'lease_lost', 'job_id' => $job_id, 'post_id' => $post_id);
+        return array('status' => $marked ? LISUN_AI_Writer_Job_Repository::STATUS_SUCCEEDED : 'lease_lost',
+            'job_id' => $job_id, 'post_id' => $post_id, 'post_status' => $post_status);
     }
 
     private static function schedule_follow_up() {
