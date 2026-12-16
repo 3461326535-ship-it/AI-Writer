@@ -40,6 +40,7 @@ class LISUN_AI_Writer_Settings {
         'default_top_p'          => 1.0,
         'default_max_tokens'     => 4096,
         'external_cron_token'    => '',
+        'external_cron_token_hash' => '',
         // 各 Provider 的每百万 token 成本（人民币）
         'pricing_deepseek'       => 0.14,
         'pricing_openai'         => 10.0,
@@ -53,6 +54,15 @@ class LISUN_AI_Writer_Settings {
         'product_model_source'       => 'meta',      // meta 或 tag — 型号来源
         // 内链模式（v2.5.0）
         'internal_link_mode'         => 'local',      // local 或 external
+        // v2.8 operational safeguards
+        'worker_enabled'             => true,
+        'pricing_rules'              => array(),
+        'daily_budget_cny'           => 0.0,
+        'monthly_budget_cny'         => 0.0,
+        'daily_job_limit'            => 0,
+        'monthly_job_limit'          => 0,
+        'article_category_id'        => 0,
+        'reference_notes'            => '',
     );
 
     /**
@@ -182,7 +192,8 @@ class LISUN_AI_Writer_Settings {
      * 获取默认发布状态
      */
     public function get_default_status() {
-        return $this->get('default_status', 'draft');
+        // v2.8: automatic publishing is disabled. Editors publish after review.
+        return 'draft';
     }
 
     /**
@@ -390,35 +401,35 @@ class LISUN_AI_Writer_Settings {
         $sanitized = array();
 
         // DeepSeek API Key（支持逗号分隔多 Key）
-        if (isset($data['deepseek_api_key'])) {
+        if (isset($data['deepseek_api_key']) && trim((string) $data['deepseek_api_key']) !== '') {
             $sanitized['deepseek_api_key'] = sanitize_text_field($data['deepseek_api_key']);
         } else {
             $sanitized['deepseek_api_key'] = $this->get('deepseek_api_key', '');
         }
 
         // OpenAI API Key
-        if (isset($data['openai_api_key'])) {
+        if (isset($data['openai_api_key']) && trim((string) $data['openai_api_key']) !== '') {
             $sanitized['openai_api_key'] = sanitize_text_field($data['openai_api_key']);
         } else {
             $sanitized['openai_api_key'] = $this->get('openai_api_key', '');
         }
 
         // Claude API Key
-        if (isset($data['claude_api_key'])) {
+        if (isset($data['claude_api_key']) && trim((string) $data['claude_api_key']) !== '') {
             $sanitized['claude_api_key'] = sanitize_text_field($data['claude_api_key']);
         } else {
             $sanitized['claude_api_key'] = $this->get('claude_api_key', '');
         }
 
         // Gemini API Key
-        if (isset($data['gemini_api_key'])) {
+        if (isset($data['gemini_api_key']) && trim((string) $data['gemini_api_key']) !== '') {
             $sanitized['gemini_api_key'] = sanitize_text_field($data['gemini_api_key']);
         } else {
             $sanitized['gemini_api_key'] = $this->get('gemini_api_key', '');
         }
 
         // OpenRouter API Key
-        if (isset($data['openrouter_api_key'])) {
+        if (isset($data['openrouter_api_key']) && trim((string) $data['openrouter_api_key']) !== '') {
             $sanitized['openrouter_api_key'] = sanitize_text_field($data['openrouter_api_key']);
         } else {
             $sanitized['openrouter_api_key'] = $this->get('openrouter_api_key', '');
@@ -447,7 +458,8 @@ class LISUN_AI_Writer_Settings {
 
         // 默认状态
         if (isset($data['default_status']) && in_array($data['default_status'], array('draft', 'publish'), true)) {
-            $sanitized['default_status'] = $data['default_status'];
+            // 2.8: automated publishing is disabled. Review and publish in WordPress.
+            $sanitized['default_status'] = 'draft';
         }
 
         // Cron 间隔
@@ -486,9 +498,38 @@ class LISUN_AI_Writer_Settings {
             $sanitized['default_max_tokens'] = max(512, (int) $data['default_max_tokens']);
         }
 
-        // 外部 Cron Token
-        if (isset($data['external_cron_token'])) {
-            $sanitized['external_cron_token'] = sanitize_text_field($data['external_cron_token']);
+        // External Cron Token: store only a one-way hash, never render it back.
+        $sanitized['external_cron_token'] = '';
+        if (!empty($data['external_cron_token_clear'])) {
+            $sanitized['external_cron_token_hash'] = '';
+        } elseif (isset($data['external_cron_token']) && trim((string) $data['external_cron_token']) !== '') {
+            $raw = trim(sanitize_text_field(wp_unslash($data['external_cron_token'])));
+            $sanitized['external_cron_token_hash'] = hash('sha256', $raw);
+        }
+
+        // Worker kill switch.
+        $sanitized['worker_enabled'] = !empty($data['worker_enabled']);
+
+        // Budgets and job-count limits. 0 = not configured.
+        foreach (array('daily_budget_cny', 'monthly_budget_cny') as $field) {
+            if (isset($data[$field])) {
+                $sanitized[$field] = max(0, (float) $data[$field]);
+            }
+        }
+        foreach (array('daily_job_limit', 'monthly_job_limit') as $field) {
+            if (isset($data[$field])) {
+                $sanitized[$field] = max(0, (int) $data[$field]);
+            }
+        }
+        if (isset($data['article_category_id'])) {
+            $sanitized['article_category_id'] = max(0, (int) $data['article_category_id']);
+        }
+        if (isset($data['reference_notes'])) {
+            $sanitized['reference_notes'] = sanitize_textarea_field(wp_unslash($data['reference_notes']));
+        }
+        if (isset($data['pricing_rules'])) {
+            $rules = is_array($data['pricing_rules']) ? $data['pricing_rules'] : json_decode((string) wp_unslash($data['pricing_rules']), true);
+            $sanitized['pricing_rules'] = is_array($rules) ? $rules : array();
         }
 
         // 自动重启循环（产品全部生成完后是否重新开始）

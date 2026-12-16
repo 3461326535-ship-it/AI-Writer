@@ -40,10 +40,7 @@ $status = $status ?? $current_status ?? 'draft';
                 <option value="zh" <?php selected($lang, 'zh'); ?>><?php esc_html_e('中文', 'lisun-ai-writer'); ?></option>
                 <option value="en" <?php selected($lang, 'en'); ?>><?php esc_html_e('英文', 'lisun-ai-writer'); ?></option>
             </select>
-            <select name="status">
-                <option value="draft"   <?php selected($status, 'draft');   ?>><?php esc_html_e('草稿',   'lisun-ai-writer'); ?></option>
-                <option value="publish" <?php selected($status, 'publish'); ?>><?php esc_html_e('发布',   'lisun-ai-writer'); ?></option>
-            </select>
+            <span class="description"><?php esc_html_e('生成结果仅进入待审草稿', 'lisun-ai-writer'); ?></span>
             <button type="submit" class="button"><?php esc_html_e('筛选', 'lisun-ai-writer'); ?></button>
         </form>
         <div class="lisun-stats">
@@ -90,7 +87,7 @@ $status = $status ?? $current_status ?? 'draft';
                             <button class="button button-primary lisun-generate-btn"
                                     data-product-id="<?php echo esc_attr($product['id']); ?>"
                                     data-language="<?php echo esc_attr($lang); ?>"
-                                    data-status="<?php echo esc_attr($status); ?>">
+                                    data-status="draft">
                                 <span class="dashicons dashicons-update"></span>
                                 <?php esc_html_e('生成', 'lisun-ai-writer'); ?>
                             </button>

@@ -14,8 +14,6 @@ class LISUN_AI_Writer_Deepseek_API extends LISUN_AI_Writer_AI_Provider {
     const MAX_RETRIES   = 2;
     const TIMEOUT       = 120;
 
-    private $api_key;
-
     public function __construct($settings = array()) {
         $this->api_key = $settings['deepseek_api_key'] ?? $settings['api_key'] ?? '';
     }
@@ -51,6 +49,9 @@ class LISUN_AI_Writer_Deepseek_API extends LISUN_AI_Writer_AI_Provider {
             'max_tokens'  => $max_tokens,
             'stream'      => false,
         );
+        if (isset($options['top_p'])) {
+            $body['top_p'] = (float) $options['top_p'];
+        }
 
         LISUN_AI_Writer_Logger::debug(
             "API 请求: model={$model}, max_tokens={$max_tokens}, temperature={$temperature}"
@@ -114,36 +115,31 @@ class LISUN_AI_Writer_Deepseek_API extends LISUN_AI_Writer_AI_Provider {
             return new WP_Error('empty_response', __('API 返回空内容。', 'lisun-ai-writer'));
         }
 
-        if ($finish_reason === 'length') {
-            LISUN_AI_Writer_Logger::warning(
-                'API 响应被截断 (finish_reason=length)，建议增加 max_tokens'
-            );
-        }
-
-        $message = $this->clean_response($message);
-        $title   = $this->extract_title($message);
-        $content = $this->remove_title_from_content($message, $title);
-
         $usage = array(
             'prompt_tokens'     => $data['usage']['prompt_tokens'] ?? 0,
             'completion_tokens' => $data['usage']['completion_tokens'] ?? 0,
             'total_tokens'      => $data['usage']['total_tokens'] ?? 0,
             'model'             => $data['model'] ?? self::DEFAULT_MODEL,
         );
+        if ($finish_reason === 'length') {
+            LISUN_AI_Writer_Logger::warning('DeepSeek 响应被截断 (finish_reason=length)');
+            return new WP_Error('truncated_response', __('AI 输出被截断，草稿未保存。', 'lisun-ai-writer'), array(
+                'finish_reason' => $finish_reason,
+                'model'         => $usage['model'],
+                'usage'         => $usage,
+                'retryable'     => true,
+            ));
+        }
+
+        $message = $this->clean_response($message);
+        $title   = $this->extract_title($message);
+        $content = $this->remove_title_from_content($message, $title);
 
         LISUN_AI_Writer_Logger::debug(
             "API 用量: prompt={$usage['prompt_tokens']}, completion={$usage['completion_tokens']}, total={$usage['total_tokens']}"
         );
 
-        return array('title' => $title, 'content' => $content, 'usage' => $usage);
-    }
-
-    private function get_api_key() {
-        if (empty($this->api_key)) {
-            $settings = new LISUN_AI_Writer_Settings();
-            $this->api_key = $settings->get_api_key();
-        }
-        return $this->api_key;
+        return array('title' => $title, 'content' => $content, 'usage' => $usage, 'finish_reason' => $finish_reason);
     }
 
     public function test_connection() {

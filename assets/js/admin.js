@@ -16,27 +16,82 @@ jQuery(document).ready(function ($) {
         var $btn = $(this);
         var productId = $btn.data('product-id');
         var language  = $btn.data('language');
-        var status    = $btn.data('status');
         var $result   = $('#result-' + productId);
+        var processed = (window.LISUN_PROCESSED_IDS || []).map(Number);
+        var already = processed.indexOf(Number(productId)) !== -1;
+        var force = false;
 
-        if (!confirm(i18n.confirm_generate || 'Generate article?')) return;
+        if (already) {
+            if (!confirm(i18n.confirm_regenerate || '该产品此语言已经生成过文章。仍要新建一篇草稿吗？')) return;
+            force = true;
+        } else if (!confirm(i18n.confirm_generate || 'Generate article?')) {
+            return;
+        }
 
-        $btn.addClass('generating').find('.dashicons').addClass('spin');
-        $btn.prop('disabled', true);
-        $result.removeClass('success error').html('<em>' + (i18n.generating || 'Generating...') + '</em>');
+        function sendGenerate(sendForce) {
+            $btn.addClass('generating').find('.dashicons').addClass('spin');
+            $btn.prop('disabled', true);
+            $result.removeClass('success error').html('<em>' + (i18n.queued || 'Queued...') + '</em>');
 
+            $.ajax({
+                url: ajaxUrl,
+                type: 'POST',
+                dataType: 'json',
+                data: {
+                    action: 'lisun_generate_article',
+                    nonce: ajaxNonce,
+                    product_id: productId, language: language, force: sendForce ? 1 : 0
+                },
+                success: function (resp) {
+                    if (resp.success) {
+                        $result.removeClass('success error').html('<em>' + (i18n.queued || 'Queued...') + '</em>');
+                        pollJob(resp.data.job_id, productId, $result, $btn, 0);
+                    } else {
+                        $result.addClass('error').text((i18n.error || 'Error: ') + (resp.data && resp.data.message || ''));
+                        $btn.removeClass('generating').find('.dashicons').removeClass('spin');
+                        $btn.prop('disabled', false);
+                    }
+                },
+                error: function (xhr) {
+                    var payload = xhr.responseJSON && xhr.responseJSON.data ? xhr.responseJSON.data : {};
+                    if (payload.code === 'already_generated' && !sendForce) {
+                        if (confirm(i18n.confirm_regenerate || '该产品此语言已经生成过文章。仍要新建一篇草稿吗？')) {
+                            sendGenerate(true);
+                            return;
+                        }
+                    }
+                    var msg = payload.message ? payload.message : (i18n.network_error || 'Network error');
+                    $result.addClass('error').text((i18n.error || 'Error: ') + msg);
+                    $btn.removeClass('generating').find('.dashicons').removeClass('spin');
+                    $btn.prop('disabled', false);
+                }
+            });
+        }
+
+        sendGenerate(force);
+    });
+
+    function pollJob(jobId, productId, $result, $btn, attempts) {
+        if (!jobId) {
+            $result.addClass('error').text(i18n.job_missing || 'Missing job id');
+            $btn.removeClass('generating').find('.dashicons').removeClass('spin');
+            $btn.prop('disabled', false);
+            return;
+        }
         $.ajax({
             url: ajaxUrl,
             type: 'POST',
             dataType: 'json',
-            data: {
-                action: 'lisun_generate_article',
-                nonce: ajaxNonce,
-                product_id: productId, language: language, status: status
-            },
+            data: { action: 'lisun_job_status', nonce: ajaxNonce, job_id: jobId },
             success: function (resp) {
-                if (resp.success) {
-                    var d = resp.data;
+                if (!resp.success) {
+                    $result.addClass('error').text((resp.data && resp.data.message) || (i18n.error || 'Error'));
+                    $btn.removeClass('generating').find('.dashicons').removeClass('spin');
+                    $btn.prop('disabled', false);
+                    return;
+                }
+                var d = resp.data;
+                if (d.status === 'succeeded') {
                     $result.addClass('success').html(
                         (i18n.success || 'Success!') + ' ' +
                         '<a href="' + d.edit_url + '" target="_blank" class="button button-small">' + (i18n.edit_article || 'Edit') + '</a>' +
@@ -45,23 +100,32 @@ jQuery(document).ready(function ($) {
                     $('#product-row-' + productId).find('.lisun-badge')
                         .removeClass('lisun-badge-pending').addClass('lisun-badge-done')
                         .html('✓ ' + (i18n.success || 'Done').replace('！', ''));
-                    if (window.LISUN_PROCESSED_IDS) {
-                        window.LISUN_PROCESSED_IDS.push(productId);
-                        $('.lisun-stats').text(window.LISUN_PROCESSED_IDS.length + ' ' + (i18n.success || ''));
+                    if (window.LISUN_PROCESSED_IDS && window.LISUN_PROCESSED_IDS.map(Number).indexOf(Number(productId)) === -1) {
+                        window.LISUN_PROCESSED_IDS.push(Number(productId));
                     }
+                    $btn.removeClass('generating').find('.dashicons').removeClass('spin');
+                    $btn.prop('disabled', false);
+                } else if (d.status === 'failed' || d.status === 'cancelled') {
+                    $result.addClass('error').text((i18n.error || 'Error: ') + (d.last_error || d.status));
+                    $btn.removeClass('generating').find('.dashicons').removeClass('spin');
+                    $btn.prop('disabled', false);
                 } else {
-                    $result.addClass('error').text((i18n.error || 'Error: ') + (resp.data && resp.data.message || ''));
+                    var label = d.status === 'retry_wait' ? (i18n.retrying || 'Retry scheduled...') : (i18n.queued || 'Queued...');
+                    $result.removeClass('success error').html('<em>' + label + '</em>');
+                    setTimeout(function () { pollJob(jobId, productId, $result, $btn, attempts + 1); }, 2500);
                 }
             },
             error: function () {
-                $result.addClass('error').text((i18n.error || 'Error: ') + 'Network error');
-            },
-            complete: function () {
-                $btn.removeClass('generating').find('.dashicons').removeClass('spin');
-                $btn.prop('disabled', false);
+                if (attempts < 120) {
+                    setTimeout(function () { pollJob(jobId, productId, $result, $btn, attempts + 1); }, 4000);
+                } else {
+                    $result.addClass('error').text(i18n.network_error || 'Network error');
+                    $btn.removeClass('generating').find('.dashicons').removeClass('spin');
+                    $btn.prop('disabled', false);
+                }
             }
         });
-    });
+    }
 
     // ==================== 测试 API（多提供商） ====================
     $(document).on('click', '.lisun-test-provider', function () {
@@ -71,7 +135,6 @@ jQuery(document).ready(function ($) {
         var $keyInput = $('input[name="' + prov + '_api_key"]');
         var key = $keyInput.length ? $keyInput.val() : '';
 
-        if (!key) { $res.css('color','#d63638').text('Please enter API Key'); return; }
         $btn.prop('disabled',true).text('Testing...');
 
         $.ajax({
@@ -89,7 +152,6 @@ jQuery(document).ready(function ($) {
     // 向后兼容：旧版 #lisun-test-api 按钮
     $('#lisun-test-api').on('click', function () {
         var $btn = $(this), $res = $('#lisun-test-result'), key = $('#api_key').val() || $('input[name="deepseek_api_key"]').val();
-        if (!key) { $res.css('color','#d63638').text('Please enter API Key'); return; }
         $btn.prop('disabled',true).text('Testing...');
         $.ajax({
             url: ajaxUrl, type: 'POST', dataType: 'json',
@@ -113,7 +175,7 @@ jQuery(document).ready(function ($) {
             success: function (resp) {
                 if (resp.success) {
                     $res.css('color', resp.data.completed ? '#646970' : '#1a7d2c')
-                        .text(resp.data.completed ? (i18n.cron_no_product || 'No pending products') : '✓ ' + (i18n.cron_triggered || 'Triggered') + ' (' + resp.data.product + ')');
+                        .text(resp.data.completed ? (resp.data.message || i18n.cron_no_product || 'No pending products') : '✓ ' + (resp.data.message || i18n.cron_triggered || 'Queued'));
                 } else {
                     $res.css('color','#d63638').text('✗ ' + (resp.data && resp.data.message || ''));
                 }
@@ -339,6 +401,7 @@ jQuery(document).ready(function ($) {
                 dataType: 'json',
                 data: {
                     action: 'lisun_ai_search_products',
+                    nonce: ajaxNonce,
                     search: query
                 },
                 success: function(resp) {
@@ -562,8 +625,27 @@ jQuery(document).ready(function ($) {
     });
 
     // ==================== AI Model 自动保存 ====================
+    $(document).on('change', '.lisun-ai-provider', function() {
+        var gid = $(this).data('group-id');
+        var provider = $(this).val() || '';
+        var $section = $('#schedule-section-' + gid);
+        var $model = $section.find('.lisun-ai-model');
+        if (provider === '') {
+            $model.val('');
+        } else {
+            var $first = $model.find('option[data-provider="' + provider + '"]').first();
+            $model.val($first.length ? $first.val() : '');
+        }
+        autoSaveSchedule(gid);
+    });
+
     $(document).on('change', '.lisun-ai-model', function() {
-        autoSaveSchedule($(this).data('group-id'));
+        var gid = $(this).data('group-id');
+        var provider = $(this).find('option:selected').data('provider') || '';
+        if (provider) {
+            $('#schedule-section-' + gid + ' .lisun-ai-provider').val(provider);
+        }
+        autoSaveSchedule(gid);
     });
 
     // Save schedule now also includes ai_model from the select
@@ -577,6 +659,7 @@ jQuery(document).ready(function ($) {
         var aiTopP   = $section.find('.lisun-ai-topp').val();
         var aiMaxTk  = $section.find('.lisun-ai-maxtk').val();
         var aiModel  = $('.lisun-ai-model[data-group-id="' + gid + '"]').val() || '';
+        var aiProvider = $('.lisun-ai-provider[data-group-id="' + gid + '"]').val() || '';
         var $status  = $('#schedule-status-' + gid);
         var $btn     = $section.find('.lisun-save-schedule');
 
@@ -596,7 +679,8 @@ jQuery(document).ready(function ($) {
                 ai_temperature: aiTemp || '',
                 ai_top_p: aiTopP || '',
                 ai_max_tokens: aiMaxTk || '',
-                ai_model: aiModel
+                ai_model: aiModel,
+                ai_provider: aiProvider
             },
             success: function(resp) {
                 if (resp.success) {
@@ -762,7 +846,66 @@ jQuery(document).ready(function ($) {
         });
     });
 
+    // ==================== 生成任务页 ====================
+    $(document).on('click', '.lisun-restart-cycle', function() {
+        if (!confirm(i18n.confirm_restart_cycle || '确定开始这个分组的下一轮吗？')) return;
+        var $btn = $(this), gid = $btn.data('group-id');
+        $btn.prop('disabled', true);
+        $.ajax({
+            url: ajaxUrl, type: 'POST', dataType: 'json',
+            data: { action: 'lisun_restart_group_cycle', nonce: ajaxNonce, group_id: gid },
+            success: function(resp) {
+                if (resp.success) {
+                    alert(resp.data.message || 'OK');
+                    window.location.reload();
+                } else {
+                    alert((resp.data && resp.data.message) || i18n.error || 'Error');
+                    $btn.prop('disabled', false);
+                }
+            },
+            error: function(xhr) {
+                var msg = (xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message) || i18n.network_error || '网络错误';
+                alert(msg);
+                $btn.prop('disabled', false);
+            }
+        });
+    });
+
+    $(document).on('click', '.lisun-retry-job', function() {
+        var $btn = $(this), jobId = $btn.data('job-id');
+        $btn.prop('disabled', true);
+        $.ajax({
+            url: ajaxUrl, type: 'POST', dataType: 'json',
+            data: { action: 'lisun_retry_job', nonce: ajaxNonce, job_id: jobId },
+            success: function(resp) { window.location.reload(); },
+            error: function() { alert(i18n.network_error || '网络错误'); $btn.prop('disabled', false); }
+        });
+    });
+
+    $(document).on('click', '.lisun-cancel-job', function() {
+        if (!confirm(i18n.confirm_cancel_job || '确定取消这个任务吗？')) return;
+        var $btn = $(this), jobId = $btn.data('job-id');
+        $btn.prop('disabled', true);
+        $.ajax({
+            url: ajaxUrl, type: 'POST', dataType: 'json',
+            data: { action: 'lisun_cancel_job', nonce: ajaxNonce, job_id: jobId },
+            success: function(resp) { window.location.reload(); },
+            error: function() { alert(i18n.network_error || '网络错误'); $btn.prop('disabled', false); }
+        });
+    });
+
     // ==================== 占位符助手（设置页） ====================
+    $('#lisun-generate-cron-token').on('click', function() {
+        var bytes = new Uint8Array(32);
+        if (window.crypto && window.crypto.getRandomValues) {
+            window.crypto.getRandomValues(bytes);
+        } else {
+            for (var i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+        }
+        var token = Array.prototype.map.call(bytes, function(b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+        $('input[name="external_cron_token"]').val(token).focus();
+    });
+
     // 折叠/展开
     $('#lisun-ph-toggle').on('click', function() {
         $('#lisun-ph-body').slideToggle(200);

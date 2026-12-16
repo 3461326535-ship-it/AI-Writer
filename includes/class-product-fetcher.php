@@ -212,6 +212,7 @@ class LISUN_AI_Writer_Product_Fetcher {
     public function is_product_processed($product_id, $language = '') {
         $args = array(
             'post_type'   => lisun_ai_writer_get_post_type(),
+            'post_status' => array('publish', 'draft', 'pending', 'private', 'future'),
             'meta_query'  => array(array('key' => '_lisun_product_id', 'value' => $product_id)),
             'fields'      => 'ids',
             'numberposts' => 1,
@@ -235,7 +236,7 @@ class LISUN_AI_Writer_Product_Fetcher {
             WHERE pm.meta_key = '_lisun_product_id'
               AND pm.meta_value > 0
               AND p.post_type = %s
-              AND p.post_status IN ('publish','draft','pending')
+              AND p.post_status IN ('publish','draft','pending','private','future')
         ";
         $query_args = array(lisun_ai_writer_get_post_type());
 
@@ -338,90 +339,71 @@ class LISUN_AI_Writer_Product_Fetcher {
      * @param string $language 语言过滤（zh/en），为空则不过滤
      * @return array|null 产品数据数组，无待处理产品时返回 null
      */
-    public function get_next_unprocessed_product_in_group($group_id, $language = '') {
+    public function get_next_unprocessed_product_in_group($group_id, $language = '', $cycle_no = null) {
         global $wpdb;
+        $group_id = (int) $group_id;
+        if ($cycle_no === null) {
+            $group = LISUN_AI_Writer_Product_Group::get($group_id);
+            $cycle_no = $group ? max(1, (int) $group->cycle_no) : 1;
+        }
+        $cycle_no = max(1, (int) $cycle_no);
+        $language = sanitize_key($language ?: 'zh');
         $gp_table = LISUN_AI_Writer_DB::table(LISUN_AI_Writer_DB::TABLE_GROUP_PRODUCTS);
-        $processed = $this->get_processed_product_ids($language);
-        $pt        = self::get_product_post_type();
-        $is_cat    = self::is_category_mode();
+        $jobs_table = LISUN_AI_Writer_DB::table(LISUN_AI_Writer_DB::TABLE_JOBS);
+        $pt = self::get_product_post_type();
+        $is_cat = self::is_category_mode();
 
-        // 仅选该分组内的产品
-        $where  = array("p.post_type = %s", "p.post_status = 'publish'");
+        $where = array("p.post_type = %s", "p.post_status = 'publish'");
         $values = array($pt);
-
-        // category 模式：限制在产品分类内
         if ($is_cat) {
             $cat_id = self::get_category_id();
             if ($cat_id) {
-                $where[] = "p.ID IN (SELECT object_id FROM {$wpdb->term_relationships} WHERE term_taxonomy_id = %d)";
+                $where[] = "p.ID IN (SELECT tr.object_id FROM {$wpdb->term_relationships} tr INNER JOIN {$wpdb->term_taxonomy} tt ON tt.term_taxonomy_id = tr.term_taxonomy_id WHERE tt.taxonomy = 'category' AND tt.term_id = %d)";
                 $values[] = $cat_id;
             }
         }
 
+        $where[] = $wpdb->prepare("p.ID IN (SELECT product_id FROM {$gp_table} WHERE group_id = %d)", $group_id);
         $where[] = $wpdb->prepare(
-            "p.ID IN (SELECT product_id FROM {$gp_table} WHERE group_id = %d)",
-            $group_id
+            "NOT EXISTS (SELECT 1 FROM {$jobs_table} j WHERE j.product_id = p.ID AND j.language = %s AND j.active_key IS NOT NULL)",
+            $language
         );
-
-        // 跳过已处理的
-        if ($processed) {
-            $placeholders = implode(',', array_fill(0, count($processed), '%d'));
-            $where[] = "p.ID NOT IN ({$placeholders})";
-            $values  = array_merge($values, $processed);
+        $where[] = $wpdb->prepare(
+            "NOT EXISTS (SELECT 1 FROM {$jobs_table} j WHERE j.product_id = p.ID AND j.language = %s AND j.group_id = %d AND j.cycle_no = %d AND j.status = 'succeeded')",
+            $language,
+            $group_id,
+            $cycle_no
+        );
+        if ($cycle_no === 1) {
+            $article_type = lisun_ai_writer_get_post_type();
+            $where[] = $wpdb->prepare(
+                "NOT EXISTS (
+                    SELECT 1 FROM {$wpdb->postmeta} pm
+                    INNER JOIN {$wpdb->posts} a ON a.ID = pm.post_id
+                    WHERE pm.meta_key = '_lisun_product_id'
+                      AND CAST(pm.meta_value AS UNSIGNED) = p.ID
+                      AND a.post_type = %s
+                      AND a.post_status IN ('publish','draft','pending','private','future')
+                      AND EXISTS (
+                          SELECT 1 FROM {$wpdb->postmeta} pl
+                          WHERE pl.post_id = a.ID AND pl.meta_key = '_lisun_language' AND pl.meta_value = %s
+                      )
+                )",
+                $article_type,
+                $language
+            );
         }
 
-        $where_sql = implode(' AND ', $where);
-        $sql = "SELECT p.ID FROM {$wpdb->posts} p WHERE {$where_sql} ORDER BY p.ID ASC LIMIT 1";
-
+        $sql = "SELECT p.ID FROM {$wpdb->posts} p WHERE " . implode(' AND ', $where) . " ORDER BY p.ID ASC LIMIT 1";
         $id = $wpdb->get_var($wpdb->prepare($sql, $values));
 
-        // 该分组内全部产品已处理
         if (!$id) {
-            $settings = new LISUN_AI_Writer_Settings();
-            $auto_restart = (bool) $settings->get('auto_restart_after_complete', false);
-
-            if (!$auto_restart) {
-                // 检查是否已经完成过一轮
-                $round_key = 'lisun_ai_group_round_done_' . $group_id;
-                $already_done = get_transient($round_key);
-                if ($already_done) {
-                    // 已完成一轮并已重置过，不再继续
-                    LISUN_AI_Writer_Logger::info(
-                        "Cron 分组 {$group_id} 全部产品已完成，不再重新轮询（auto_restart_after_complete=0）"
-                    );
-                    return null;
-                }
-                // 首次完成全部产品，设置标记（24小时有效），本次仍允许重开一轮
-                set_transient($round_key, 1, DAY_IN_SECONDS);
-            }
-
-            // 重新查询，不加 NOT IN，从第一条重新开始
-            $where2  = array("p.post_type = %s", "p.post_status = 'publish'");
-            $values2 = array($pt);
-            if ($is_cat) {
-                $cat_id = self::get_category_id();
-                if ($cat_id) {
-                    $where2[] = "p.ID IN (SELECT object_id FROM {$wpdb->term_relationships} WHERE term_taxonomy_id = %d)";
-                    $values2[] = $cat_id;
-                }
-            }
-            $where2[] = $wpdb->prepare(
-                "p.ID IN (SELECT product_id FROM {$gp_table} WHERE group_id = %d)",
-                $group_id
-            );
-            $where2_sql = implode(' AND ', $where2);
-            $sql2 = "SELECT p.ID FROM {$wpdb->posts} p WHERE {$where2_sql} ORDER BY p.ID ASC LIMIT 1";
-            $id = $wpdb->get_var($wpdb->prepare($sql2, $values2));
+            return null;
         }
 
-        if ($id) {
-            $this->set_last_processed_product_id($id);
-            return $this->get_product($id);
-        }
-
-        return null;
+        $this->set_last_processed_product_id((int) $id);
+        return $this->get_product((int) $id);
     }
-
     // ==================== 私有方法 ====================
 
     /**
@@ -447,6 +429,7 @@ class LISUN_AI_Writer_Product_Fetcher {
         $video_url   = $video_data['url'] ?? '';
         $video_thumb = $video_data['thumbnail'] ?? '';
         $video_platform = $video_data['platform'] ?? '';
+        $video_id    = $video_data['id'] ?? '';
 
         // ---- 从 taxonomy 读分类 ----
         // CPT 模式：taxonomy=product；category 模式：taxonomy=category
@@ -500,6 +483,7 @@ class LISUN_AI_Writer_Product_Fetcher {
             'video_url'     => $video_url,
             'video_thumb'   => $video_thumb,
             'video_platform'=> $video_platform,
+            'video_id'      => $video_id,
             'thumbnail'     => $image_url, // 兼容旧代码（products 不支持 post-thumbnail）
             'categories'  => $categories,
             'lisun_cats'  => $lisun_cats,
@@ -695,7 +679,7 @@ class LISUN_AI_Writer_Product_Fetcher {
         }
 
         if (empty($video_id)) {
-            return array('url' => '', 'thumbnail' => '', 'platform' => '');
+            return array('url' => '', 'thumbnail' => '', 'platform' => '', 'id' => '');
         }
 
         return $this->build_video_data(trim((string) $video_id));
@@ -708,7 +692,7 @@ class LISUN_AI_Writer_Product_Fetcher {
      */
     private function build_video_data($video_id) {
         if (empty($video_id)) {
-            return array('url' => '', 'thumbnail' => '', 'platform' => '');
+            return array('url' => '', 'thumbnail' => '', 'platform' => '', 'id' => '');
         }
 
         // YouTube ID：10-12 位字母数字 + - _
@@ -717,6 +701,7 @@ class LISUN_AI_Writer_Product_Fetcher {
                 'url'       => 'https://www.youtube.com/embed/' . $video_id . '?autoplay=0',
                 'thumbnail' => 'https://i.ytimg.com/vi/' . $video_id . '/sddefault.jpg',
                 'platform'  => 'youtube',
+                'id'        => $video_id,
             );
         }
 
@@ -726,10 +711,11 @@ class LISUN_AI_Writer_Product_Fetcher {
                 'url'       => '//player.bilibili.com/player.html?aid=' . $video_id . '&page=1&autoplay=0',
                 'thumbnail' => '',
                 'platform'  => 'bilibili',
+                'id'        => $video_id,
             );
         }
 
-        return array('url' => '', 'thumbnail' => '', 'platform' => '');
+        return array('url' => '', 'thumbnail' => '', 'platform' => '', 'id' => '');
     }
 
     /**

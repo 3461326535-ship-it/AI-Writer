@@ -1,0 +1,185 @@
+<?php
+/**
+ * Dependency-free unit checks. Run: php tests/run.php
+ */
+
+require __DIR__ . '/bootstrap.php';
+require_once LISUN_AI_WRITER_DIR . 'includes/class-content-validator.php';
+require_once LISUN_AI_WRITER_DIR . 'includes/class-prompt-builder.php';
+require_once LISUN_AI_WRITER_DIR . 'includes/class-ai-provider.php';
+require_once LISUN_AI_WRITER_DIR . 'includes/class-post-type.php';
+
+$tests = 0;
+$failed = 0;
+function assert_true($condition, $name) {
+    global $tests, $failed;
+    $tests++;
+    if (!$condition) {
+        $failed++;
+        echo "FAIL: {$name}\n";
+    } else {
+        echo "ok: {$name}\n";
+    }
+}
+function assert_same($expected, $actual, $name) {
+    assert_true($expected === $actual, $name . ($expected === $actual ? '' : ' (expected ' . var_export($expected, true) . ', got ' . var_export($actual, true) . ')'));
+}
+
+// ---------- Structured response and quality gate ----------
+$good_html = '<h2>Abstract</h2><p>Widget testing matters for labs.</p>'
+    . '<h2>1. Introduction</h2><p>A Widget needs a careful procedure for reliable measurements in daily laboratory work.</p>'
+    . '<h2>2. Method</h2><p>Record each setting and verify calibration before comparing results in the lab.</p>'
+    . '<h2>3. Conclusion</h2><p>The Widget test becomes repeatable when teams follow a documented method.</p>';
+$raw = json_encode(array(
+    'title' => 'A Practical Guide to Widget Testing',
+    'html' => $good_html,
+    'claims' => array(array('text' => 'Widget is used in labs', 'evidence_ids' => array('E1'))),
+    'used_evidence_ids' => array('E1'),
+));
+$parsed = LISUN_AI_Writer_Content_Validator::parse_article_response("```json\n" . $raw . "\n```");
+assert_true(!is_wp_error($parsed), 'structured JSON inside code fence parses');
+assert_same('A Practical Guide to Widget Testing', $parsed['title'], 'JSON title extracted');
+$context = array('language' => 'en', 'word_min' => 10, 'target_keyword' => 'Widget', 'evidence_ids' => array('E1'));
+$validated = LISUN_AI_Writer_Content_Validator::validate_draft($parsed, $context);
+assert_true(!is_wp_error($validated), 'well-formed grounded draft passes');
+assert_true(strpos($validated['html'], '<script') === false, 'validated HTML is sanitized');
+
+$with_concentration = $parsed;
+$with_concentration['html'] = $good_html . '<p>The concentration = 10 ppm in this test.</p>';
+assert_true(!is_wp_error(LISUN_AI_Writer_Content_Validator::validate_draft($with_concentration, $context)), 'prose containing "concentration =" is not mistaken for an event handler');
+
+$with_handler = $parsed;
+$with_handler['html'] = $good_html . '<img src="x" onerror = "alert(1)">';
+assert_same('unsafe_html', LISUN_AI_Writer_Content_Validator::validate_draft($with_handler, $context)->get_error_code(), 'real event-handler attribute is still rejected');
+
+$with_url_attr = $parsed;
+$with_url_attr['html'] = $good_html . '<p><a href="https://example.test/docs/online=1">Reference docs</a></p>';
+assert_true(!is_wp_error(LISUN_AI_Writer_Content_Validator::validate_draft($with_url_attr, $context)), 'URL attribute containing /online= is not mistaken for an event handler');
+
+$with_js_url = $parsed;
+$with_js_url['html'] = $good_html . '<a href="javascript:alert(1)">bad</a>';
+assert_same('unsafe_html', LISUN_AI_Writer_Content_Validator::validate_draft($with_js_url, $context)->get_error_code(), 'javascript URL in a tag is still rejected');
+
+$bad_script = $parsed;
+$bad_script['html'] = $good_html . '<script>alert(1)</script>';
+assert_same('unsafe_html', LISUN_AI_Writer_Content_Validator::validate_draft($bad_script, $context)->get_error_code(), 'executable HTML rejected');
+
+$bad_keyword = $parsed;
+$bad_keyword['title'] = 'A Practical Guide to Testing';
+assert_same('keyword_missing_title', LISUN_AI_Writer_Content_Validator::validate_draft($bad_keyword, $context)->get_error_code(), 'missing title keyword rejected');
+
+$bad_evidence = $parsed;
+$bad_evidence['claims'][0]['evidence_ids'] = array('E999');
+assert_same('unknown_claim_evidence', LISUN_AI_Writer_Content_Validator::validate_draft($bad_evidence, $context)->get_error_code(), 'invented evidence ID rejected');
+
+$short = array('title' => 'Widget', 'html' => '<h2>A</h2><h2>B</h2><h2>C</h2><p>short</p>', 'claims' => array(), 'used_evidence_ids' => array());
+$short_ctx = array('language' => 'en', 'word_min' => 80, 'target_keyword' => 'Widget', 'evidence_ids' => array());
+assert_same('content_too_short', LISUN_AI_Writer_Content_Validator::validate_draft($short, $short_ctx)->get_error_code(), 'too-short draft rejected');
+
+$missing = LISUN_AI_Writer_Content_Validator::parse_article_response('not json');
+assert_true(is_wp_error($missing), 'non-JSON article response rejected');
+
+// ---------- Evidence minimisation ----------
+$product = array(
+    'title' => 'Test Widget', 'model' => 'TW-1', 'categories' => array('Lab'),
+    'description' => 'A widget for lab use.', 'url' => 'https://example.test/widget',
+    'meta' => array('private_admin_note' => 'SECRET_SENTINEL_SHOULD_NOT_LEAVE'),
+);
+$builder = new LISUN_AI_Writer_Prompt_Builder();
+$pack = $builder->build_evidence_pack($product, array('reference_notes' => 'Standard X applies.'));
+$prompt = $builder->build_user_prompt($product, 'en', array(
+    'word_min' => 500, 'word_max' => 900, 'keywords' => 'test widget', 'evidence' => $pack,
+));
+assert_true(strpos($prompt, '[E1]') !== false, 'evidence IDs are present in user prompt');
+assert_true(strpos($prompt, 'SECRET_SENTINEL_SHOULD_NOT_LEAVE') === false, 'unapproved arbitrary postmeta is not sent');
+assert_true(strpos($prompt, 'Standard X applies.') !== false, 'approved reference note is included');
+assert_true(strpos($builder->build_system_prompt('en'), 'used_evidence_ids') !== false, 'system prompt requests structured evidence fields');
+assert_true(strpos($builder->build_system_prompt('en'), 'keyword stuffing') !== false, 'prompt no longer asks for fixed keyword density');
+
+// ---------- DOM internal linking ----------
+$html = '<p>Test widget is useful. <a href="/old">test widget</a></p><h2>test widget</h2><p>More detail.</p>';
+$ref = new ReflectionMethod('LISUN_AI_Writer_Post_Type', 'add_internal_links');
+@$ref->setAccessible(true);
+$out = $ref->invoke(null, $html, 'test widget', 'https://example.test/product');
+assert_same(1, substr_count($out, 'lisun-ai-product-link'), 'one contextual internal link inserted');
+assert_same(2, substr_count($out, '<a '), 'existing anchor preserved and exactly one new link added');
+assert_true(strpos($out, '<a href="https://example.test/old"><a') === false && strpos($out, 'lisun-ai-product-link"><a') === false, 'no nested anchors');
+assert_true(strpos($out, '<h2>test widget</h2>') !== false, 'heading left untouched');
+
+// ---------- Provider key rotation ----------
+class Test_AI_Provider extends LISUN_AI_Writer_AI_Provider {
+    public function __construct($key) { $this->api_key = $key; }
+    public static function get_provider_key() { return 'openai'; }
+    public static function get_display_name() { return 'Test'; }
+    public function get_models() { return array('test-model' => 'Test'); }
+    public function generate($messages, $options = array()) { return array(); }
+    public function test_connection() { return true; }
+    public function do_post($args, $retryable = 0, $keys = array()) {
+        return $this->make_http_request('https://provider.test/endpoint', $args, $retryable, 5, $keys);
+    }
+    public function key_apply($args, $key) { return $this->apply_api_key($args, $key); }
+}
+
+add_filter('lisun_ai_writer_retry_delay', function () { return 0; });
+$provider = new Test_AI_Provider('key1, key2,key3');
+$args = array('headers' => array('Authorization' => 'Bearer SHOULD-BE-REPLACED'), 'body' => '{}');
+test_reset_http(array(test_http_response(401), test_http_response(200, '{"ok":true}')));
+$resp = $provider->do_post($args);
+assert_true(!is_wp_error($resp), '401 switches key and succeeds');
+assert_same('Bearer key1', $GLOBALS['test_http_requests'][0]['args']['headers']['Authorization'], 'first request uses first key only');
+assert_same('Bearer key2', $GLOBALS['test_http_requests'][1]['args']['headers']['Authorization'], '401 switches to second key');
+
+test_reset_http(array(test_http_response(429, '{}', array('Retry-After' => '1')), test_http_response(200)));
+$resp = $provider->do_post($args);
+assert_true(!is_wp_error($resp), '429 switches key and succeeds');
+assert_same('Bearer key2', $GLOBALS['test_http_requests'][1]['args']['headers']['Authorization'], '429 switches to next key');
+
+$applied = $provider->key_apply(array('headers' => array('x-goog-api-key' => 'old')), 'new-google-key');
+assert_same('new-google-key', $applied['headers']['x-goog-api-key'], 'Gemini header key can be rotated in-place');
+
+$single = new Test_AI_Provider('only-key');
+test_reset_http(array(test_http_response(401)));
+$resp = $single->do_post($args);
+assert_same('auth_failed', $resp->get_error_code(), 'exhausted single key returns auth_failed');
+assert_same(401, $resp->get_error_data()['http_status'], 'HTTP status preserved for ledger/retry policy');
+
+test_reset_http(array(test_http_response(500), test_http_response(200)));
+$resp = $single->do_post($args, 2);
+assert_true(!is_wp_error($resp), '500 retries and succeeds');
+assert_same('Bearer only-key', $GLOBALS['test_http_requests'][0]['args']['headers']['Authorization'], 'single key header stays clean');
+
+// ---------- Static regression guards ----------
+$gemini = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-gemini-api.php');
+assert_true(strpos($gemini, "add_query_arg('key'") === false, 'Gemini key is not put in URL query');
+assert_true(strpos($gemini, "x-goog-api-key") !== false, 'Gemini uses header authentication');
+$admin_js = file_get_contents(LISUN_AI_WRITER_DIR . 'assets/js/admin.js');
+assert_true(strpos($admin_js, "ai_provider: aiProvider") !== false, 'schedule save sends provider with model');
+assert_true(strpos($admin_js, "action: 'lisun_job_status'") !== false, 'generation waits through job status endpoint');
+assert_true(strpos($admin_js, "payload.code === 'already_generated'") !== false, 'AJAX 409 already_generated also offers explicit regeneration');
+$scheduler = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-group-scheduler.php');
+$due_scheduler_part = substr($scheduler, 0, strpos($scheduler, 'restart_completed_group') ?: strlen($scheduler));
+assert_true(strpos($due_scheduler_part, '$group->') === false, 'due-date scheduler no longer reads arrays as objects');
+assert_true(strpos($scheduler, 'get_transient') === false, 'scheduler no longer uses racy transient locks');
+assert_true(strpos($scheduler, 'restart_completed_group') !== false, 'completed group exposes explicit next-cycle restart');
+$admin_pages = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-admin-pages.php');
+assert_true(strpos($admin_pages, 'name="job_status"') !== false && strpos($admin_pages, 'name="job_search"') !== false && strpos($admin_pages, 'job_page') !== false, 'task page has status filter, product search, and paginated links');
+assert_true(strpos($admin_js, "action: 'lisun_restart_group_cycle'") !== false, 'group next-cycle button is wired to AJAX');
+$job_service = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-job-service.php');
+assert_true(substr_count($job_service, 'LISUN_AI_Writer_Admission_Lock::acquire') === 2 && substr_count($job_service, 'LISUN_AI_Writer_Admission_Lock::release') === 2, 'manual and scheduled admission both run under database lock');
+$post_type = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-post-type.php');
+assert_true(strpos($post_type, '_lisun_generated_title_hash') !== false && strpos($post_type, '_lisun_generated_content_hash') !== false, 'generated drafts checkpoint title/body fingerprints for edit detection');
+assert_true(strpos($post_type, '$existing_post_id') === false && strpos($post_type, 'article_checkpoint_exists') !== false, 'create_article no longer overwrites an existing job-linked draft');
+assert_true(strpos($post_type, 'owns_lease($job_id, $lease_owner)') !== false, 'create_article checks lease ownership before writing');
+$job_repo = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-job-repository.php');
+assert_true(strpos($job_repo, 'function owns_lease') !== false && strpos($job_repo, 'function claim_next_unlocked') !== false, 'lease ownership is fenced and claim_next shares the write lock');
+$admin_ajax = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-admin-ajax.php');
+$restart_start = strpos($admin_ajax, 'function ajax_restart_group_cycle');
+$restart_end = strpos($admin_ajax, 'function ajax_retry_job');
+$restart_handler = ($restart_start !== false && $restart_end !== false) ? substr($admin_ajax, $restart_start, $restart_end - $restart_start) : '';
+assert_true(strpos($restart_handler, 'restart_group_cycle') !== false && strpos($restart_handler, 'trigger_now') === false, 'restart handler enqueues only the selected group, not a global cron tick');
+$fetcher = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-product-fetcher.php');
+assert_true(strpos($fetcher, "j.language = %s AND j.group_id = %d AND j.cycle_no = %d AND j.status = 'succeeded'") !== false, 'succeeded-cycle dedupe is scoped to the scheduled group');
+assert_true(strpos($fetcher, "j.language = %s AND j.active_key IS NOT NULL") !== false, 'active-job dedupe remains cross-group');
+
+echo "\n{$tests} checks, {$failed} failed\n";
+exit($failed ? 1 : 0);

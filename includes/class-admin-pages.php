@@ -163,9 +163,9 @@ class LISUN_AI_Writer_Admin_Pages {
                                 </td>
                                 <td>
                                     <?php
-                                    $last = $g['cron_last_run'] ?? '';
+                                    $last = $g['last_scheduled_at_utc'] ?? '';
                                     if ($last && $last !== '0000-00-00 00:00:00') {
-                                        echo esc_html(wp_date('Y-m-d H:i', strtotime($last)));
+                                        echo esc_html(wp_date('Y-m-d H:i', strtotime($last . ' UTC'), wp_timezone()));
                                     } else {
                                         echo '<span style="color:#999">—</span>';
                                     }
@@ -214,14 +214,121 @@ class LISUN_AI_Writer_Admin_Pages {
         <?php
     }
 
+    // ==================== 生成任务 ====================
+
+    public function render_jobs_page() {
+        if (!LISUN_AI_Writer_Capabilities::can_manage()) {
+            wp_die(esc_html__('没有权限。', 'lisun-ai-writer'));
+        }
+        $labels = array(
+            'queued'    => __('排队', 'lisun-ai-writer'),
+            'running'   => __('运行中', 'lisun-ai-writer'),
+            'retry_wait'=> __('等待重试', 'lisun-ai-writer'),
+            'succeeded' => __('已成功', 'lisun-ai-writer'),
+            'failed'    => __('失败', 'lisun-ai-writer'),
+            'cancelled' => __('已取消', 'lisun-ai-writer'),
+        );
+        $filter_status = sanitize_key($_GET['job_status'] ?? '');
+        if (!isset($labels[$filter_status])) {
+            $filter_status = '';
+        }
+        $filter_search = sanitize_text_field(wp_unslash($_GET['job_search'] ?? ''));
+        $page_no = max(1, (int) ($_GET['job_page'] ?? 1));
+        $result = LISUN_AI_Writer_Job_Repository::query(array(
+            'page' => $page_no, 'per_page' => 20, 'status' => $filter_status, 'search' => $filter_search,
+        ));
+        $jobs = $result['jobs'];
+        $counts = LISUN_AI_Writer_Job_Repository::status_counts();
+        ?>
+        <div class="wrap lisun-ai-writer-wrap">
+            <h1><?php esc_html_e('生成任务', 'lisun-ai-writer'); ?></h1>
+            <p class="description"><?php esc_html_e('每次生成先进入任务队列；任务成功只生成待审草稿，不会自动发布。', 'lisun-ai-writer'); ?></p>
+            <form method="get" class="lisun-toolbar">
+                <input type="hidden" name="page" value="lisun-ai-writer-jobs">
+                <select name="job_status">
+                    <option value=""><?php esc_html_e('全部状态', 'lisun-ai-writer'); ?></option>
+                    <?php foreach ($labels as $key => $label): ?>
+                        <option value="<?php echo esc_attr($key); ?>" <?php selected($filter_status, $key); ?>><?php echo esc_html($label); ?></option>
+                    <?php endforeach; ?>
+                </select>
+                <input type="search" name="job_search" value="<?php echo esc_attr($filter_search); ?>"
+                       placeholder="<?php esc_attr_e('搜索产品名称或 ID…', 'lisun-ai-writer'); ?>">
+                <button type="submit" class="button"><?php esc_html_e('筛选', 'lisun-ai-writer'); ?></button>
+                <span class="description"><?php printf(esc_html__('共 %d 条任务；失败任务可筛选查看并处理。', 'lisun-ai-writer'), (int) $result['total']); ?></span>
+            </form>
+            <div class="lisun-stats-row">
+                <?php foreach ($labels as $key => $label): ?>
+                    <div class="lisun-stat-card">
+                        <span class="lisun-stat-num"><?php echo (int) ($counts[$key] ?? 0); ?></span>
+                        <span class="lisun-stat-label"><?php echo esc_html($label); ?></span>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+            <table class="wp-list-table widefat fixed striped">
+                <thead><tr>
+                    <th><?php esc_html_e('ID', 'lisun-ai-writer'); ?></th>
+                    <th><?php esc_html_e('产品', 'lisun-ai-writer'); ?></th>
+                    <th><?php esc_html_e('状态', 'lisun-ai-writer'); ?></th>
+                    <th><?php esc_html_e('模型', 'lisun-ai-writer'); ?></th>
+                    <th><?php esc_html_e('尝试', 'lisun-ai-writer'); ?></th>
+                    <th><?php esc_html_e('文章', 'lisun-ai-writer'); ?></th>
+                    <th><?php esc_html_e('最后错误', 'lisun-ai-writer'); ?></th>
+                    <th><?php esc_html_e('操作', 'lisun-ai-writer'); ?></th>
+                </tr></thead>
+                <tbody>
+                <?php if (empty($jobs)): ?>
+                    <tr><td colspan="8"><?php esc_html_e('暂无任务。', 'lisun-ai-writer'); ?></td></tr>
+                <?php else: foreach ($jobs as $job): ?>
+                    <tr>
+                        <td>#<?php echo (int) $job->id; ?></td>
+                        <td><?php echo esc_html((isset($job->product_title) && $job->product_title !== '' ? $job->product_title : get_the_title((int) $job->product_id)) ?: ('#' . (int) $job->product_id)); ?><br><small><?php echo esc_html(strtoupper($job->language)); ?></small></td>
+                        <td><span class="lisun-job-status lisun-job-<?php echo esc_attr($job->status); ?>"><?php echo esc_html($labels[$job->status] ?? $job->status); ?></span></td>
+                        <td><?php echo esc_html(($job->provider ?: '—') . ' / ' . ($job->model ?: '—')); ?></td>
+                        <td><?php echo (int) $job->attempt; ?>/<?php echo (int) $job->max_attempts; ?></td>
+                        <td><?php if ($job->post_id): ?><a href="<?php echo esc_url(get_edit_post_link((int) $job->post_id)); ?>"><?php esc_html_e('编辑草稿', 'lisun-ai-writer'); ?></a><?php else: ?>—<?php endif; ?></td>
+                        <td><?php echo $job->last_error_message ? esc_html($job->last_error_message) : '—'; ?></td>
+                        <td>
+                            <?php if ($job->status === 'failed'): ?>
+                                <button class="button button-small lisun-retry-job" data-job-id="<?php echo (int) $job->id; ?>"><?php esc_html_e('重试', 'lisun-ai-writer'); ?></button>
+                            <?php endif; ?>
+                            <?php if (in_array($job->status, array('queued','retry_wait','failed'), true)): ?>
+                                <button class="button button-small lisun-cancel-job" data-job-id="<?php echo (int) $job->id; ?>"><?php esc_html_e('取消', 'lisun-ai-writer'); ?></button>
+                            <?php endif; ?>
+                        </td>
+                    </tr>
+                <?php endforeach; endif; ?>
+                </tbody>
+            </table>
+            <?php if ((int) $result['pages'] > 1): ?>
+                <div class="tablenav"><div class="tablenav-pages">
+                    <?php
+                    for ($i = 1; $i <= (int) $result['pages']; $i++) {
+                        $url = add_query_arg(array(
+                            'page' => 'lisun-ai-writer-jobs',
+                            'job_status' => $filter_status,
+                            'job_search' => $filter_search,
+                            'job_page' => $i,
+                        ), admin_url('admin.php'));
+                        printf('<a class="button %s" href="%s">%d</a> ', $i === (int) $result['page'] ? 'button-primary' : '', esc_url($url), $i);
+                    }
+                    ?>
+                </div></div>
+            <?php endif; ?>
+        </div>
+        <?php
+    }
+
     // ==================== 主页面：产品列表 + 生成 ====================
 
     public function render_main_page() {
         $settings   = new LISUN_AI_Writer_Settings();
-        $lang       = $_GET['lang'] ?? $settings->get_default_language();
-        $status     = $_GET['status'] ?? $settings->get_default_status();
-        $search     = $_GET['s'] ?? '';
-        $group_id   = $_GET['group_id'] ?? '';
+        $lang       = sanitize_key($_GET['lang'] ?? $settings->get_default_language());
+        if (!in_array($lang, array('zh', 'en'), true)) {
+            $lang = 'zh';
+        }
+        $status     = 'draft';
+        $search     = sanitize_text_field(wp_unslash($_GET['s'] ?? ''));
+        $group_id   = (int) ($_GET['group_id'] ?? 0);
         $page       = max(1, (int) ($_GET['paged'] ?? 1));
 
         $result   = $this->product_fetcher->get_products($page, 20, array('search' => $search));
@@ -247,6 +354,9 @@ class LISUN_AI_Writer_Admin_Pages {
     // ==================== 分组管理页面 ====================
 
     public function render_groups_page() {
+        if (!LISUN_AI_Writer_Capabilities::can_manage()) {
+            wp_die(esc_html__('没有权限。', 'lisun-ai-writer'));
+        }
         $groups = LISUN_AI_Writer_Product_Group::get_all();
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['lisun_group_action'])) {
@@ -394,10 +504,12 @@ class LISUN_AI_Writer_Admin_Pages {
             <?php foreach ($groups as $group): ?>
                 <?php
                     $is_active = !empty($group['cron_enabled']);
-                    $has_schedule = $is_active && !empty($group['cron_last_run']) && $group['cron_last_run'] !== '0000-00-00 00:00:00';
+                    $has_schedule = $is_active && !empty($group['last_scheduled_at_utc']) && $group['last_scheduled_at_utc'] !== '0000-00-00 00:00:00';
                     $scheduler = new LISUN_AI_Writer_Group_Scheduler();
                     $next_run = $is_active ? $scheduler->get_next_run_display($group) : null;
                     $status_class = $is_active ? 'lisun-group-active' : 'lisun-group-inactive';
+                    $cycle_no = max(1, (int) ($group['cycle_no'] ?? 1));
+                    $cycle_completed = !empty($group['cycle_completed_at_utc']);
                 ?>
                 <div class="lisun-card lisun-group-card <?php echo $status_class; ?>" id="group-card-<?php echo esc_attr($group['id']); ?>">
                     <!-- 分组头部 -->
@@ -415,10 +527,19 @@ class LISUN_AI_Writer_Admin_Pages {
                             <span class="lisun-group-badge lisun-group-count-badge" id="group-count-<?php echo esc_attr($group['id']); ?>">
                                 📦 <?php echo (int) $group['product_count']; ?>
                             </span>
-                            <?php if ($is_active): ?>
+                            <span class="lisun-group-badge lisun-group-cycle-badge">
+                                <?php echo esc_html(sprintf(__('第 %d 轮', 'lisun-ai-writer'), $cycle_no)); ?>
+                                <?php echo $cycle_completed ? esc_html__('· 已完成', 'lisun-ai-writer') : esc_html__('· 进行中', 'lisun-ai-writer'); ?>
+                            </span>
+                            <?php if ($is_active && !$cycle_completed): ?>
                                 <span class="lisun-group-badge lisun-group-schedule-badge" title="<?php echo $has_schedule ? esc_attr('下次: ' . $next_run) : esc_attr__('等待首次执行', 'lisun-ai-writer'); ?>">
                                     ⏱️ <?php echo $has_schedule ? esc_html($next_run) : esc_html__('即将执行', 'lisun-ai-writer'); ?>
                                 </span>
+                            <?php endif; ?>
+                            <?php if ($cycle_completed): ?>
+                                <button type="button" class="button button-small lisun-restart-cycle" data-group-id="<?php echo esc_attr($group['id']); ?>" title="<?php esc_attr_e('开始下一轮（不会自动重复已完成轮次）', 'lisun-ai-writer'); ?>">
+                                    🔁 <?php esc_html_e('开始下一轮', 'lisun-ai-writer'); ?>
+                                </button>
                             <?php endif; ?>
                             <button class="button button-small lisun-delete-group"
                                     data-group-id="<?php echo esc_attr($group['id']); ?>"
@@ -498,20 +619,37 @@ class LISUN_AI_Writer_Admin_Pages {
                                             </span>
                                         </div>
                                         <div class="lisun-schedule-field">
+                                            <label><?php esc_html_e('Provider', 'lisun-ai-writer'); ?></label>
+                                            <select class="lisun-ai-provider" data-group-id="<?php echo esc_attr($group['id']); ?>">
+                                                <option value=""><?php esc_html_e('跟随全局', 'lisun-ai-writer'); ?></option>
+                                                <?php
+                                                $all_providers = LISUN_AI_Writer_AI_Provider::get_available_providers();
+                                                foreach ($all_providers as $pkey => $plabel) {
+                                                    printf(
+                                                        '<option value="%s" %s>%s</option>',
+                                                        esc_attr($pkey),
+                                                        selected(($group['ai_provider'] ?? ''), $pkey, false),
+                                                        esc_html($plabel)
+                                                    );
+                                                }
+                                                ?>
+                                            </select>
+                                        </div>
+                                        <div class="lisun-schedule-field">
                                             <label>Model</label>
                                             <select class="lisun-ai-model" data-group-id="<?php echo esc_attr($group['id']); ?>">
                                                 <option value=""><?php esc_html_e('跟随全局', 'lisun-ai-writer'); ?></option>
                                                 <?php
-                                                // 动态加载所有 Provider 的模型列表
-                                                $all_providers = LISUN_AI_Writer_AI_Provider::get_available_providers();
+                                                // Every option carries its provider so JS can keep the pair consistent.
                                                 foreach ($all_providers as $pkey => $plabel) {
                                                     $api = LISUN_AI_Writer_AI_Provider::factory($pkey, array());
                                                     if ($api) {
                                                         echo '<optgroup label="' . esc_attr($plabel) . '">';
                                                         foreach ($api->get_models() as $mkey => $mlabel) {
                                                             printf(
-                                                                '<option value="%s" %s>%s</option>',
+                                                                '<option value="%s" data-provider="%s" %s>%s</option>',
                                                                 esc_attr($mkey),
+                                                                esc_attr($pkey),
                                                                 selected(($group['ai_model'] ?? ''), $mkey, false),
                                                                 esc_html($mlabel)
                                                             );
@@ -589,7 +727,7 @@ class LISUN_AI_Writer_Admin_Pages {
     // ==================== 日志查看页面 ====================
 
     public function render_logs_page() {
-        $level_filter = $_GET['level'] ?? '';
+        $level_filter = sanitize_key($_GET['level'] ?? '');
         $per_page = 50;
         $page = max(1, (int) ($_GET['paged'] ?? 1));
 
@@ -611,15 +749,15 @@ class LISUN_AI_Writer_Admin_Pages {
                 </div>
                 <div class="lisun-stat-card lisun-stat-success">
                     <span class="lisun-stat-num"><?php echo (int) $stats['success']; ?></span>
-                    <span class="lisun-stat-label"><?php esc_html_e('成功', 'lisun-ai-writer'); ?></span>
+                    <span class="lisun-stat-label"><?php esc_html_e('成功任务', 'lisun-ai-writer'); ?></span>
                 </div>
                 <div class="lisun-stat-card lisun-stat-error">
                     <span class="lisun-stat-num"><?php echo (int) $stats['errors']; ?></span>
-                    <span class="lisun-stat-label"><?php esc_html_e('失败', 'lisun-ai-writer'); ?></span>
+                    <span class="lisun-stat-label"><?php esc_html_e('失败任务', 'lisun-ai-writer'); ?></span>
                 </div>
                 <div class="lisun-stat-card">
                     <span class="lisun-stat-num"><?php echo number_format((int) $stats['total_tokens']); ?></span>
-                    <span class="lisun-stat-label"><?php esc_html_e('Token 总用量', 'lisun-ai-writer'); ?></span>
+                    <span class="lisun-stat-label"><?php esc_html_e('API Token 总用量', 'lisun-ai-writer'); ?></span>
                 </div>
                 <div class="lisun-stat-card">
                     <span class="lisun-stat-num"><?php echo esc_html($stats['error_rate'] ?? 0); ?>%</span>
@@ -722,6 +860,9 @@ class LISUN_AI_Writer_Admin_Pages {
     // ==================== 设置页面 ====================
 
     public function render_settings_page() {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('没有权限。', 'lisun-ai-writer'));
+        }
         $settings = new LISUN_AI_Writer_Settings();
 
         if (isset($_POST['lisun_save_settings']) && check_admin_referer('lisun_save_settings_action')) {
@@ -730,6 +871,9 @@ class LISUN_AI_Writer_Admin_Pages {
             $scheduler = new LISUN_AI_Writer_Group_Scheduler();
             $cron = new LISUN_AI_Writer_Cron($this->generator, $scheduler);
             $cron->reschedule();
+            if ($settings->get('worker_enabled', true)) {
+                LISUN_AI_Writer_Job_Service::wake_existing_jobs();
+            }
         }
 
         $options   = $settings->get_all();
@@ -817,9 +961,7 @@ class LISUN_AI_Writer_Admin_Pages {
                     <tr>
                         <th><label for="deepseek_api_key"><?php esc_html_e('DeepSeek API Key', 'lisun-ai-writer'); ?></label></th>
                         <td>
-                            <input type="password" name="deepseek_api_key" id="deepseek_api_key"
-                                   value="<?php echo esc_attr($options['deepseek_api_key'] ?? $options['api_key'] ?? ''); ?>"
-                                   class="regular-text" style="max-width:400px" placeholder="sk-...">
+                            <?php $this->render_secret_input('deepseek_api_key', $options['deepseek_api_key'] ?? $options['api_key'] ?? '', 'sk-...'); ?>
                             <button type="button" class="button button-small lisun-test-provider" data-provider="deepseek"><?php esc_html_e('测试连接', 'lisun-ai-writer'); ?></button>
                             <span class="lisun-test-result" id="test-result-deepseek"></span>
                         </td>
@@ -827,9 +969,7 @@ class LISUN_AI_Writer_Admin_Pages {
                     <tr>
                         <th><label for="openai_api_key"><?php esc_html_e('OpenAI API Key', 'lisun-ai-writer'); ?></label></th>
                         <td>
-                            <input type="password" name="openai_api_key" id="openai_api_key"
-                                   value="<?php echo esc_attr($options['openai_api_key'] ?? ''); ?>"
-                                   class="regular-text" style="max-width:400px" placeholder="sk-proj-...">
+                            <?php $this->render_secret_input('openai_api_key', $options['openai_api_key'] ?? '', 'sk-proj-...'); ?>
                             <button type="button" class="button button-small lisun-test-provider" data-provider="openai"><?php esc_html_e('测试连接', 'lisun-ai-writer'); ?></button>
                             <span class="lisun-test-result" id="test-result-openai"></span>
                         </td>
@@ -837,9 +977,7 @@ class LISUN_AI_Writer_Admin_Pages {
                     <tr>
                         <th><label for="claude_api_key"><?php esc_html_e('Anthropic Claude API Key', 'lisun-ai-writer'); ?></label></th>
                         <td>
-                            <input type="password" name="claude_api_key" id="claude_api_key"
-                                   value="<?php echo esc_attr($options['claude_api_key'] ?? ''); ?>"
-                                   class="regular-text" style="max-width:400px" placeholder="sk-ant-...">
+                            <?php $this->render_secret_input('claude_api_key', $options['claude_api_key'] ?? '', 'sk-ant-...'); ?>
                             <button type="button" class="button button-small lisun-test-provider" data-provider="claude"><?php esc_html_e('测试连接', 'lisun-ai-writer'); ?></button>
                             <span class="lisun-test-result" id="test-result-claude"></span>
                         </td>
@@ -847,9 +985,7 @@ class LISUN_AI_Writer_Admin_Pages {
                     <tr>
                         <th><label for="gemini_api_key"><?php esc_html_e('Google Gemini API Key', 'lisun-ai-writer'); ?></label></th>
                         <td>
-                            <input type="password" name="gemini_api_key" id="gemini_api_key"
-                                   value="<?php echo esc_attr($options['gemini_api_key'] ?? ''); ?>"
-                                   class="regular-text" style="max-width:400px" placeholder="AIza...">
+                            <?php $this->render_secret_input('gemini_api_key', $options['gemini_api_key'] ?? '', 'AIza...'); ?>
                             <button type="button" class="button button-small lisun-test-provider" data-provider="gemini"><?php esc_html_e('测试连接', 'lisun-ai-writer'); ?></button>
                             <span class="lisun-test-result" id="test-result-gemini"></span>
                         </td>
@@ -857,12 +993,10 @@ class LISUN_AI_Writer_Admin_Pages {
                     <tr>
                         <th><label for="openrouter_api_key"><?php esc_html_e('OpenRouter API Key', 'lisun-ai-writer'); ?></label></th>
                         <td>
-                            <input type="password" name="openrouter_api_key" id="openrouter_api_key"
-                                   value="<?php echo esc_attr($options['openrouter_api_key'] ?? ''); ?>"
-                                   class="regular-text" style="max-width:400px" placeholder="sk-or-...">
+                            <?php $this->render_secret_input('openrouter_api_key', $options['openrouter_api_key'] ?? '', 'sk-or-...'); ?>
                             <button type="button" class="button button-small lisun-test-provider" data-provider="openrouter"><?php esc_html_e('测试连接', 'lisun-ai-writer'); ?></button>
                             <span class="lisun-test-result" id="test-result-openrouter"></span>
-                            <p class="description"><?php esc_html_e('一个 Key 访问 300+ 模型。支持逗号分隔多个 Key 自动轮换。', 'lisun-ai-writer'); ?></p>
+                            <p class="description"><?php esc_html_e('一个 Key 访问 300+ 模型。多个 Key 用逗号分隔，限流/认证失败时按顺序轮换。', 'lisun-ai-writer'); ?></p>
                         </td>
                     </tr>
                     <tr>
@@ -875,12 +1009,11 @@ class LISUN_AI_Writer_Admin_Pages {
                         </td>
                     </tr>
                     <tr>
-                        <th><label for="default_status"><?php esc_html_e('发布状态', 'lisun-ai-writer'); ?></label></th>
+                        <th><?php esc_html_e('发布方式', 'lisun-ai-writer'); ?></th>
                         <td>
-                            <select name="default_status">
-                                <option value="draft" <?php selected($options['default_status'], 'draft'); ?>><?php esc_html_e('草稿', 'lisun-ai-writer'); ?></option>
-                                <option value="publish" <?php selected($options['default_status'], 'publish'); ?>><?php esc_html_e('直接发布', 'lisun-ai-writer'); ?></option>
-                            </select>
+                            <input type="hidden" name="default_status" value="draft">
+                            <strong><?php esc_html_e('仅生成待审草稿', 'lisun-ai-writer'); ?></strong>
+                            <p class="description"><?php esc_html_e('v2.8 起自动发布已停用。草稿经人工审核后，由具备发布权限的编辑在 WordPress 中发布。', 'lisun-ai-writer'); ?></p>
                         </td>
                     </tr>
                     <tr>
@@ -930,19 +1063,25 @@ class LISUN_AI_Writer_Admin_Pages {
                     <tr>
                         <th><?php esc_html_e('外部 Cron', 'lisun-ai-writer'); ?></th>
                         <td>
-                            <label><?php esc_html_e('Token（用于验证外部 Cron 请求）', 'lisun-ai-writer'); ?></label>
-                            <input type="text" name="external_cron_token"
-                                   value="<?php echo esc_attr($options['external_cron_token'] ?? ''); ?>"
-                                   class="regular-text" style="max-width:300px" placeholder="<?php esc_attr_e('留空则禁用外部 Cron', 'lisun-ai-writer'); ?>">
-                            <?php if (!empty($options['external_cron_token'])): ?>
+                            <label><?php esc_html_e('设置新的 Cron Token（只保存哈希，保存后不再显示）', 'lisun-ai-writer'); ?></label>
+                            <input type="text" name="external_cron_token" value="" autocomplete="off"
+                                   class="regular-text" style="max-width:300px" placeholder="<?php esc_attr_e('留空保持不变；输入新值即轮换', 'lisun-ai-writer'); ?>">
+                            <button type="button" class="button" id="lisun-generate-cron-token"><?php esc_html_e('生成随机 Token', 'lisun-ai-writer'); ?></button>
+                            <label style="margin-left:10px"><input type="checkbox" name="external_cron_token_clear" value="1"> <?php esc_html_e('清除现有 Token', 'lisun-ai-writer'); ?></label>
+                            <?php if (!empty($options['external_cron_token_hash'])): ?>
                                 <p class="description" style="margin-top:4px">
-                                    <?php
-                                    $cron_url = rest_url('lisun-ai/v1/cron-trigger') . '?token=' . esc_attr($options['external_cron_token']);
-                                    printf(__('外部 Cron URL: <code>%s</code>', 'lisun-ai-writer'), esc_html($cron_url));
-                                    ?>
+                                    <?php esc_html_e('外部 Cron 已配置。端点（POST，Token 放 Header，不接受 URL 查询参数）：', 'lisun-ai-writer'); ?>
+                                    <code><?php echo esc_html(rest_url('lisun-ai/v1/cron/run')); ?></code>
                                 </p>
-                                <p class="description"><?php esc_html_e('将以上 URL 配置到服务器的 crontab 中实现精准定时。', 'lisun-ai-writer'); ?></p>
+                                <p class="description"><code>curl -X POST -H "Authorization: Bearer &lt;YOUR_TOKEN&gt;" <?php echo esc_html(rest_url('lisun-ai/v1/cron/run')); ?></code></p>
                             <?php endif; ?>
+                            <p class="description"><?php esc_html_e('外部 Cron 只负责把到期分组加入队列并立即返回；AI 调用由 worker 执行。', 'lisun-ai-writer'); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th><?php esc_html_e('生成 Worker', 'lisun-ai-writer'); ?></th>
+                        <td>
+                            <label><input type="checkbox" name="worker_enabled" value="1" <?php checked($options['worker_enabled'] ?? true); ?>> <?php esc_html_e('允许处理生成任务（关闭后所有新任务和 worker 暂停）', 'lisun-ai-writer'); ?></label>
                         </td>
                     </tr>
                     <tr>
@@ -950,7 +1089,7 @@ class LISUN_AI_Writer_Admin_Pages {
                         <td>
                             <label><input type="checkbox" name="auto_restart_after_complete" value="1" <?php checked($options['auto_restart_after_complete'] ?? false); ?>>
                                 <?php esc_html_e('分组内全部产品生成完毕后，自动重新从头轮询（关闭则完成后停止）', 'lisun-ai-writer'); ?></label>
-                            <p class="description"><?php esc_html_e('仅在 cron_max_posts=0（不限上限）时有意义。关闭可避免无限循环消耗 API 费用。', 'lisun-ai-writer'); ?></p>
+                            <p class="description"><?php esc_html_e('开启后，后续完成的轮次会自动进入下一轮；已经显示“已完成”的分组需要在分组卡片点击“开始下一轮”确认一次。仅在 cron_max_posts=0（不限上限）时有意义。', 'lisun-ai-writer'); ?></p>
                         </td>
                     </tr>
                     <tr>
@@ -985,7 +1124,41 @@ class LISUN_AI_Writer_Admin_Pages {
                                     <?php endforeach; ?>
                                 </tbody>
                             </table>
-                            <p class="description"><?php esc_html_e('设置为 0 则不计算该提供商的成本。参考：DeepSeek ≈ ¥0.14, GPT-4o ≈ ¥10, Claude ≈ ¥21', 'lisun-ai-writer'); ?></p>
+                            <p class="description"><?php esc_html_e('旧版统一单价仅作兼容估算。精确成本可在 pricing_rules 选项中为 provider/model 配置 input/output 单价。', 'lisun-ai-writer'); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th><?php esc_html_e('预算与任务上限', 'lisun-ai-writer'); ?></th>
+                        <td>
+                            <label>日预算 ¥ <input type="number" name="daily_budget_cny" value="<?php echo esc_attr($options['daily_budget_cny'] ?? 0); ?>" min="0" step="0.01" style="width:90px"></label>
+                            <label style="margin-left:12px">月预算 ¥ <input type="number" name="monthly_budget_cny" value="<?php echo esc_attr($options['monthly_budget_cny'] ?? 0); ?>" min="0" step="0.01" style="width:90px"></label>
+                            <label style="margin-left:12px">日任务数 <input type="number" name="daily_job_limit" value="<?php echo esc_attr($options['daily_job_limit'] ?? 0); ?>" min="0" step="1" style="width:80px"></label>
+                            <label style="margin-left:12px">月任务数 <input type="number" name="monthly_job_limit" value="<?php echo esc_attr($options['monthly_job_limit'] ?? 0); ?>" min="0" step="1" style="width:80px"></label>
+                            <p class="description"><?php esc_html_e('0=不设上限。超过任一限制时，调度停止入队、API 调用在发请求前被阻止。', 'lisun-ai-writer'); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th><label for="article_category_id"><?php esc_html_e('默认文章分类', 'lisun-ai-writer'); ?></label></th>
+                        <td>
+                            <?php
+                            wp_dropdown_categories(array(
+                                'show_option_none'  => __('— 使用 WordPress 默认分类 —', 'lisun-ai-writer'),
+                                'option_none_value' => '0',
+                                'name'              => 'article_category_id',
+                                'id'                => 'article_category_id',
+                                'selected'          => (int) ($options['article_category_id'] ?? 0),
+                                'hide_empty'        => false,
+                                'hierarchical'      => true,
+                            ));
+                            ?>
+                            <p class="description"><?php esc_html_e('生成草稿统一归入该分类，不再盲取第一个分类；如搭配 news 类型请按需调整。', 'lisun-ai-writer'); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th><label for="reference_notes"><?php esc_html_e('已审核参考资料', 'lisun-ai-writer'); ?></label></th>
+                        <td>
+                            <textarea name="reference_notes" id="reference_notes" rows="4" class="large-text"><?php echo esc_textarea($options['reference_notes'] ?? ''); ?></textarea>
+                            <p class="description"><?php esc_html_e('只填写你确认可引用的事实、标准摘录或测试说明。每行/每段作为一条证据发送给模型；留空时模型不会编造这些内容。', 'lisun-ai-writer'); ?></p>
                         </td>
                     </tr>
                     <tr>
@@ -1098,5 +1271,23 @@ class LISUN_AI_Writer_Admin_Pages {
         });
         </script>
         <?php
+    }
+
+    /**
+     * Never echo a stored secret back into HTML. Show only a suffix hint.
+     */
+    private function render_secret_input($name, $saved, $placeholder) {
+        $saved = trim((string) $saved);
+        $hint = $placeholder;
+        if ($saved !== '') {
+            $parts = preg_split('/[\s,]+/', $saved);
+            $last = end($parts);
+            $hint = sprintf(__('已保存（尾号 %s）；留空保持不变', 'lisun-ai-writer'), substr((string) $last, -4));
+        }
+        printf(
+            '<input type="password" autocomplete="new-password" name="%1$s" id="%1$s" value="" class="regular-text" style="max-width:400px" placeholder="%2$s">',
+            esc_attr($name),
+            esc_attr($hint)
+        );
     }
 }

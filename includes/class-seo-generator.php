@@ -32,9 +32,20 @@ class LISUN_AI_Writer_SEO_Generator {
      * @param string $language   zh / en
      * @return array|WP_Error    返回生成的元数据数组，失败时返回 WP_Error
      */
-    public function generate_metadata($post_id, $title, $content, $keywords = '', $language = 'zh') {
+    public function generate_metadata($post_id, $title, $content, $keywords = '', $language = 'zh', $api_options = array()) {
         // 构建 SEO 提示词
         $is_en = ($language === 'en');
+
+        $primary_keyword = '';
+        if ($keywords !== '') {
+            $parts = array_map('trim', explode(',', $keywords));
+            $primary_keyword = $parts[0] ?? '';
+        }
+        $keyword_instruction = $primary_keyword !== ''
+            ? ($is_en
+                ? "\n- focus_keyword MUST be exactly: \"{$primary_keyword}\""
+                : "\n- focus_keyword 必须原样使用：\"{$primary_keyword}\"")
+            : '';
 
         $system_prompt = $is_en
             ? "You are an SEO specialist. Output a single line of valid JSON — nothing else, no markdown, no explanation.\n"
@@ -42,13 +53,13 @@ class LISUN_AI_Writer_SEO_Generator {
               . "Rules:\n"
               . "- meta_title: max 60 chars, include the main keyword, compelling for search clicks\n"
               . "- meta_description: max 160 chars, summarize article value, include keyword, use plain text (no markdown, no double quotes inside)\n"
-              . "- focus_keyword: the single most important keyword phrase from the article"
+              . "- focus_keyword: the single most important keyword phrase from the article" . $keyword_instruction
             : "你是一位 SEO 专家。只输出一行合法 JSON，不要加 markdown、不要解释。\n"
               . "格式：{\"meta_title\":\"...\",\"meta_description\":\"...\",\"focus_keyword\":\"...\"}\n"
               . "规则：\n"
               . "- meta_title：≤60 字符，有吸引力，含核心关键词\n"
               . "- meta_description：≤160 字符，概括文章价值，含关键词，纯文本（内部不要用双引号）\n"
-              . "- focus_keyword：文章最重要的一个关键词短语";
+              . "- focus_keyword：文章最重要的一个关键词短语" . $keyword_instruction;
 
         // 构建用户提示词：提供标题和纯文本内容摘要
         $plain_content = wp_strip_all_tags($content);
@@ -68,10 +79,21 @@ class LISUN_AI_Writer_SEO_Generator {
         }
 
         // 调用 API（短请求，低 token）
-        $result = $this->api->generate_article($system_prompt, $user_prompt, array(
-            'max_tokens'  => 200,
-            'temperature' => 0.3, // 低温度，更确定性输出
-        ));
+        $options = array_merge(array(
+            'max_tokens'  => 300,
+            'temperature' => 0.3,
+            '_context'    => array(
+                'operation'  => 'seo',
+                'post_id'    => (int) $post_id,
+                'job_id'     => isset($api_options['_context']['job_id']) ? $api_options['_context']['job_id'] : null,
+                'product_id' => isset($api_options['_context']['product_id']) ? $api_options['_context']['product_id'] : null,
+                'attempt'    => isset($api_options['_context']['attempt']) ? $api_options['_context']['attempt'] : 1,
+            ),
+        ), $api_options);
+        $options['_context']['operation'] = 'seo';
+        $options['_context']['post_id'] = (int) $post_id;
+
+        $result = $this->api->generate_article($system_prompt, $user_prompt, $options);
 
         $metadata = null;
 
@@ -84,14 +106,24 @@ class LISUN_AI_Writer_SEO_Generator {
                 array('post_id' => $post_id)
             );
         }
+        $used_fallback = false;
 
         // AI 调用失败 或 JSON 解析失败 → 兜底从标题/正文提取
         if (empty($metadata)) {
             $metadata = $this->fallback_seo_data($title, $plain_content, $keywords);
+            $used_fallback = true;
         }
+
+        // The primary keyword is chosen deterministically by the generation job.
+        // The SEO call may suggest secondary phrasing but must not replace it.
+        if ($primary_keyword !== '') {
+            $metadata['focus_keyword'] = sanitize_text_field($primary_keyword);
+        }
+        $metadata['seo_status'] = $used_fallback ? 'fallback' : 'ai';
 
         // 保存到各 SEO 插件和自定义 postmeta
         $this->save_metadata($post_id, $metadata, $language);
+        update_post_meta($post_id, '_lisun_seo_status', $metadata['seo_status']);
 
         return $metadata;
     }

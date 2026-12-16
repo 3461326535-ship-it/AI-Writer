@@ -17,8 +17,6 @@ class LISUN_AI_Writer_Gemini_API extends LISUN_AI_Writer_AI_Provider {
     const MAX_RETRIES   = 2;
     const TIMEOUT       = 180;
 
-    private $api_key;
-
     public function __construct($settings = array()) {
         $this->api_key = $settings['gemini_api_key'] ?? '';
     }
@@ -110,8 +108,6 @@ class LISUN_AI_Writer_Gemini_API extends LISUN_AI_Writer_AI_Provider {
     private function make_request($body, $api_key, $model) {
         // Gemini 端点需要替换 {model} 占位符
         $endpoint = str_replace('{model}', $model, self::API_ENDPOINT);
-        // API Key 通过 query string 传递
-        $endpoint = add_query_arg('key', $api_key, $endpoint);
 
         $args = array(
             'method'      => 'POST',
@@ -120,7 +116,10 @@ class LISUN_AI_Writer_Gemini_API extends LISUN_AI_Writer_AI_Provider {
             'httpversion' => '1.1',
             'blocking'    => true,
             'headers'     => array(
-                'Content-Type' => 'application/json',
+                'Content-Type'   => 'application/json',
+                // Keep credentials out of URLs/logs; the base class updates
+                // this header when rotating keys.
+                'x-goog-api-key' => $api_key,
             ),
             'body'        => wp_json_encode($body),
             'data_format' => 'body',
@@ -162,15 +161,6 @@ class LISUN_AI_Writer_Gemini_API extends LISUN_AI_Writer_AI_Provider {
         }
 
         $finish_reason = $candidates[0]['finishReason'] ?? 'UNKNOWN';
-        if ($finish_reason === 'MAX_TOKENS') {
-            LISUN_AI_Writer_Logger::warning('Gemini 响应被截断 (finishReason=MAX_TOKENS)');
-        }
-
-        // 使用基类方法
-        $message = $this->clean_response($message);
-        $title   = $this->extract_title($message);
-        $content = $this->remove_title_from_content($message, $title);
-
         $usage_meta = $data['usageMetadata'] ?? array();
         $usage = array(
             'prompt_tokens'     => $usage_meta['promptTokenCount'] ?? 0,
@@ -178,12 +168,26 @@ class LISUN_AI_Writer_Gemini_API extends LISUN_AI_Writer_AI_Provider {
             'total_tokens'      => $usage_meta['totalTokenCount'] ?? 0,
             'model'             => $data['modelVersion'] ?? $model,
         );
+        if ($finish_reason === 'MAX_TOKENS') {
+            LISUN_AI_Writer_Logger::warning('Gemini 响应被截断 (finishReason=MAX_TOKENS)');
+            return new WP_Error('truncated_response', __('AI 输出被截断，草稿未保存。', 'lisun-ai-writer'), array(
+                'finish_reason' => $finish_reason,
+                'model'         => $usage['model'],
+                'usage'         => $usage,
+                'retryable'     => true,
+            ));
+        }
+
+        // 使用基类方法
+        $message = $this->clean_response($message);
+        $title   = $this->extract_title($message);
+        $content = $this->remove_title_from_content($message, $title);
 
         LISUN_AI_Writer_Logger::debug(
             "Gemini 用量: prompt={$usage['prompt_tokens']}, completion={$usage['completion_tokens']}, total={$usage['total_tokens']}"
         );
 
-        return array('title' => $title, 'content' => $content, 'usage' => $usage);
+        return array('title' => $title, 'content' => $content, 'usage' => $usage, 'finish_reason' => $finish_reason);
     }
 
     /**
@@ -214,11 +218,4 @@ class LISUN_AI_Writer_Gemini_API extends LISUN_AI_Writer_AI_Provider {
         return !empty($body_data['candidates']);
     }
 
-    private function get_api_key() {
-        if (empty($this->api_key)) {
-            $settings = new LISUN_AI_Writer_Settings();
-            $this->api_key = $settings->get('gemini_api_key', '');
-        }
-        return $this->api_key;
-    }
 }

@@ -17,8 +17,6 @@ class LISUN_AI_Writer_OpenAI_API extends LISUN_AI_Writer_AI_Provider {
     const MAX_RETRIES   = 2;
     const TIMEOUT       = 120;
 
-    private $api_key;
-
     public function __construct($settings = array()) {
         $this->api_key = $settings['openai_api_key'] ?? '';
     }
@@ -104,8 +102,20 @@ class LISUN_AI_Writer_OpenAI_API extends LISUN_AI_Writer_AI_Provider {
         }
 
         $finish_reason = $data['choices'][0]['finish_reason'] ?? '';
+        $usage = array(
+            'prompt_tokens'     => $data['usage']['prompt_tokens'] ?? 0,
+            'completion_tokens' => $data['usage']['completion_tokens'] ?? 0,
+            'total_tokens'      => $data['usage']['total_tokens'] ?? 0,
+            'model'             => $data['model'] ?? $model,
+        );
         if ($finish_reason === 'length') {
             LISUN_AI_Writer_Logger::warning('OpenAI 响应被截断 (finish_reason=length)');
+            return new WP_Error('truncated_response', __('AI 输出被截断，草稿未保存。', 'lisun-ai-writer'), array(
+                'finish_reason' => $finish_reason,
+                'model'         => $usage['model'],
+                'usage'         => $usage,
+                'retryable'     => true,
+            ));
         }
 
         // 使用基类方法
@@ -116,12 +126,8 @@ class LISUN_AI_Writer_OpenAI_API extends LISUN_AI_Writer_AI_Provider {
         return array(
             'title'   => $title,
             'content' => $content,
-            'usage'   => array(
-                'prompt_tokens'     => $data['usage']['prompt_tokens'] ?? 0,
-                'completion_tokens' => $data['usage']['completion_tokens'] ?? 0,
-                'total_tokens'      => $data['usage']['total_tokens'] ?? 0,
-                'model'             => $data['model'] ?? $model,
-            ),
+            'usage'   => $usage,
+            'finish_reason' => $finish_reason,
         );
     }
 
@@ -145,14 +151,4 @@ class LISUN_AI_Writer_OpenAI_API extends LISUN_AI_Writer_AI_Provider {
         return !is_wp_error($response);
     }
 
-    /**
-     * 获取 API Key（从构造函数注入或设置中读取）
-     */
-    private function get_api_key() {
-        if (empty($this->api_key)) {
-            $settings = new LISUN_AI_Writer_Settings();
-            $this->api_key = $settings->get('openai_api_key', '');
-        }
-        return $this->api_key;
-    }
 }
