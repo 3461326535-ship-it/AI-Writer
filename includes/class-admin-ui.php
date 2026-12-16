@@ -96,6 +96,13 @@ class LISUN_AI_Writer_Admin_UI {
         );
 
         add_submenu_page(
+            'lisun-ai-writer', __('自主选题与关键词', 'lisun-ai-writer'),
+            __('自主选题', 'lisun-ai-writer'),
+            LISUN_AI_Writer_Capabilities::MANAGE, 'lisun-ai-writer-topics',
+            array('LISUN_AI_Writer_Topic_Admin', 'render')
+        );
+
+        add_submenu_page(
             'lisun-ai-writer', __('产品分组', 'lisun-ai-writer'),
             __('产品分组', 'lisun-ai-writer'),
             LISUN_AI_Writer_Capabilities::MANAGE, 'lisun-ai-writer-groups',

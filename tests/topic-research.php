@@ -1,0 +1,96 @@
+<?php
+require __DIR__ . '/bootstrap.php';
+require LISUN_AI_WRITER_DIR . 'includes/class-topic-research.php';
+
+define('DAY_IN_SECONDS', 86400);
+function get_permalink($id) { return 'https://catalog.example/item/' . $id; }
+function home_url($path) { return 'https://catalog.example' . $path; }
+function wp_date($format) { return '2026-12-16'; }
+function get_posts($args) {
+    $GLOBALS['topic_posts_args'] = $args;
+    return array((object) array('post_title' => 'Existing published guide'));
+}
+class LISUN_AI_Writer_Settings {
+    public static $key = 'test-key';
+    public function get_api_keys_for_provider($provider) { return array(self::$key); }
+}
+class LISUN_AI_Writer_Post_Type {
+    public static function get_active_post_type() { return 'post'; }
+}
+class LISUN_AI_Writer_Budget_Guard {
+    public static $ok = true;
+    public static function check_budget() { return self::$ok ? true : new WP_Error('budget_exceeded'); }
+}
+class LISUN_AI_Writer_Admission_Lock {
+    public static $held = false;
+    public static function acquire($seconds) { self::$held = true; return true; }
+    public static function release() { self::$held = false; }
+}
+class LISUN_AI_Writer_Api_Ledger {
+    public static $last;
+    public static function record($row) { self::$last = $row; }
+}
+
+$checks = $failed = 0;
+function t($condition, $name) {
+    global $checks, $failed;
+    $checks++;
+    if (!$condition) $failed++;
+    echo ($condition ? 'ok ' : 'not ok ') . $checks . ' - ' . $name . PHP_EOL;
+}
+function fixture($topics) {
+    return array('status' => 'completed', 'model' => 'gpt-5-mini', 'usage' => array('input_tokens' => 33, 'output_tokens' => 44),
+        'output' => array(
+            array('type' => 'web_search_call', 'status' => 'completed', 'action' => array(
+                'type' => 'search', 'sources' => array(array('url' => 'https://standards.example/guide')))),
+            array('type' => 'message', 'role' => 'assistant', 'content' => array(array(
+                'type' => 'output_text', 'text' => json_encode(array('topics' => $topics)),
+                'annotations' => array(array('type' => 'url_citation', 'url' => 'https://standards.example/guide', 'title' => 'Official test guide')),
+            ))),
+        ),
+    );
+}
+$idea = array('title' => 'Test method selection', 'keyword' => 'test method selection', 'intent' => 'Compare before purchase',
+    'reason' => 'The guide discusses two approaches.', 'recommendation' => 'update', 'source_urls' => array('https://standards.example/guide'));
+$good = fixture(array($idea, array_merge($idea, array('keyword' => 'Test-method selection'))));
+$output = LISUN_AI_Writer_Topic_Research::parse_response($good);
+t(is_array($output) && count($output) === 1, 'normalized duplicate keywords are skipped');
+t(($output[0]['sources']['https://standards.example/guide'] ?? '') === 'Official test guide', 'only provider-sourced links are shown with the provider title');
+t(($output[0]['recommendation'] ?? '') === 'update', 'review recommendation is kept');
+$bad = fixture(array(array_merge($idea, array('source_urls' => array('https://made-up.example/guide', 'javascript:alert(1)')))));
+t(is_wp_error(LISUN_AI_Writer_Topic_Research::parse_response($bad)), 'fabricated or invalid URLs do not count as evidence');
+$bad = $good; array_shift($bad['output']);
+t(is_wp_error(LISUN_AI_Writer_Topic_Research::parse_response($bad)), 'citations without a completed web search do not pass');
+$bad = $good; $bad['status'] = 'incomplete';
+t(is_wp_error(LISUN_AI_Writer_Topic_Research::parse_response($bad)), 'incomplete provider output fails closed');
+$bad = fixture(array());
+t(is_wp_error(LISUN_AI_Writer_Topic_Research::parse_response($bad)), 'empty evidence-backed topic set gets a clear failure');
+$product = array('id' => 8, 'title' => 'Torque meter', 'model' => 'T-01', 'description' => 'Public description', 'private_notes' => 'NEVER-SEND-THIS');
+test_reset_http(array(test_http_response(200, json_encode($good))));
+$result = LISUN_AI_Writer_Topic_Research::discover($product, 'zh');
+t(is_array($result) && count($result) === 1, 'public product is researched successfully through the HTTP boundary');
+$request = $GLOBALS['test_http_requests'][0] ?? array();
+$args = $request['args'] ?? array();
+$payload = json_decode($args['body'] ?? '', true);
+t(($request['url'] ?? '') === 'https://api.openai.com/v1/responses' && ($args['redirection'] ?? null) === 0, 'provider endpoint is fixed and redirects are disabled');
+t(($payload['max_tool_calls'] ?? 0) === 2 && ($payload['tool_choice'] ?? '') === 'required' && ($payload['store'] ?? null) === false, 'request requires search with a bounded tool count and no response storage');
+t(strpos($payload['input'] ?? '', 'NEVER-SEND-THIS') === false, 'private product properties are not transmitted');
+t((json_decode($payload['input'] ?? '', true)['language'] ?? '') === 'zh' && ($GLOBALS['topic_posts_args']['has_password'] ?? true) === false, 'language is passed and only unprotected published posts are requested');
+t((LISUN_AI_Writer_Api_Ledger::$last['operation'] ?? '') === 'topic_research' && (LISUN_AI_Writer_Api_Ledger::$last['usage']['prompt_tokens'] ?? null) === 33, 'usage is recorded in the existing ledger');
+t(!LISUN_AI_Writer_Admission_Lock::$held, 'reservation lock is released');
+test_reset_http(array(test_http_response(429, '{"error":"private upstream detail"}')));
+$error = LISUN_AI_Writer_Topic_Research::discover($product, 'en');
+t(is_wp_error($error) && strpos($error->get_error_message(), 'private upstream detail') === false, 'raw provider error is not exposed');
+test_reset_http();
+LISUN_AI_Writer_Budget_Guard::$ok = false;
+$error = LISUN_AI_Writer_Topic_Research::discover($product, 'en');
+t(is_wp_error($error) && $error->get_error_code() === 'budget_exceeded' && !$GLOBALS['test_http_requests'], 'existing budget guard blocks outbound cost');
+LISUN_AI_Writer_Budget_Guard::$ok = true;
+update_option('lisun_aiw_topic_quota', array('day' => '2026-12-16', 'count' => 10));
+$error = LISUN_AI_Writer_Topic_Research::discover($product, 'en');
+t(is_wp_error($error) && $error->get_error_code() === 'topic_limit' && !$GLOBALS['test_http_requests'], 'site quota prevents outbound search at the cap');
+LISUN_AI_Writer_Settings::$key = '';
+$error = LISUN_AI_Writer_Topic_Research::discover($product, 'en');
+t(is_wp_error($error) && $error->get_error_code() === 'topic_missing_key' && !$GLOBALS['test_http_requests'], 'missing key never triggers HTTP');
+echo "$checks checks, $failed failed" . PHP_EOL;
+exit($failed ? 1 : 0);
