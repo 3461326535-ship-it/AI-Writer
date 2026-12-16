@@ -245,6 +245,8 @@ assert_true(strpos($post_type, "wp_set_post_terms(\$post_id, array(\$model_tag),
 assert_true(strpos($post_type, 'preferred_news_term_id') !== false && strpos($post_type, "get_term_by('slug', \$slug, 'new')") !== false, 'generated news prefers the configured Technology News taxonomy term');
 assert_true(strpos($post_type, "get_post_meta(\$post->ID, 'articles-text', true)") !== false, 'theme articles-text is the canonical visible body for fingerprinting and safe retry');
 assert_true(strpos($media_php, '$theme_handles_video') !== false && strpos($media_php, 'preserve their working iframe') !== false, 'unwrapped legacy articles keep direct iframe fallback on themes without the LISUN handler');
+assert_true(strpos($post_type, 'function resolve_product_url') !== false && strpos($post_type, "get_post_meta(\$product_id, '_lisun_external_link', true)") !== false, 'product destination resolution honors external-link mode with local fallback');
+assert_true(strpos($media_php, 'LISUN_AI_Writer_Post_Type::resolve_product_url') !== false && strpos($media_php, '? LISUN_AI_Writer_Post_Type::resolve_product_url') !== false, 'theme image caption link uses the shared product destination resolver');
 
 echo "\n{$tests} checks, {$failed} failed\n";
 exit($failed ? 1 : 0);

@@ -261,13 +261,7 @@ class LISUN_AI_Writer_Post_Type {
         // 1. 内链预处理：在创建文章前完成（避免 post 类型 INSERT 后再 UPDATE）
         // 根据内链模式选择链接来源：本站链接 或 外站产品映射链接
         $settings_obj = new LISUN_AI_Writer_Settings();
-        $link_mode = $settings_obj->get_internal_link_mode();
-        if ($link_mode === 'external') {
-            $ext_link = get_post_meta($product_id, '_lisun_external_link', true);
-            $product_url = !empty($ext_link) ? $ext_link : get_permalink($product_id);
-        } else {
-            $product_url = get_permalink($product_id);
-        }
+        $product_url = self::resolve_product_url($product_id);
         if ($focus_keyword && $product_url) {
             $content = self::add_internal_links($content, $focus_keyword, $product_url);
         }
@@ -536,6 +530,24 @@ class LISUN_AI_Writer_Post_Type {
             return $theme_body;
         }
         return (string) $post->post_content;
+    }
+
+    /**
+     * The single destination rule for inline and image product links.
+     */
+    public static function resolve_product_url($product_id) {
+        $product_id = (int) $product_id;
+        if ($product_id <= 0) {
+            return '';
+        }
+        $settings_obj = new LISUN_AI_Writer_Settings();
+        if ($settings_obj->get_internal_link_mode() === 'external') {
+            $ext_link = get_post_meta($product_id, '_lisun_external_link', true);
+            if (!empty($ext_link)) {
+                return (string) $ext_link;
+            }
+        }
+        return (string) get_permalink($product_id);
     }
 
     /**

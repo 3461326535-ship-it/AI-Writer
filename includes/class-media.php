@@ -147,7 +147,9 @@ class LISUN_AI_Writer_Media {
             // Match the classic caption block already used throughout the
             // LISUN news archive: centered 400px medium image, 410px wrapper,
             // linked to the product page with a red caption.
-            $product_url = !empty($product['id']) ? get_permalink((int) $product['id']) : '';
+            $product_url = !empty($product['id'])
+                ? LISUN_AI_Writer_Post_Type::resolve_product_url((int) $product['id'])
+                : '';
             $image_html = $product_url ? '<a href="' . esc_url($product_url) . '">' . $img_html . '</a>' : $img_html;
             return '<div class="wp-caption aligncenter" id="attachment_' . (int) $attachment_id . '" style="width: 410px">'
                 . $image_html
