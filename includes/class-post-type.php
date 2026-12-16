@@ -642,7 +642,36 @@ class LISUN_AI_Writer_Post_Type {
         if (!hash_equals($title_hash, hash('sha256', (string) $post->post_title))) {
             return true;
         }
+        // Dual-body fingerprints: track core post_content and the theme ACF
+        // body independently. The theme value is either a SHA-256 or the
+        // explicit "absent" sentinel, so a generated field later cleared to
+        // an empty string (or deleted) cannot masquerade as never existing.
+        $core_hash = (string) get_post_meta($post->ID, '_lisun_generated_core_content_hash', true);
+        $theme_hash = (string) get_post_meta($post->ID, '_lisun_generated_theme_content_hash', true);
+        if ($core_hash !== '' && $theme_hash !== '') {
+            if (!hash_equals($core_hash, hash('sha256', (string) $post->post_content))) {
+                return true;
+            }
+            return !hash_equals($theme_hash, self::get_theme_body_fingerprint($post->ID));
+        }
+        // Legacy drafts only recorded the canonical body hash.
         return !hash_equals($content_hash, hash('sha256', self::get_article_content($post->ID)));
+    }
+
+    private static function get_theme_body_fingerprint($post_id) {
+        $post = get_post($post_id);
+        if (!$post) {
+            return '__aiw_absent__';
+        }
+        $meta_key = $post->post_type === 'news' ? self::ACF_NEWS_TEXT : 'articles-text';
+        if (!metadata_exists('post', $post->ID, $meta_key)) {
+            return '__aiw_absent__';
+        }
+        $value = get_post_meta($post->ID, $meta_key, true);
+        if (!is_string($value)) {
+            $value = is_scalar($value) ? (string) $value : wp_json_encode($value);
+        }
+        return hash('sha256', (string) $value);
     }
 
     private static function store_generated_fingerprint($post_id) {
@@ -652,6 +681,8 @@ class LISUN_AI_Writer_Post_Type {
         }
         update_post_meta($post->ID, '_lisun_generated_title_hash', hash('sha256', (string) $post->post_title));
         update_post_meta($post->ID, '_lisun_generated_content_hash', hash('sha256', self::get_article_content($post->ID)));
+        update_post_meta($post->ID, '_lisun_generated_core_content_hash', hash('sha256', (string) $post->post_content));
+        update_post_meta($post->ID, '_lisun_generated_theme_content_hash', self::get_theme_body_fingerprint($post->ID));
     }
 
     /**
