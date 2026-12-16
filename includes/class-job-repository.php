@@ -221,6 +221,23 @@ class LISUN_AI_Writer_Job_Repository {
     }
 
     /**
+     * Checkpoint the draft ID as soon as it exists, before later SEO/mark-success
+     * steps. Expired leases can then resume from the same post.
+     */
+    public static function set_post_id($id, $post_id) {
+        global $wpdb;
+        $table = self::table();
+        return (int) $wpdb->query($wpdb->prepare(
+            "UPDATE {$table} SET post_id = %d, updated_at_utc = %s
+             WHERE id = %d AND status = %s",
+            (int) $post_id,
+            self::utc_now(),
+            (int) $id,
+            self::STATUS_RUNNING
+        )) === 1;
+    }
+
+    /**
      * Schedule a retry, or mark failed once the attempt budget is exhausted.
      *
      * @return string|false New job status.
@@ -418,11 +435,105 @@ class LISUN_AI_Writer_Job_Repository {
         return !empty($wpdb->get_var($wpdb->prepare($sql, $args)));
     }
 
-    public static function list_recent($limit = 50) {
+    /**
+     * Active jobs for this group that do not yet have a group-attributed post.
+     * These reserve slots against cron_max_posts while queued/running/retrying
+     * or failed-awaiting-operator.
+     */
+    public static function count_unmaterialized_active_for_group($group_id) {
         global $wpdb;
         $table = self::table();
+        $job_meta = $wpdb->postmeta;
+        $posts = $wpdb->posts;
+        $group_id = (int) $group_id;
+        $active_ids = $wpdb->get_col($wpdb->prepare(
+            "SELECT id FROM {$table} WHERE group_id = %d AND active_key IS NOT NULL",
+            $group_id
+        ));
+        $unmaterialized = 0;
+        foreach ((array) $active_ids as $job_id) {
+            $materialized = $wpdb->get_var($wpdb->prepare(
+                "SELECT p.ID
+                 FROM {$job_meta} jm
+                 INNER JOIN {$posts} p ON p.ID = jm.post_id
+                 INNER JOIN {$job_meta} gm ON gm.post_id = p.ID
+                      AND gm.meta_key = '_lisun_group_id'
+                      AND CAST(gm.meta_value AS UNSIGNED) = %d
+                 WHERE jm.meta_key = '_lisun_job_id'
+                   AND CAST(jm.meta_value AS UNSIGNED) = %d
+                   AND p.post_status IN ('publish','draft','pending','private','future')
+                 LIMIT 1",
+                $group_id,
+                (int) $job_id
+            ));
+            if (empty($materialized)) {
+                $unmaterialized++;
+            }
+        }
+        return $unmaterialized;
+    }
+
+    /**
+     * Paginated task list with status filter and product/job search.
+     *
+     * @return array{jobs:array,total:int,pages:int,page:int,per_page:int}
+     */
+    public static function query($args = array()) {
+        global $wpdb;
+        $table = self::table();
+        $valid_statuses = array(
+            self::STATUS_QUEUED, self::STATUS_RUNNING, self::STATUS_RETRY,
+            self::STATUS_SUCCEEDED, self::STATUS_FAILED, self::STATUS_CANCELLED,
+        );
+        $page = max(1, (int) ($args['page'] ?? 1));
+        $per_page = max(1, min(100, (int) ($args['per_page'] ?? 20)));
+        $status = sanitize_key($args['status'] ?? '');
+        $search = trim(sanitize_text_field($args['search'] ?? ''));
+
+        $where = array('1=1');
+        $values = array();
+        if ($status !== '' && in_array($status, $valid_statuses, true)) {
+            $where[] = 'j.status = %s';
+            $values[] = $status;
+        }
+        if ($search !== '') {
+            $like = '%' . $wpdb->esc_like($search) . '%';
+            $parts = array('p.post_title LIKE %s', 'CAST(j.product_id AS CHAR) LIKE %s');
+            $values[] = $like;
+            $values[] = $like;
+            if (ctype_digit($search)) {
+                $parts[] = 'j.id = %d';
+                $values[] = (int) $search;
+            }
+            $where[] = '(' . implode(' OR ', $parts) . ')';
+        }
+        $from = "FROM {$table} j LEFT JOIN {$wpdb->posts} p ON p.ID = j.product_id";
+        $where_sql = implode(' AND ', $where);
+        $count_sql = "SELECT COUNT(*) {$from} WHERE {$where_sql}";
+        $total = $values
+            ? (int) $wpdb->get_var($wpdb->prepare($count_sql, $values))
+            : (int) $wpdb->get_var($count_sql);
+        $pages = max(1, (int) ceil($total / $per_page));
+        if ($page > $pages) {
+            $page = $pages;
+        }
+        $offset = ($page - 1) * $per_page;
+        $data_sql = "SELECT j.*, p.post_title AS product_title {$from} WHERE {$where_sql}
+                     ORDER BY j.id DESC LIMIT %d OFFSET %d";
+        $rows = $wpdb->get_results($wpdb->prepare($data_sql, array_merge($values, array($per_page, $offset))));
+        return array(
+            'jobs' => $rows ?: array(),
+            'total' => $total,
+            'pages' => $pages,
+            'page' => $page,
+            'per_page' => $per_page,
+        );
+    }
+
+    public static function list_recent($limit = 50) {
         $limit = max(1, min(200, (int) $limit));
-        return $wpdb->get_results("SELECT * FROM {$table} ORDER BY id DESC LIMIT {$limit}") ?: array();
+        $result = self::query(array('page' => 1, 'per_page' => $limit));
+        return $result['jobs'];
     }
 
     public static function status_counts() {

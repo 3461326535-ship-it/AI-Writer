@@ -131,6 +131,23 @@ class LISUN_AI_Writer_Job_Service {
         if (empty($args['force']) && $fetcher->is_product_processed((int) $product_id, $language)) {
             return new WP_Error('already_generated', __('该产品此语言已经生成过文章；如需再生成一篇新草稿，请明确确认重新生成。', 'lisun-ai-writer'));
         }
+        if (!LISUN_AI_Writer_Admission_Lock::acquire(10)) {
+            return new WP_Error('admission_busy', __('其他任务正在入队，请稍后重试。', 'lisun-ai-writer'), array('retryable' => true));
+        }
+        try {
+            // Re-check inside the database lock: a concurrent request may have
+            // created this target's active job between the fast-path check above
+            // and acquiring the admission lock.
+            $active = LISUN_AI_Writer_Job_Repository::find_active((int) $product_id, $language);
+            if ($active) {
+                if ($active->status === LISUN_AI_Writer_Job_Repository::STATUS_FAILED) {
+                    return new WP_Error('job_requires_action', __('该产品有失败任务，请先在任务页重试或取消。', 'lisun-ai-writer'), array('job_id' => (int) $active->id));
+                }
+                return array('job_id' => (int) $active->id, 'status' => $active->status, 'existing' => true);
+            }
+            if (empty($args['force']) && $fetcher->is_product_processed((int) $product_id, $language)) {
+                return new WP_Error('already_generated', __('该产品此语言已经生成过文章；如需再生成一篇新草稿，请明确确认重新生成。', 'lisun-ai-writer'));
+            }
         $admission = LISUN_AI_Writer_Budget_Guard::check_admission();
         if (is_wp_error($admission)) {
             return $admission;
@@ -168,6 +185,9 @@ class LISUN_AI_Writer_Job_Service {
 
         self::schedule_worker(0);
         return array('job_id' => (int) $job_id, 'status' => LISUN_AI_Writer_Job_Repository::STATUS_QUEUED, 'existing' => false);
+        } finally {
+            LISUN_AI_Writer_Admission_Lock::release();
+        }
     }
 
     /**
@@ -185,9 +205,24 @@ class LISUN_AI_Writer_Job_Service {
             return new WP_Error('invalid_group', __('分组不存在。', 'lisun-ai-writer'));
         }
         $group_id = (int) $group['id'];
+        if (!LISUN_AI_Writer_Admission_Lock::acquire(10)) {
+            return new WP_Error('admission_busy', __('其他任务正在入队，请稍后重试。', 'lisun-ai-writer'), array('retryable' => true));
+        }
+        try {
+        // Re-read under the lock: another scheduler tick may have filled the
+        // interval/group quota while this request was waiting for the lock.
+        $fresh_group = LISUN_AI_Writer_Product_Group::get($group_id);
+        if (!$fresh_group) {
+            return new WP_Error('invalid_group', __('分组不存在。', 'lisun-ai-writer'));
+        }
+        $group = (array) $fresh_group;
         $language = sanitize_key($language ?: $settings->get_default_language());
         $cycle_no = max(1, (int) ($group['cycle_no'] ?? 1));
         if (!empty($group['cycle_completed_at_utc'])) {
+            return null;
+        }
+        $scheduler = new LISUN_AI_Writer_Group_Scheduler();
+        if (!$scheduler->is_group_due($group)) {
             return null;
         }
 
@@ -281,6 +316,9 @@ class LISUN_AI_Writer_Job_Service {
             'product_id' => (int) $product['id'],
             'group_id' => $group_id,
         );
+        } finally {
+            LISUN_AI_Writer_Admission_Lock::release();
+        }
     }
 
     /**

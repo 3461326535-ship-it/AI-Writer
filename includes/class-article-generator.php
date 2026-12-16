@@ -107,6 +107,22 @@ class LISUN_AI_Writer_Article_Generator {
             return new WP_Error('product_not_found', sprintf(__('未找到产品 #%d。', 'lisun-ai-writer'), $product_id));
         }
 
+        $job_id = !empty($options['job_id']) ? (int) $options['job_id'] : 0;
+        if ($job_id) {
+            $existing_post_id = $this->find_existing_job_post($job_id);
+            if ($existing_post_id) {
+                return $this->resume_existing_article(
+                    $existing_post_id,
+                    $job_id,
+                    $product,
+                    $language,
+                    $options,
+                    $settings,
+                    $start_time
+                );
+            }
+        }
+
         $keyword = isset($options['target_keyword']) && $options['target_keyword'] !== ''
             ? (string) $options['target_keyword']
             : $this->select_target_keyword($product_id, array_merge($options, array('language' => $language)));
@@ -206,6 +222,17 @@ class LISUN_AI_Writer_Article_Generator {
             return $final_check;
         }
 
+        $provider_name = sanitize_key($options['provider'] ?? $settings->get_default_provider());
+        $extra_meta = array(
+            '_lisun_word_count'        => (int) $validated['word_count'],
+            // update_post_meta() unslashes its value. Slash JSON so escaped quotes
+            // and backslashes survive a round-trip through the metadata API.
+            '_lisun_claims'            => wp_slash(wp_json_encode($validated['claims'], JSON_UNESCAPED_UNICODE)),
+            '_lisun_used_evidence_ids' => wp_slash(wp_json_encode($validated['used_evidence_ids'])),
+            '_lisun_provider'          => $provider_name,
+            '_lisun_model'             => sanitize_text_field($usage['model'] ?? ($model ?? '')),
+        );
+
         $post_id = LISUN_AI_Writer_Post_Type::create_article(
             $validated['title'],
             $rendered,
@@ -220,7 +247,8 @@ class LISUN_AI_Writer_Article_Generator {
             isset($options['job_id']) ? (int) $options['job_id'] : 0,
             isset($options['group_id']) ? (int) $options['group_id'] : 0,
             isset($options['cycle_no']) ? (int) $options['cycle_no'] : 0,
-            isset($options['requested_by']) ? (int) $options['requested_by'] : get_current_user_id()
+            isset($options['requested_by']) ? (int) $options['requested_by'] : get_current_user_id(),
+            $extra_meta
         );
         if (is_wp_error($post_id)) {
             LISUN_AI_Writer_Logger::error(
@@ -230,45 +258,22 @@ class LISUN_AI_Writer_Article_Generator {
             return $post_id;
         }
 
-        update_post_meta($post_id, '_lisun_word_count', (int) $validated['word_count']);
-        // update_post_meta() unslashes its value. Slash JSON so escaped quotes
-        // and backslashes survive a round-trip through the metadata API.
-        update_post_meta($post_id, '_lisun_claims', wp_slash(wp_json_encode($validated['claims'], JSON_UNESCAPED_UNICODE)));
-        update_post_meta($post_id, '_lisun_used_evidence_ids', wp_slash(wp_json_encode($validated['used_evidence_ids'])));
-        update_post_meta($post_id, '_lisun_provider', sanitize_key($provider_override = $options['provider'] ?? $settings->get_default_provider()));
-        update_post_meta($post_id, '_lisun_model', sanitize_text_field($usage['model'] ?? ($model ?? '')));
-        if (!empty($options['job_id'])) {
-            LISUN_AI_Writer_Api_Ledger::attach_post((int) $options['job_id'], (int) $post_id);
+        if ($job_id) {
+            LISUN_AI_Writer_Job_Repository::set_post_id($job_id, (int) $post_id);
+            LISUN_AI_Writer_Api_Ledger::attach_post($job_id, (int) $post_id);
         }
 
         if ($settings->get('seo_metadata_enabled', true)) {
-            try {
-                $seo_generator = new LISUN_AI_Writer_SEO_Generator($api);
-                $seo_api_options = array();
-                if (!empty($model)) {
-                    $seo_api_options['model'] = $model;
-                }
-                $seo_api_options['_context'] = array(
-                    'operation'  => 'seo',
-                    'job_id'     => isset($options['job_id']) ? (int) $options['job_id'] : null,
-                    'product_id' => (int) $product_id,
-                    'post_id'    => (int) $post_id,
-                    'attempt'    => isset($options['attempt']) ? (int) $options['attempt'] : 1,
-                );
-                $seo_result = $seo_generator->generate_metadata(
-                    $post_id,
-                    $validated['title'],
-                    $rendered,
-                    $keyword,
-                    $language,
-                    $seo_api_options
-                );
-                if (is_wp_error($seo_result)) {
-                    LISUN_AI_Writer_Logger::warning('SEO 元数据生成失败: ' . $seo_result->get_error_message(), array('post_id' => $post_id));
-                }
-            } catch (Throwable $e) {
-                LISUN_AI_Writer_Logger::warning('SEO 生成异常: ' . $e->getMessage(), array('post_id' => $post_id));
-            }
+            $this->generate_seo_for_post(
+                $api,
+                (int) $post_id,
+                $validated['title'],
+                $rendered,
+                $keyword,
+                $language,
+                $model,
+                $options
+            );
         }
 
         $elapsed = round(microtime(true) - $start_time, 2);
@@ -288,6 +293,134 @@ class LISUN_AI_Writer_Article_Generator {
             'edit_url'   => get_edit_post_link($post_id, 'raw'),
             'view_url'   => get_permalink($post_id),
         );
+    }
+
+    /**
+     * Locate the draft checkpoint for a job (explicit post_id first, then the
+     * _lisun_job_id link). Registers the checkpoint when found via meta only.
+     */
+    private function find_existing_job_post($job_id) {
+        $job = LISUN_AI_Writer_Job_Repository::get($job_id);
+        if ($job && !empty($job->post_id)) {
+            $post = get_post((int) $job->post_id);
+            if ($post) {
+                return (int) $post->ID;
+            }
+        }
+        $post_id = LISUN_AI_Writer_Post_Type::find_by_job_id($job_id);
+        if ($post_id) {
+            LISUN_AI_Writer_Job_Repository::set_post_id($job_id, $post_id);
+            return $post_id;
+        }
+        return 0;
+    }
+
+    /**
+     * Retry path when the article already exists: resume only the non-destructive
+     * remaining steps. Never regenerate or rewrite title/body and never change a
+     * human-edited or non-draft article.
+     *
+     * @return array|WP_Error
+     */
+    private function resume_existing_article($post_id, $job_id, $product, $language, $options, $settings, $start_time) {
+        if (LISUN_AI_Writer_Post_Type::is_article_manually_modified($post_id)) {
+            $message = __('任务关联的文章已被人工修改或已不是草稿，已停止自动覆盖。', 'lisun-ai-writer');
+            LISUN_AI_Writer_Logger::warning($message, array('post_id' => $post_id, 'job_id' => $job_id));
+            return new WP_Error('manual_edit_detected', $message, array('post_id' => (int) $post_id));
+        }
+
+        $post = get_post($post_id);
+        if (!$post) {
+            return new WP_Error('article_missing', __('任务关联的文章不存在。', 'lisun-ai-writer'));
+        }
+        $content = LISUN_AI_Writer_Post_Type::get_article_content($post_id);
+        if (trim(wp_strip_all_tags($content)) === '') {
+            return new WP_Error('article_content_missing', __('任务关联草稿的正文为空，已停止自动覆盖，请人工检查。', 'lisun-ai-writer'), array('post_id' => (int) $post_id));
+        }
+        $title = (string) $post->post_title;
+        $keyword = isset($options['target_keyword']) ? (string) $options['target_keyword'] : '';
+        if ($keyword === '') {
+            $keyword = (string) get_post_meta($post_id, '_lisun_target_keyword', true);
+        }
+
+        LISUN_AI_Writer_Job_Repository::set_post_id($job_id, (int) $post_id);
+        LISUN_AI_Writer_Api_Ledger::attach_post($job_id, (int) $post_id);
+
+        $seo_done = (string) get_post_meta($post_id, '_lisun_seo_status', true);
+        if ($settings->get('seo_metadata_enabled', true) && $seo_done === '') {
+            $api = $this->resolve_api($options['provider'] ?? null);
+            if (is_wp_error($api)) {
+                return $api;
+            }
+            $this->generate_seo_for_post(
+                $api,
+                (int) $post_id,
+                $title,
+                $content,
+                $keyword,
+                $language,
+                $options['model'] ?? null,
+                $options
+            );
+        }
+
+        $usage = json_decode((string) get_post_meta($post_id, '_lisun_api_usage', true), true);
+        if (!is_array($usage)) {
+            $usage = array();
+        }
+        $elapsed = round(microtime(true) - $start_time, 2);
+        LISUN_AI_Writer_Logger::info(
+            "文章草稿已从任务断点恢复: post_id={$post_id}, product={$product['title']}, lang={$language}, elapsed={$elapsed}s",
+            array('product_id' => (int) $product['id'], 'post_id' => (int) $post_id, 'job_id' => $job_id)
+        );
+        return array(
+            'product_id' => (int) $product['id'],
+            'post_id'    => (int) $post_id,
+            'title'      => $title,
+            'product'    => $product['title'],
+            'language'   => $language,
+            'status'     => 'draft',
+            'usage'      => $usage,
+            'resumed'    => true,
+            'edit_url'   => get_edit_post_link($post_id, 'raw'),
+            'view_url'   => get_permalink($post_id),
+        );
+    }
+
+    /**
+     * Shared SEO metadata step for fresh generation and resume.
+     */
+    private function generate_seo_for_post($api, $post_id, $title, $content, $keyword, $language, $model = null, $options = array()) {
+        try {
+            $seo_generator = new LISUN_AI_Writer_SEO_Generator($api);
+            $seo_api_options = array();
+            if (!empty($model)) {
+                $seo_api_options['model'] = $model;
+            }
+            $seo_api_options['_context'] = array(
+                'operation'  => 'seo',
+                'job_id'     => isset($options['job_id']) ? (int) $options['job_id'] : null,
+                'product_id' => isset($options['product_id']) ? (int) $options['product_id'] : null,
+                'post_id'    => (int) $post_id,
+                'attempt'    => isset($options['attempt']) ? (int) $options['attempt'] : 1,
+            );
+            if (empty($seo_api_options['_context']['product_id'])) {
+                $seo_api_options['_context']['product_id'] = (int) get_post_meta($post_id, '_lisun_product_id', true);
+            }
+            $seo_result = $seo_generator->generate_metadata(
+                $post_id,
+                $title,
+                $content,
+                $keyword,
+                $language,
+                $seo_api_options
+            );
+            if (is_wp_error($seo_result)) {
+                LISUN_AI_Writer_Logger::warning('SEO 元数据生成失败: ' . $seo_result->get_error_message(), array('post_id' => $post_id));
+            }
+        } catch (Throwable $e) {
+            LISUN_AI_Writer_Logger::warning('SEO 生成异常: ' . $e->getMessage(), array('post_id' => $post_id));
+        }
     }
 
     /**

@@ -47,6 +47,8 @@ $plugin_meta_keys = array(
     '_lisun_group_id',
     '_lisun_cycle_no',
     '_lisun_review_status',
+    '_lisun_generated_title_hash',
+    '_lisun_generated_content_hash',
     '_lisun_target_keyword',
     '_lisun_claims',
     '_lisun_used_evidence_ids',

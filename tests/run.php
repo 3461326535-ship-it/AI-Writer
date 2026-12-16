@@ -157,8 +157,17 @@ assert_true(strpos($admin_js, "ai_provider: aiProvider") !== false, 'schedule sa
 assert_true(strpos($admin_js, "action: 'lisun_job_status'") !== false, 'generation waits through job status endpoint');
 assert_true(strpos($admin_js, "payload.code === 'already_generated'") !== false, 'AJAX 409 already_generated also offers explicit regeneration');
 $scheduler = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-group-scheduler.php');
-assert_true(strpos($scheduler, '$group->') === false, 'scheduler no longer reads arrays as objects');
+$due_scheduler_part = substr($scheduler, 0, strpos($scheduler, 'restart_completed_group') ?: strlen($scheduler));
+assert_true(strpos($due_scheduler_part, '$group->') === false, 'due-date scheduler no longer reads arrays as objects');
 assert_true(strpos($scheduler, 'get_transient') === false, 'scheduler no longer uses racy transient locks');
+assert_true(strpos($scheduler, 'restart_completed_group') !== false, 'completed group exposes explicit next-cycle restart');
+$admin_pages = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-admin-pages.php');
+assert_true(strpos($admin_pages, 'name="job_status"') !== false && strpos($admin_pages, 'name="job_search"') !== false && strpos($admin_pages, 'job_page') !== false, 'task page has status filter, product search, and paginated links');
+assert_true(strpos($admin_js, "action: 'lisun_restart_group_cycle'") !== false, 'group next-cycle button is wired to AJAX');
+$job_service = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-job-service.php');
+assert_true(substr_count($job_service, 'LISUN_AI_Writer_Admission_Lock::acquire') === 2 && substr_count($job_service, 'LISUN_AI_Writer_Admission_Lock::release') === 2, 'manual and scheduled admission both run under database lock');
+$post_type = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-post-type.php');
+assert_true(strpos($post_type, '_lisun_generated_title_hash') !== false && strpos($post_type, '_lisun_generated_content_hash') !== false, 'generated drafts checkpoint title/body fingerprints for edit detection');
 
 echo "\n{$tests} checks, {$failed} failed\n";
 exit($failed ? 1 : 0);

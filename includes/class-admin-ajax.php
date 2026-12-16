@@ -648,13 +648,21 @@ class LISUN_AI_Writer_Admin_Ajax {
     public function ajax_get_jobs() {
         $this->require_manage();
         $this->require_tables();
-        $jobs = LISUN_AI_Writer_Job_Repository::list_recent(100);
+        $result = LISUN_AI_Writer_Job_Repository::query(array(
+            'page'     => max(1, (int) ($_POST['page'] ?? 1)),
+            'per_page' => 20,
+            'status'   => $this->post_text('status', ''),
+            'search'   => $this->post_text('search', ''),
+        ));
+        $jobs = $result['jobs'];
         $out = array();
         foreach ((array) $jobs as $job) {
+            $product_title = isset($job->product_title) && $job->product_title !== ''
+                ? $job->product_title : get_the_title((int) $job->product_id);
             $out[] = array(
                 'id'              => (int) $job->id,
                 'product_id'      => (int) $job->product_id,
-                'product_title'   => get_the_title((int) $job->product_id),
+                'product_title'   => $product_title,
                 'group_id'        => (int) $job->group_id,
                 'language'        => $job->language,
                 'status'          => $job->status,
@@ -672,7 +680,37 @@ class LISUN_AI_Writer_Admin_Ajax {
                 'can_cancel'      => in_array($job->status, array('queued', 'retry_wait', 'failed'), true),
             );
         }
-        wp_send_json_success(array('jobs' => $out, 'counts' => LISUN_AI_Writer_Job_Repository::status_counts()));
+        wp_send_json_success(array(
+            'jobs' => $out, 'counts' => LISUN_AI_Writer_Job_Repository::status_counts(),
+            'total' => $result['total'], 'pages' => $result['pages'], 'page' => $result['page'],
+        ));
+    }
+
+    public function ajax_restart_group_cycle() {
+        $this->require_manage();
+        $this->require_tables();
+        $gid = (int) ($_POST['group_id'] ?? 0);
+        $scheduler = new LISUN_AI_Writer_Group_Scheduler();
+        $cycle = $scheduler->restart_completed_group($gid);
+        if (is_wp_error($cycle)) {
+            wp_send_json_error(array('message' => $cycle->get_error_message(), 'code' => $cycle->get_error_code()), 400);
+        }
+        $queued = 0;
+        $group = LISUN_AI_Writer_Product_Group::get($gid);
+        if ($group && !empty($group->cron_enabled)) {
+            $cron = new LISUN_AI_Writer_Cron($this->generator, $scheduler);
+            $results = $cron->trigger_now();
+            foreach ((array) $results as $item) {
+                if (($item['status'] ?? '') === 'queued') {
+                    $queued++;
+                }
+            }
+        }
+        wp_send_json_success(array(
+            'message' => sprintf(__('已开始第 %d 轮。', 'lisun-ai-writer'), (int) $cycle),
+            'cycle_no' => (int) $cycle,
+            'queued' => $queued,
+        ));
     }
 
     public function ajax_retry_job() {

@@ -210,7 +210,8 @@ class LISUN_AI_Writer_Post_Type {
         $job_id = 0,
         $group_id = 0,
         $cycle_no = 0,
-        $author_id = null
+        $author_id = null,
+        $extra_meta = array()
     ) {
         $post_type = self::get_active_post_type();
         $is_news   = self::is_news_type();
@@ -272,6 +273,16 @@ class LISUN_AI_Writer_Post_Type {
         }
         if (!empty($api_usage)) {
             $tracking['_lisun_api_usage'] = wp_slash(wp_json_encode($api_usage));
+        }
+        // Provisional fingerprints, corrected below from the actual stored fields.
+        // If the request dies before correction, a mismatch on retry stops
+        // automatic overwrite (safe failure rather than editing a human draft).
+        $tracking['_lisun_generated_title_hash'] = hash('sha256', wp_strip_all_tags((string) $title));
+        $tracking['_lisun_generated_content_hash'] = hash('sha256', (string) $content);
+        if (is_array($extra_meta)) {
+            foreach ($extra_meta as $meta_key => $meta_value) {
+                $tracking[$meta_key] = $meta_value;
+            }
         }
 
         $existing_post_id = 0;
@@ -445,7 +456,72 @@ class LISUN_AI_Writer_Post_Type {
             add_action('save_post', 'news_validate_required', 10, 3);
         }
 
+        self::store_generated_fingerprint($post_id);
+
         return $post_id;
+    }
+
+    /**
+     * Find any article already linked to a job, regardless of status.
+     */
+    public static function find_by_job_id($job_id) {
+        global $wpdb;
+        $job_id = (int) $job_id;
+        if (!$job_id) {
+            return 0;
+        }
+        return (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT p.ID FROM {$wpdb->posts} p
+             INNER JOIN {$wpdb->postmeta} pm ON p.ID = pm.post_id
+             WHERE pm.meta_key = '_lisun_job_id' AND pm.meta_value = %s
+             ORDER BY p.ID ASC LIMIT 1",
+            (string) $job_id
+        ));
+    }
+
+    public static function get_article_content($post_id) {
+        $post = get_post($post_id);
+        if (!$post) {
+            return '';
+        }
+        if ($post->post_type === 'news') {
+            $value = get_post_meta($post->ID, self::ACF_NEWS_TEXT, true);
+            return is_string($value) ? $value : '';
+        }
+        return (string) $post->post_content;
+    }
+
+    /**
+     * Detect human edits (title/body/status) since the AI generated the draft.
+     * Missing legacy hashes return false only because the resume path is
+     * non-destructive: it never rewrites the existing title or body.
+     */
+    public static function is_article_manually_modified($post_id) {
+        $post = get_post($post_id);
+        if (!$post) {
+            return true;
+        }
+        if ($post->post_status !== 'draft') {
+            return true;
+        }
+        $title_hash = (string) get_post_meta($post->ID, '_lisun_generated_title_hash', true);
+        $content_hash = (string) get_post_meta($post->ID, '_lisun_generated_content_hash', true);
+        if ($title_hash === '' || $content_hash === '') {
+            return false;
+        }
+        if (!hash_equals($title_hash, hash('sha256', (string) $post->post_title))) {
+            return true;
+        }
+        return !hash_equals($content_hash, hash('sha256', self::get_article_content($post->ID)));
+    }
+
+    private static function store_generated_fingerprint($post_id) {
+        $post = get_post($post_id);
+        if (!$post) {
+            return;
+        }
+        update_post_meta($post->ID, '_lisun_generated_title_hash', hash('sha256', (string) $post->post_title));
+        update_post_meta($post->ID, '_lisun_generated_content_hash', hash('sha256', self::get_article_content($post->ID)));
     }
 
     /**

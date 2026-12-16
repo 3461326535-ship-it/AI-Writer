@@ -847,6 +847,26 @@ jQuery(document).ready(function ($) {
     });
 
     // ==================== 生成任务页 ====================
+    $(document).on('click', '.lisun-restart-cycle', function() {
+        if (!confirm(i18n.confirm_restart_cycle || '确定开始这个分组的下一轮吗？')) return;
+        var $btn = $(this), gid = $btn.data('group-id');
+        $btn.prop('disabled', true);
+        $.ajax({
+            url: ajaxUrl, type: 'POST', dataType: 'json',
+            data: { action: 'lisun_restart_group_cycle', nonce: ajaxNonce, group_id: gid },
+            success: function(resp) {
+                if (resp.success) {
+                    alert(resp.data.message || 'OK');
+                    window.location.reload();
+                } else {
+                    alert((resp.data && resp.data.message) || i18n.error || 'Error');
+                    $btn.prop('disabled', false);
+                }
+            },
+            error: function() { alert(i18n.network_error || 'Network error'); $btn.prop('disabled', false); }
+        });
+    });
+
     $(document).on('click', '.lisun-retry-job', function() {
         var $btn = $(this), jobId = $btn.data('job-id');
         $btn.prop('disabled', true);

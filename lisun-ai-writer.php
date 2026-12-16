@@ -70,6 +70,7 @@ require_once LISUN_AI_WRITER_DIR . 'includes/class-logger.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-settings.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-api-ledger.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-budget-guard.php';
+require_once LISUN_AI_WRITER_DIR . 'includes/class-admission-lock.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-job-repository.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-job-service.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-product-group.php';

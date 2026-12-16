@@ -79,7 +79,43 @@ class LISUN_AI_Writer_Group_Scheduler {
                AND p.post_status IN ('publish','draft','pending','private','future')",
             (int) ($group['id'] ?? 0)
         ));
-        return $count >= $limit;
+        $reserved = LISUN_AI_Writer_Job_Repository::count_unmaterialized_active_for_group((int) ($group['id'] ?? 0));
+        return ($count + $reserved) >= $limit;
+    }
+
+    /**
+     * Explicit operator action for a group stopped at cycle completion.
+     * Other completed groups are not touched. The next cycle becomes due now;
+     * the caller may run a scheduler tick to enqueue its first product.
+     *
+     * @return int|WP_Error New cycle number.
+     */
+    public function restart_completed_group($group_id) {
+        global $wpdb;
+        $group = LISUN_AI_Writer_Product_Group::get((int) $group_id);
+        if (!$group) {
+            return new WP_Error('group_not_found', __('分组不存在。', 'lisun-ai-writer'));
+        }
+        if (empty($group->cycle_completed_at_utc)) {
+            return new WP_Error('group_not_completed', __('只有已完成一轮的分组才需要手动开始下一轮。', 'lisun-ai-writer'));
+        }
+        $cycle = max(1, (int) $group->cycle_no);
+        $table = LISUN_AI_Writer_DB::table(LISUN_AI_Writer_DB::TABLE_GROUPS);
+        $updated = $wpdb->query($wpdb->prepare(
+            "UPDATE {$table}
+             SET cycle_no = cycle_no + 1, cycle_completed_at_utc = NULL, last_scheduled_at_utc = NULL
+             WHERE id = %d AND cycle_no = %d AND cycle_completed_at_utc IS NOT NULL",
+            (int) $group_id,
+            $cycle
+        ));
+        if ((int) $updated !== 1) {
+            return new WP_Error('group_restart_conflict', __('分组状态已变化，请刷新后重试。', 'lisun-ai-writer'));
+        }
+        LISUN_AI_Writer_Logger::info(
+            "管理员手动将分组 {$group_id} 从第 {$cycle} 轮重启到第 " . ($cycle + 1) . ' 轮',
+            array('group_id' => (int) $group_id)
+        );
+        return $cycle + 1;
     }
 
     public function get_next_run_display($group) {

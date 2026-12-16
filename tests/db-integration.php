@@ -49,6 +49,8 @@ class LISUN_AI_Writer_Settings {
 
 class Test_WPDB {
     public $prefix = 'wptest_';
+    public $posts = 'wptest_posts';
+    public $postmeta = 'wptest_postmeta';
     public $insert_id = 0;
     public $last_error = '';
     private $db;
@@ -111,6 +113,7 @@ $user = getenv('AIW_TEST_DB_USER');
 $pass = getenv('AIW_TEST_DB_PASS');
 $name = getenv('AIW_TEST_DB_NAME');
 if (!$user || !$name) { fwrite(STDERR, "Set AIW_TEST_DB_USER and AIW_TEST_DB_NAME to a disposable test database.\n"); exit(2); }
+if (!defined('DB_NAME')) define('DB_NAME', $name);
 putenv('AIW_TEST_DB_PASS='.$pass);
 
 $wpdb = new Test_WPDB($host,$user,$pass,$name);
@@ -119,6 +122,7 @@ require $root . '/includes/class-db.php';
 require $root . '/includes/class-job-repository.php';
 require $root . '/includes/class-api-ledger.php';
 require $root . '/includes/class-budget-guard.php';
+require $root . '/includes/class-admission-lock.php';
 
 $tests=0; $failed=0;
 function check($cond,$name){ global $tests,$failed; $tests++; if($cond){echo "ok: {$name}\n";}else{$failed++;echo "FAIL: {$name}\n";} }
@@ -129,6 +133,20 @@ foreach (array('jobs','api_calls','logs','group_products','groups') as $suffix) 
 }
 
 check(LISUN_AI_Writer_DB::create_tables() === true, 'schema creates and verifies all tables/columns/indexes');
+$wpdb->query("CREATE TABLE IF NOT EXISTS `{$wpdb->posts}` (
+    ID BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    post_title VARCHAR(255) NOT NULL DEFAULT '',
+    post_status VARCHAR(20) NOT NULL DEFAULT 'publish',
+    PRIMARY KEY (ID)
+) {$wpdb->get_charset_collate()}");
+$wpdb->query("CREATE TABLE IF NOT EXISTS `{$wpdb->postmeta}` (
+    meta_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    post_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+    meta_key VARCHAR(255) NOT NULL DEFAULT '',
+    meta_value LONGTEXT,
+    PRIMARY KEY (meta_id),
+    KEY post_id (post_id)
+) {$wpdb->get_charset_collate()}");
 
 $now=LISUN_AI_Writer_Job_Repository::utc_now();
 $j1=LISUN_AI_Writer_Job_Repository::enqueue(array(
@@ -250,6 +268,53 @@ LISUN_AI_Writer_Job_Repository::mark_failed($external_job,$ext_claim->lease_owne
 check(LISUN_AI_Writer_Job_Repository::has_active_for_group(88,'en') === true,'failed unresolved member job still blocks group completion');
 LISUN_AI_Writer_Job_Repository::cancel($external_job);
 check(LISUN_AI_Writer_Job_Repository::has_active_for_group(88,'en') === false,'cancelled external job no longer blocks group');
+
+// ---------- Group cap counts unresolved active jobs as reservations ----------
+$wpdb->query("TRUNCATE TABLE `{$wpdb->prefix}lisun_ai_writer_jobs`");
+$wpdb->query("TRUNCATE TABLE `{$wpdb->posts}`");
+$wpdb->query("TRUNCATE TABLE `{$wpdb->postmeta}`");
+$wpdb->query("TRUNCATE TABLE `{$wpdb->prefix}lisun_ai_writer_group_products`");
+$reserved_job=LISUN_AI_Writer_Job_Repository::enqueue(array('group_id'=>77,'product_id'=>707,'language'=>'en','cycle_no'=>1,'trigger_type'=>'schedule'));
+check(LISUN_AI_Writer_Job_Repository::count_unmaterialized_active_for_group(77)===1,'queued/running/retry job reserves one group slot before any post exists');
+$wpdb->insert($wpdb->posts,array('ID'=>9001,'post_title'=>'Reserved output','post_status'=>'draft'));
+$wpdb->insert($wpdb->postmeta,array('post_id'=>9001,'meta_key'=>'_lisun_job_id','meta_value'=>(string)$reserved_job));
+$wpdb->insert($wpdb->postmeta,array('post_id'=>9001,'meta_key'=>'_lisun_group_id','meta_value'=>'77'));
+$unmaterialized_after=LISUN_AI_Writer_Job_Repository::count_unmaterialized_active_for_group(77);
+check($unmaterialized_after===0,'active job already materialized as a group post is not double-counted');
+
+// ---------- Paginated/filterable task list ----------
+$wpdb->query("TRUNCATE TABLE `{$wpdb->prefix}lisun_ai_writer_jobs`");
+$wpdb->query("TRUNCATE TABLE `{$wpdb->posts}`");
+$wpdb->query("TRUNCATE TABLE `{$wpdb->postmeta}`");
+$wpdb->insert($wpdb->posts,array('ID'=>111,'post_title'=>'Alpha Widget','post_status'=>'publish'));
+$wpdb->insert($wpdb->posts,array('ID'=>222,'post_title'=>'Beta Sensor','post_status'=>'publish'));
+$wpdb->insert($wpdb->posts,array('ID'=>333,'post_title'=>'Gamma Meter','post_status'=>'publish'));
+$failed_id=LISUN_AI_Writer_Job_Repository::enqueue(array('product_id'=>111,'language'=>'en','max_attempts'=>1));
+$queued_id=LISUN_AI_Writer_Job_Repository::enqueue(array('product_id'=>222,'language'=>'en'));
+$done_id=LISUN_AI_Writer_Job_Repository::enqueue(array('product_id'=>333,'language'=>'zh'));
+$wpdb->update($wpdb->prefix.'lisun_ai_writer_jobs',array('status'=>'failed','last_error_code'=>'old_failure'),array('id'=>$failed_id));
+$wpdb->update($wpdb->prefix.'lisun_ai_writer_jobs',array('status'=>'succeeded','active_key'=>null),array('id'=>$done_id));
+$failed_page=LISUN_AI_Writer_Job_Repository::query(array('status'=>'failed'));
+check($failed_page['total']===1&&(int)$failed_page['jobs'][0]->id===(int)$failed_id,'status filter always exposes failed task even after newer jobs');
+$search_page=LISUN_AI_Writer_Job_Repository::query(array('search'=>'Alpha'));
+check($search_page['total']===1&&(int)$search_page['jobs'][0]->id===(int)$failed_id,'product-name search finds task');
+$id_search=LISUN_AI_Writer_Job_Repository::query(array('search'=>'222'));
+check($id_search['total']===1&&(int)$id_search['jobs'][0]->id===(int)$queued_id,'numeric product ID search finds task');
+$paged=LISUN_AI_Writer_Job_Repository::query(array('page'=>2,'per_page'=>1));
+check($paged['total']===3&&$paged['pages']===3&&$paged['page']===2&&count($paged['jobs'])===1,'task list is paginated instead of truncating at 100');
+
+// ---------- Cross-connection admission lock ----------
+$second = new Test_WPDB($host,$user,$pass,$name);
+$name_method = new ReflectionMethod('LISUN_AI_Writer_Admission_Lock','name');
+@$name_method->setAccessible(true);
+$lock_name = $name_method->invoke(null);
+check(LISUN_AI_Writer_Admission_Lock::acquire(0)===true,'first connection acquires admission lock');
+$contended = $second->get_var($second->prepare('SELECT GET_LOCK(%s, 0)',$lock_name));
+check((string)$contended==='0','second DB connection cannot acquire admission lock simultaneously');
+LISUN_AI_Writer_Admission_Lock::release();
+$acquired_after_release = $second->get_var($second->prepare('SELECT GET_LOCK(%s, 0)',$lock_name));
+check((string)$acquired_after_release==='1','second connection acquires lock after first releases it');
+$second->get_var($second->prepare('SELECT RELEASE_LOCK(%s)',$lock_name));
 
 echo "\n{$tests} DB checks, {$failed} failed\n";
 exit($failed ? 1 : 0);
