@@ -479,13 +479,13 @@ smoke_check(stripos($clean, '<script') === false && stripos($clean, 'onclick') =
 $saved_global_post = isset($GLOBALS['post']) ? $GLOBALS['post'] : null;
 unset($GLOBALS['post']);
 $video = do_shortcode('[lisun_ai_video platform="youtube" id="abcDEF12345"]');
-smoke_check(strpos($video, 'class="video"') !== false && strpos($video, 'data-url="https://www.youtube.com/embed/abcDEF12345?autoplay=1"') !== false, 'YouTube shortcode renders theme click-to-play wrapper');
-smoke_check(strpos($video, '<iframe') === false && strpos($video, '<script') === false && strpos($video, 'loading="lazy"') !== false, 'video wrapper has lazy thumbnail and no direct iframe or script');
-$GLOBALS['post'] = new WP_Post((object) array('ID' => 987654, 'post_type' => 'news', 'filter' => 'raw'));
+smoke_check(strpos($video, 'class="lisun-ai-video"') !== false && strpos($video, '<iframe') !== false && strpos($video, 'youtube.com/embed/abcDEF12345?autoplay=0') !== false, 'legacy unwrapped YouTube content keeps its direct iframe fallback on generic themes');
+smoke_check(strpos($video, '<script') === false && strpos($video, 'loading="lazy"') !== false, 'legacy iframe remains lazy and contains no script');
+$GLOBALS['post'] = new WP_Post((object) array('ID' => 987654, 'post_type' => 'news', 'filter' => 'raw', 'post_content' => '<div class="lisun-ai-article"><p>Generated body</p></div>'));
 $news_video = do_shortcode('[lisun_ai_video platform="youtube" id="abcDEF12345"]');
-smoke_check(strpos($news_video, 'class="video"') !== false && strpos($news_video, 'data-url="https://www.youtube.com/embed/abcDEF12345?autoplay=1"') !== false, 'news YouTube shortcode renders theme click-to-play wrapper');
-smoke_check(strpos($news_video, 'https://i.ytimg.com/vi/abcDEF12345/sddefault.jpg') !== false && strpos($news_video, 'width="640" height="480"') !== false, 'news YouTube thumbnail uses legacy article dimensions');
-smoke_check(strpos($news_video, '<iframe') === false && strpos($news_video, '<script') === false, 'news video wrapper stores/renders no direct iframe or script');
+smoke_check(strpos($news_video, 'class="video"') !== false && strpos($news_video, 'data-url="https://www.youtube.com/embed/abcDEF12345?autoplay=1"') !== false, 'wrapped generated YouTube content renders click-to-play wrapper');
+smoke_check(strpos($news_video, 'https://i.ytimg.com/vi/abcDEF12345/sddefault.jpg') !== false && strpos($news_video, 'width="640" height="480"') !== false, 'wrapped YouTube thumbnail uses legacy article dimensions');
+smoke_check(strpos($news_video, '<iframe') === false && strpos($news_video, '<script') === false, 'wrapped video markup stores/renders no direct iframe or script');
 if ($saved_global_post !== null) {
     $GLOBALS['post'] = $saved_global_post;
 } else {

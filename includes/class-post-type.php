@@ -528,6 +528,13 @@ class LISUN_AI_Writer_Post_Type {
             $value = get_post_meta($post->ID, self::ACF_NEWS_TEXT, true);
             return is_string($value) ? $value : '';
         }
+        // The LISUN theme displays and edits standard posts through its
+        // articles-text ACF body. When that field exists, it is the canonical
+        // visible body for manual-edit fingerprinting and safe resume.
+        $theme_body = get_post_meta($post->ID, 'articles-text', true);
+        if (is_string($theme_body) && trim($theme_body) !== '') {
+            return $theme_body;
+        }
         return (string) $post->post_content;
     }
 

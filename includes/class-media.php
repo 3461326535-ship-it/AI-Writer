@@ -74,10 +74,30 @@ class LISUN_AI_Writer_Media {
             // same .video/data-url contract as its legacy articles. The
             // bundled tiny script handles clicks on themes without the LISUN
             // handler; LISUN's own detail-shared.js keeps ownership there.
+            $post_id = function_exists('get_the_ID') ? (int) get_the_ID() : 0;
+            $wrapped = false;
+            if ($post_id) {
+                $post_type = get_post_type($post_id);
+                $raw = $post_type === 'news'
+                    ? get_post_meta($post_id, 'news-text', true)
+                    : get_post_meta($post_id, 'articles-text', true);
+                if (!is_string($raw) || $raw === '') {
+                    $post = get_post($post_id);
+                    $raw = $post ? (string) $post->post_content : '';
+                }
+                $wrapped = is_string($raw) && strpos($raw, 'lisun-ai-article') !== false;
+            }
+            $theme_handles_video = function_exists('get_stylesheet') && in_array(get_stylesheet(), array('lisun'), true);
+            if ($wrapped || $theme_handles_video) {
             $embed = 'https://www.youtube.com/embed/' . rawurlencode($id) . '?autoplay=1';
             $thumbnail = 'https://i.ytimg.com/vi/' . rawurlencode($id) . '/sddefault.jpg';
             return '<div class="video" data-url="' . esc_url($embed) . '"><i class="video_play fa"></i> '
                 . '<img src="' . esc_url($thumbnail) . '" alt="video" width="640" height="480" loading="lazy" decoding="async" /></div>';
+            }
+            // Legacy generated articles predate the wrapper and may run on a
+            // theme without the LISUN handler: preserve their working iframe.
+            $src = 'https://www.youtube.com/embed/' . rawurlencode($id) . '?autoplay=0';
+            $title = __('Product video', 'lisun-ai-writer');
         } elseif ($platform === 'bilibili' && ctype_digit($id)) {
             $src = 'https://player.bilibili.com/player.html?aid=' . $id . '&page=1&autoplay=0';
             $title = __('Product video', 'lisun-ai-writer');

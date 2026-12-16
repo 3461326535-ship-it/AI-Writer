@@ -243,6 +243,8 @@ assert_true(strpos($article_css, '.lisun-ai-article ul ul {') !== false && strpo
 assert_true(strpos($article_css, '.lisun-ai-article ul ul ul {') !== false && strpos($article_css, 'list-style-type: square !important;') !== false, 'third-level generated unordered lists explicitly use square markers');
 assert_true(strpos($post_type, "wp_set_post_terms(\$post_id, array(\$model_tag), 'post_tag', true)") !== false && strpos($post_type, "get_product_model_name(\$product_id)") !== false, 'generated articles are tagged with the product model on creation');
 assert_true(strpos($post_type, 'preferred_news_term_id') !== false && strpos($post_type, "get_term_by('slug', \$slug, 'new')") !== false, 'generated news prefers the configured Technology News taxonomy term');
+assert_true(strpos($post_type, "get_post_meta(\$post->ID, 'articles-text', true)") !== false, 'theme articles-text is the canonical visible body for fingerprinting and safe retry');
+assert_true(strpos($media_php, '$theme_handles_video') !== false && strpos($media_php, 'preserve their working iframe') !== false, 'unwrapped legacy articles keep direct iframe fallback on themes without the LISUN handler');
 
 echo "\n{$tests} checks, {$failed} failed\n";
 exit($failed ? 1 : 0);
