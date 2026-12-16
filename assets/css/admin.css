@@ -1,0 +1,644 @@
+/**
+ * LISUN AI Writer — 后台样式
+ */
+
+/* ========== CSS Variables ========== */
+:root {
+    --lisun-brand:       #3b5bdb;
+    --lisun-brand-light: #e7ecff;
+    --lisun-brand-dark:  #2f4ac2;
+    --lisun-success:     #2f9e44;
+    --lisun-success-bg:  #ebfbee;
+    --lisun-error:       #c92a2a;
+    --lisun-error-bg:    #fff5f5;
+    --lisun-gray-50:     #f8f9fa;
+    --lisun-gray-100:    #f1f3f5;
+    --lisun-gray-200:    #e9ecef;
+    --lisun-gray-400:    #ced4da;
+    --lisun-gray-600:    #868e96;
+    --lisun-gray-800:    #343a40;
+    --lisun-radius:      6px;
+    --lisun-radius-lg:   10px;
+    --lisun-shadow:      0 1px 4px rgba(0,0,0,.08);
+    --lisun-shadow-md:   0 3px 12px rgba(0,0,0,.12);
+}
+
+/* ========== 页面容器 ========== */
+.lisun-ai-writer-wrap { max-width: 1200px; margin-top: 16px; }
+.lisun-ai-writer-wrap h1 {
+    font-size: 22px; font-weight: 700; color: var(--lisun-gray-800);
+    margin-bottom: 16px; display: flex; align-items: center; gap: 8px;
+}
+
+/* ========== 通用卡片 ========== */
+.lisun-card {
+    background: #fff;
+    border: 1px solid var(--lisun-gray-200);
+    border-radius: var(--lisun-radius-lg);
+    padding: 16px;
+    margin-bottom: 16px;
+    box-shadow: var(--lisun-shadow);
+}
+
+/* ========== 工具栏 ========== */
+.lisun-toolbar {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
+    background: #fff; border: 1px solid var(--lisun-gray-200);
+    border-radius: var(--lisun-radius-lg); padding: 12px 16px;
+    margin-bottom: 16px; box-shadow: var(--lisun-shadow);
+}
+.lisun-filter-form {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 8px; flex: 1;
+}
+.lisun-filter-form input[type="text"],
+.lisun-filter-form select {
+    border: 1px solid var(--lisun-gray-400); border-radius: var(--lisun-radius);
+    padding: 5px 10px; font-size: 13px; height: 32px;
+    background: #fff; transition: border-color .15s, box-shadow .15s;
+}
+.lisun-filter-form input[type="text"]:focus,
+.lisun-filter-form select:focus {
+    border-color: var(--lisun-brand); outline: none;
+    box-shadow: 0 0 0 2px var(--lisun-brand-light);
+}
+.lisun-filter-form .button {
+    border-radius: var(--lisun-radius) !important;
+    height: 32px; font-size: 13px;
+}
+.lisun-stats {
+    font-size: 12px; color: var(--lisun-gray-600); white-space: nowrap;
+    padding: 4px 12px; background: var(--lisun-gray-100);
+    border-radius: 20px; font-variant-numeric: tabular-nums;
+}
+
+/* ========== 产品表格 ========== */
+.lisun-product-table-wrap {
+    border-radius: var(--lisun-radius-lg); overflow: hidden;
+    border: 1px solid var(--lisun-gray-200);
+    box-shadow: var(--lisun-shadow);
+}
+.lisun-product-table.wp-list-table {
+    border: none !important; margin: 0; table-layout: auto !important;
+    box-shadow: none; border-collapse: separate; border-spacing: 0;
+}
+.lisun-product-table thead tr th {
+    background: var(--lisun-gray-50); color: var(--lisun-gray-600);
+    font-size: 11px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: .06em; padding: 10px 12px;
+    border-bottom: 2px solid var(--lisun-gray-200);
+}
+.lisun-product-table tbody tr { transition: background .1s; }
+.lisun-product-table tbody tr:hover { background: var(--lisun-brand-light) !important; }
+.lisun-product-table tbody td {
+    padding: 10px 12px; vertical-align: middle;
+    border-bottom: 1px solid var(--lisun-gray-100);
+    font-size: 13px; color: var(--lisun-gray-800);
+}
+.lisun-product-table tbody tr:last-child td { border-bottom: none; }
+.lisun-product-table .row-actions {
+    font-size: 12px; color: var(--lisun-gray-600); margin-top: 2px;
+    opacity: 0; transition: opacity .15s;
+}
+.lisun-product-table tr:hover .row-actions { opacity: 1; }
+.lisun-product-table .row-actions a { color: var(--lisun-brand); text-decoration: none; }
+.lisun-product-table .row-actions a:hover { text-decoration: underline; }
+.lisun-product-table code {
+    background: var(--lisun-gray-100); border: 1px solid var(--lisun-gray-200);
+    border-radius: 4px; padding: 1px 6px; font-size: 11px;
+    color: var(--lisun-gray-800); font-family: 'SF Mono', Consolas, monospace;
+}
+
+/* ========== 状态 badge ========== */
+.lisun-badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 3px 9px; border-radius: 20px;
+    font-size: 11px; font-weight: 600; white-space: nowrap;
+}
+.lisun-badge-done {
+    background: var(--lisun-success-bg); color: var(--lisun-success);
+    border: 1px solid #b2f2bb;
+}
+.lisun-badge-pending {
+    background: var(--lisun-gray-100); color: var(--lisun-gray-600);
+    border: 1px solid var(--lisun-gray-200);
+}
+
+/* ========== 生成按钮 ========== */
+.lisun-generate-btn.button.button-primary {
+    background: var(--lisun-brand) !important; border-color: var(--lisun-brand) !important;
+    color: #fff !important; border-radius: var(--lisun-radius) !important;
+    font-size: 12px !important; height: 30px !important; padding: 0 12px !important;
+    display: inline-flex !important; align-items: center !important; gap: 5px !important;
+    transition: background .15s, transform .1s, box-shadow .15s !important;
+    box-shadow: 0 1px 3px rgba(59,91,219,.25) !important;
+}
+.lisun-generate-btn.button.button-primary:hover {
+    background: var(--lisun-brand-dark) !important;
+    border-color: var(--lisun-brand-dark) !important;
+    transform: translateY(-1px);
+    box-shadow: 0 3px 8px rgba(59,91,219,.3) !important;
+}
+.lisun-generate-btn .dashicons { font-size: 14px; width: 14px; height: 14px; line-height: 1; }
+.lisun-generate-btn.generating { opacity: 0.7; pointer-events: none; }
+.lisun-generate-btn .dashicons.spin { animation: lisun-spin 1s linear infinite; }
+@keyframes lisun-spin { from {transform:rotate(0deg)} to {transform:rotate(360deg)} }
+
+.lisun-result { display: inline-block; margin-left: 6px; font-size: 12px; }
+.lisun-result.success { color: var(--lisun-success); }
+.lisun-result.error   { color: var(--lisun-error); }
+
+/* ========== 🔑 展开按钮 ========== */
+.lisun-toggle-kw.button {
+    background: transparent !important; border: 1px solid var(--lisun-gray-200) !important;
+    border-radius: var(--lisun-radius) !important; padding: 0 6px !important;
+    height: 28px !important; font-size: 14px !important;
+    transition: background .15s, border-color .15s !important;
+}
+.lisun-toggle-kw.button:hover {
+    background: var(--lisun-brand-light) !important; border-color: var(--lisun-brand) !important;
+}
+
+/* 空状态必须排在关键词行前面，让关键词行覆盖它 */
+
+/* ========== 分页 ========== */
+.tablenav { margin-top: 12px; }
+.tablenav-pages a.button, .tablenav-pages a.current.button {
+    border-radius: var(--lisun-radius) !important; min-width: 32px;
+    text-align: center; font-size: 12px !important;
+    padding: 0 8px !important; height: 28px !important; line-height: 28px !important;
+}
+.tablenav-pages a.current.button {
+    background: var(--lisun-brand) !important; border-color: var(--lisun-brand) !important;
+    color: #fff !important; pointer-events: none;
+}
+
+/* ========== 空状态 ========== */
+.lisun-product-table td[colspan],
+.lisun-log-table td[colspan] {
+    text-align: center; padding: 40px 20px !important;
+    color: var(--lisun-gray-600) !important; font-size: 14px;
+}
+/* 关键词面板（表格外独立 div，不受 table-layout 影响） */
+.lisun-kw-panel .lisun-product-kw.large-text:focus {
+    border-color: var(--lisun-brand); outline: none;
+    box-shadow: 0 0 0 2px var(--lisun-brand-light);
+}
+
+
+/* ========== 页面头部 ========== */
+.lisun-page-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin-bottom: 20px;
+}
+.lisun-page-header-left h1 { margin-bottom: 4px; }
+.lisun-page-header-left .description { color: var(--lisun-gray-600); font-size: 13px; margin: 0; }
+.lisun-page-header-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+/* ========== 统计卡片（分组页） ========== */
+.lisun-group-stats .lisun-stat-card {
+    min-width: 120px;
+    cursor: default;
+    transition: transform .15s, box-shadow .15s;
+}
+.lisun-group-stats .lisun-stat-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 16px rgba(0,0,0,.1);
+}
+
+/* ========== 新建分组卡片 ========== */
+.lisun-create-card { border-left: 4px solid var(--lisun-brand); }
+.lisun-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 16px;
+}
+.lisun-card-header h3 { margin: 0; font-size: 15px; color: var(--lisun-gray-800); }
+.lisun-card-close {
+    background: none; border: none; font-size: 22px; color: var(--lisun-gray-400);
+    cursor: pointer; line-height: 1; padding: 0; transition: color .15s;
+}
+.lisun-card-close:hover { color: var(--lisun-gray-800); }
+
+.lisun-create-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+}
+.lisun-create-field { display: flex; flex-direction: column; gap: 4px; }
+.lisun-create-field-full { grid-column: 1 / -1; }
+.lisun-create-field label {
+    font-size: 12px; font-weight: 600; color: var(--lisun-gray-600);
+    text-transform: uppercase; letter-spacing: .04em;
+}
+.lisun-create-field input {
+    border: 1px solid var(--lisun-gray-400); border-radius: var(--lisun-radius);
+    padding: 8px 12px; font-size: 14px; transition: border-color .15s, box-shadow .15s;
+    width: 100%; box-sizing: border-box;
+}
+.lisun-create-field input:focus {
+    border-color: var(--lisun-brand); outline: none;
+    box-shadow: 0 0 0 3px var(--lisun-brand-light);
+}
+.lisun-create-actions { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--lisun-gray-100); }
+.lisun-create-actions .button-hero { font-size: 14px !important; padding: 6px 24px !important; }
+
+/* ========== 分组卡片 ========== */
+.lisun-group-card {
+    padding: 0;
+    overflow: hidden;
+    border-left: 4px solid var(--lisun-gray-200);
+    transition: border-color .2s, box-shadow .2s;
+}
+.lisun-group-active { border-left-color: var(--lisun-success) !important; }
+.lisun-group-inactive { border-left-color: var(--lisun-gray-400); }
+.lisun-group-card:hover { box-shadow: var(--lisun-shadow-md); }
+
+.lisun-group-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 18px;
+    background: var(--lisun-gray-50);
+    border-bottom: 1px solid var(--lisun-gray-200);
+}
+.lisun-group-header-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+.lisun-group-header-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+/* 状态指示灯 */
+.lisun-group-status-dot {
+    width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0;
+    background: var(--lisun-gray-400); transition: background .2s;
+}
+.lisun-group-status-dot.active {
+    background: var(--lisun-success);
+    box-shadow: 0 0 6px rgba(47,158,68,.4);
+}
+
+.lisun-group-title-area { min-width: 0; }
+.lisun-group-name { font-size: 15px; font-weight: 600; color: var(--lisun-gray-800); }
+.lisun-group-desc { font-size: 12px; color: var(--lisun-gray-600); margin-left: 6px; }
+
+.lisun-group-badge {
+    display: inline-flex; align-items: center; gap: 3px;
+    font-size: 11px; font-weight: 600; padding: 3px 10px; border-radius: 20px;
+    white-space: nowrap;
+}
+.lisun-group-count-badge {
+    background: var(--lisun-brand-light); color: var(--lisun-brand-dark);
+}
+.lisun-group-schedule-badge {
+    background: #e6f7ed; color: #1b6d3a; font-family: monospace; font-size: 10px;
+}
+.lisun-group-actions { display: flex; align-items: center; gap: 4px; }
+
+/* 分组可展开主体 */
+.lisun-group-body {
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+/* ========== 分组配置双栏 ========== */
+.lisun-group-config {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 18px;
+}
+@media screen and (max-width: 900px) {
+    .lisun-group-config { grid-template-columns: 1fr; }
+}
+.lisun-config-label {
+    display: block; font-size: 11px; font-weight: 700; color: var(--lisun-gray-600);
+    text-transform: uppercase; letter-spacing: .05em; margin-bottom: 6px;
+}
+
+/* ========== 开关 toggle ========== */
+.lisun-toggle {
+    position: relative; display: inline-flex; align-items: center;
+    cursor: pointer; user-select: none;
+}
+.lisun-toggle input { display: none; }
+.lisun-toggle-slider {
+    width: 40px; height: 22px; background: var(--lisun-gray-400);
+    border-radius: 22px; position: relative; transition: background .2s;
+    flex-shrink: 0;
+}
+.lisun-toggle-slider::after {
+    content: ''; position: absolute; top: 2px; left: 2px;
+    width: 18px; height: 18px; background: #fff;
+    border-radius: 50%; transition: transform .2s; box-shadow: 0 1px 3px rgba(0,0,0,.2);
+}
+.lisun-toggle input:checked + .lisun-toggle-slider { background: var(--lisun-success); }
+.lisun-toggle input:checked + .lisun-toggle-slider::after { transform: translateX(18px); }
+
+/* ========== 调度设置 ========== */
+.lisun-schedule-section { display: flex; flex-direction: column; gap: 8px; }
+.lisun-schedule-header {
+    display: flex; align-items: center; gap: 10px;
+}
+.lisun-schedule-status { font-size: 12px; color: var(--lisun-gray-600); font-weight: 500; }
+.lisun-schedule-options {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+}
+.lisun-schedule-field {
+    display: flex; align-items: center; gap: 5px;
+    background: var(--lisun-gray-50);
+    border: 1px solid var(--lisun-gray-200);
+    border-radius: var(--lisun-radius);
+    padding: 4px 8px;
+}
+.lisun-schedule-field label {
+    font-size: 11px; font-weight: 600; color: var(--lisun-gray-600);
+    white-space: nowrap; text-transform: uppercase; letter-spacing: .03em;
+}
+.lisun-schedule-field select {
+    border: 1px solid var(--lisun-gray-400); border-radius: 3px;
+    font-size: 12px; padding: 2px 4px; height: 28px; background: #fff;
+}
+.lisun-schedule-field .small-text { width: 60px; height: 28px; font-size: 12px; }
+.lisun-field-hint { font-size: 10px; color: var(--lisun-gray-600); }
+.lisun-schedule-ai { gap: 6px; }
+.lisun-ai-params { display: flex; gap: 4px; }
+.lisun-ai-params .small-text {
+    width: 50px; height: 28px; font-size: 11px; text-align: center;
+    border: 1px solid var(--lisun-gray-400); border-radius: 3px;
+}
+.lisun-ai-params .small-text:focus {
+    border-color: var(--lisun-brand); outline: none;
+    box-shadow: 0 0 0 2px var(--lisun-brand-light);
+}
+
+/* ========== 关键词行 ========== */
+.lisun-kw-row {
+    display: flex; align-items: center; gap: 6px;
+}
+.lisun-kw-input {
+    flex: 1; border: 1px solid var(--lisun-gray-400); border-radius: var(--lisun-radius);
+    padding: 6px 10px; font-size: 13px; transition: border-color .15s;
+}
+.lisun-kw-input:focus {
+    border-color: var(--lisun-brand); outline: none;
+    box-shadow: 0 0 0 2px var(--lisun-brand-light);
+}
+.lisun-kw-result { font-size: 12px; font-weight: 500; width: 60px; }
+
+/* ========== 产品搜索 ========== */
+.lisun-product-search-wrap { position: relative; }
+.lisun-search-input-row { position: relative; }
+.lisun-product-search {
+    width: 100%; padding: 7px 12px; font-size: 13px;
+    border: 1px solid var(--lisun-gray-400); border-radius: 6px;
+    transition: border-color .15s;
+}
+.lisun-product-search:focus { border-color: var(--lisun-brand); outline: none; box-shadow: 0 0 0 2px var(--lisun-brand-light); }
+
+.lisun-search-results {
+    position: absolute;
+    top: 100%; left: 0; right: 0;
+    z-index: 100;
+    max-height: 280px;
+    overflow-y: auto;
+    background: #fff;
+    border: 1px solid var(--lisun-brand);
+    border-top: none;
+    border-radius: 0 0 var(--lisun-radius) var(--lisun-radius);
+    box-shadow: var(--lisun-shadow-md);
+    display: none;
+}
+.lisun-search-results.show { display: block; }
+
+.lisun-search-result-item {
+    padding: 8px 12px;
+    cursor: pointer;
+    border-bottom: 1px solid var(--lisun-gray-100);
+    font-size: 13px;
+    line-height: 1.4;
+    transition: background 0.1s;
+}
+.lisun-search-result-item:last-child { border-bottom: none; }
+.lisun-search-result-item:hover,
+.lisun-search-result-item.active { background: #f0f6fc; }
+.lisun-search-result-item .lisun-sr-title { font-weight: 500; color: var(--lisun-gray-800); }
+.lisun-search-result-item .lisun-sr-meta { color: var(--lisun-gray-600); font-size: 12px; margin-top: 1px; }
+.lisun-search-result-item .lisun-sr-id { color: var(--lisun-brand); margin-right: 4px; }
+.lisun-search-no-results { padding: 12px; text-align: center; color: #999; font-size: 13px; }
+
+/* ========== 已选产品标签 ========== */
+.lisun-product-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.lisun-product-tag {
+    display: inline-flex; align-items: center; gap: 4px;
+    background: #edf4fc; border: 1px solid #b8d4f0;
+    border-radius: var(--lisun-radius); padding: 3px 8px; font-size: 13px; line-height: 1.4;
+}
+.lisun-product-tag .tag-model { color: var(--lisun-gray-600); font-size: 11px; }
+.lisun-product-tag .tag-remove {
+    cursor: pointer; color: var(--lisun-error); font-weight: 700;
+    font-size: 15px; margin-left: 2px; line-height: 1; text-decoration: none;
+}
+.lisun-product-tag .tag-remove:hover { color: #b32d2e; }
+
+/* ========== 日志统计 ========== */
+.lisun-stats-row {
+    display: flex;
+    gap: 15px;
+    margin: 15px 0;
+    flex-wrap: wrap;
+}
+.lisun-stat-card {
+    background: #fff;
+    border: 1px solid var(--lisun-gray-200);
+    border-radius: var(--lisun-radius-lg);
+    padding: 15px 20px;
+    text-align: center;
+    min-width: 100px;
+    box-shadow: var(--lisun-shadow);
+}
+.lisun-stat-num { display: block; font-size: 24px; font-weight: 700; color: var(--lisun-gray-800); }
+.lisun-stat-label { font-size: 12px; color: var(--lisun-gray-600); margin-top: 4px; display: block; }
+.lisun-stat-success .lisun-stat-num { color: var(--lisun-success); }
+.lisun-stat-error .lisun-stat-num { color: var(--lisun-error); }
+
+/* ========== 日志表格 ========== */
+.lisun-log-table { border-radius: var(--lisun-radius-lg); overflow: hidden; }
+.lisun-log-table td { vertical-align: top; padding: 8px 10px; }
+.lisun-log-level { font-weight: 600; font-size: 12px; white-space: nowrap; }
+.lisun-log-debug   { background: #f9f9f9; }
+.lisun-log-info    {}
+.lisun-log-warning { background: #fcf9e8; }
+.lisun-log-error   { background: #fcf0f1; }
+.lisun-log-context {
+    font-family: monospace;
+    white-space: pre-wrap;
+    word-break: break-all;
+}
+
+/* ========== 设置页 ========== */
+.lisun-ai-writer-settings .form-table th { width: 180px; }
+
+/* ========== 分组管理详情 ========== */
+.lisun-group-products-section {
+    border-top: 1px solid var(--lisun-gray-200);
+    padding-top: 14px;
+}
+.lisun-products-header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 8px;
+}
+.lisun-products-header h4 {
+    margin: 0; font-size: 14px; color: var(--lisun-gray-800);
+    display: flex; align-items: center; gap: 8px;
+}
+.lisun-products-header h4 span { font-weight: 400; color: var(--lisun-gray-600); font-size: 12px; }
+
+.lisun-product-table-wrap { min-height: 40px; }
+.lisun-product-mini-table {
+    width: 100%; border-collapse: collapse; font-size: 13px;
+    border: 1px solid var(--lisun-gray-200); border-radius: 6px; overflow: hidden;
+}
+.lisun-product-mini-table th {
+    text-align: left; padding: 8px 12px; background: #f8f9fa; color: var(--lisun-gray-600);
+    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em;
+    border-bottom: 2px solid var(--lisun-gray-200);
+}
+.lisun-product-mini-table td {
+    padding: 8px 12px; border-bottom: 1px solid var(--lisun-gray-100); vertical-align: middle;
+}
+.lisun-product-mini-table tbody tr:last-child td { border-bottom: none; }
+.lisun-product-mini-table tbody tr:hover td { background: #f8f9ff; }
+.lisun-product-mini-table .col-id { width: 55px; color: var(--lisun-gray-600); font-family: monospace; font-size: 12px; }
+.lisun-product-mini-table .col-title a { color: var(--lisun-brand); text-decoration: none; font-weight: 500; }
+.lisun-product-mini-table .col-title a:hover { text-decoration: underline; }
+.lisun-product-mini-table .col-model { width: 130px; }
+.lisun-product-mini-table .col-model code {
+    background: var(--lisun-gray-100); border: 1px solid var(--lisun-gray-200);
+    border-radius: 4px; padding: 2px 6px; font-size: 11px; color: var(--lisun-gray-800);
+}
+.lisun-product-mini-table .col-actions { width: 155px; text-align: right; white-space: nowrap; }
+.lisun-product-mini-table .col-actions .button { font-size: 11px !important; height: 28px !important; line-height: 26px !important; padding: 0 8px !important; }
+.lisun-action-remove { color: #c92a2a !important; border-color: #ffc9c9 !important; }
+.lisun-action-remove:hover { background: #fff5f5 !important; border-color: #c92a2a !important; }
+
+.lisun-search-wrap { flex: 1; min-width: 200px; position: relative; }
+.lisun-add-btn.button-primary { white-space: nowrap; height: 38px !important; padding: 0 16px !important; }
+.lisun-add-product-row {
+    display: flex; gap: 10px; align-items: flex-start;
+    margin-top: 12px; padding-top: 12px;
+    border-top: 1px solid var(--lisun-gray-200);
+}
+.lisun-empty-products { text-align: center; padding: 20px; color: var(--lisun-gray-400); font-size: 13px; }
+.lisun-loading { text-align: center; padding: 20px; color: var(--lisun-gray-400); font-size: 13px; }
+
+/* 空状态 */
+.lisun-empty-card {
+    text-align: center; padding: 48px 24px; color: var(--lisun-gray-600);
+}
+.lisun-empty-card .lisun-empty-icon {
+    display: block; height: 54px; line-height: 54px; margin-bottom: 12px; overflow: hidden;
+}
+.lisun-empty-card .lisun-empty-icon span {
+    font-size: 46px; vertical-align: middle;
+}
+.lisun-empty-card h3 { margin: 0 0 8px; color: var(--lisun-gray-800); }
+.lisun-empty-card p { margin: 0; font-size: 14px; }
+
+/* ========== 仪表盘（v2.7.0） ========== */
+.lisun-dashboard .lisun-dashboard-stats { margin: 0 0 20px; }
+.lisun-dashboard .lisun-dashboard-stats .lisun-stat-card {
+    cursor: default; transition: transform .15s, box-shadow .15s; flex: 1; min-width: 130px;
+}
+.lisun-dashboard .lisun-dashboard-stats .lisun-stat-card:hover {
+    transform: translateY(-2px); box-shadow: 0 4px 16px rgba(0,0,0,.1);
+}
+
+.lisun-dashboard-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 16px;
+}
+@media screen and (max-width: 900px) {
+    .lisun-dashboard-grid { grid-template-columns: 1fr; }
+}
+
+.lisun-dashboard-config, .lisun-dashboard-groups, .lisun-dashboard-activity {
+    margin-bottom: 0;
+}
+.lisun-config-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+.lisun-config-table td {
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--lisun-gray-100);
+}
+.lisun-config-table td:first-child {
+    color: var(--lisun-gray-600);
+    width: 120px;
+}
+.lisun-config-table tr:last-child td { border-bottom: none; }
+
+.lisun-dashboard-groups-table {
+    width: 100%; border-collapse: collapse; font-size: 13px;
+    margin: 0;
+}
+.lisun-dashboard-groups-table thead tr {
+    background: var(--lisun-gray-50);
+}
+.lisun-dashboard-groups-table th {
+    text-align: left; padding: 8px 14px;
+    font-size: 11px; font-weight: 700; color: var(--lisun-gray-600);
+    text-transform: uppercase; letter-spacing: .04em;
+    border-bottom: 2px solid var(--lisun-gray-200);
+}
+.lisun-dashboard-groups-table td {
+    padding: 8px 14px; border-bottom: 1px solid var(--lisun-gray-100);
+    vertical-align: middle;
+}
+.lisun-dashboard-groups-table tbody tr:hover td { background: var(--lisun-brand-light); }
+.lisun-dashboard-groups-table tbody tr:last-child td { border-bottom: none; }
+
+.lisun-dashboard-logs-table {
+    width: 100%; border-collapse: collapse; font-size: 13px; margin: 0;
+}
+.lisun-dashboard-logs-table thead tr { background: var(--lisun-gray-50); }
+.lisun-dashboard-logs-table th {
+    text-align: left; padding: 8px 14px;
+    font-size: 11px; font-weight: 700; color: var(--lisun-gray-600);
+    text-transform: uppercase; letter-spacing: .04em;
+    border-bottom: 2px solid var(--lisun-gray-200);
+}
+.lisun-dashboard-logs-table td {
+    padding: 7px 14px; border-bottom: 1px solid var(--lisun-gray-100);
+    vertical-align: middle; font-size: 12px;
+}
+.lisun-dashboard-logs-table tbody tr:hover td { background: #f8f9ff; }
+.lisun-dashboard-logs-table tbody tr:last-child td { border-bottom: none; }
+
+/* ========== 响应式 ========== */
+@media screen and (max-width: 782px) {
+    .lisun-toolbar { flex-direction: column; align-items: stretch; }
+    .lisun-filter-form { flex-direction: column; }
+    .lisun-filter-form input, .lisun-filter-form select { width: 100%; }
+    .lisun-product-table th:nth-child(3),
+    .lisun-product-table td:nth-child(3) { display: none; }
+    .lisun-stats-row { flex-direction: column; }
+    .lisun-stat-card { text-align: left; }
+}

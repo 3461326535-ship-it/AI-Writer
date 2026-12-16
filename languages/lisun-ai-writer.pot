@@ -1,0 +1,807 @@
+# LISUN AI Writer — Translation Template
+# Copyright (C) 2026 LISUN Group
+# This file is distributed under the GPL v2 or later.
+msgid ""
+msgstr ""
+"Project-Id-Version: LISUN AI Writer 2.7.0\n"
+"Report-Msgid-Bugs-To: https://www.lisungroup.com\n"
+"POT-Creation-Date: 2026-06-22\n"
+"PO-Revision-Date: 2026-06-22\n"
+"Last-Translator: LISUN Group <info@lisungroup.com>\n"
+"Language-Team: LISUN Group\n"
+"Language: en\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"X-Generator: LISUN AI Writer\n"
+"X-Domain: lisun-ai-writer\n"
+
+#. Plugin Name
+msgid "LISUN AI Writer"
+msgstr ""
+
+#. Plugin Description
+msgid "读取产品数据，通过 AI 自动生成学术论文格式行业文章。支持产品分组独立调度、多 AI 提供商、SEO 元数据生成、四级日志系统，中英文双语。"
+msgstr ""
+
+#. Dashboard
+msgid "LISUN AI Writer 仪表盘"
+msgstr ""
+
+msgid "仪表盘"
+msgstr ""
+
+msgid "AI 自动生成学术论文格式行业文章"
+msgstr ""
+
+msgid "生成文章"
+msgstr ""
+
+msgid "产品总数"
+msgstr ""
+
+msgid "已生成文章"
+msgstr ""
+
+msgid "产品分组"
+msgstr ""
+
+msgid "启用/暂停调度"
+msgstr ""
+
+msgid "Token 总用量"
+msgstr ""
+
+msgid "预估成本"
+msgstr ""
+
+msgid "API 错误率"
+msgstr ""
+
+msgid "API 调用次数"
+msgstr ""
+
+msgid "当前配置"
+msgstr ""
+
+msgid "默认 AI"
+msgstr ""
+
+msgid "默认语言"
+msgstr ""
+
+msgid "发布状态"
+msgstr ""
+
+msgid "直接发布"
+msgstr ""
+
+msgid "草稿"
+msgstr ""
+
+msgid "字数范围"
+msgstr ""
+
+msgid "SEO 元数据"
+msgstr ""
+
+msgid "启用"
+msgstr ""
+
+msgid "禁用"
+msgstr ""
+
+msgid "循环策略"
+msgstr ""
+
+msgid "自动重新轮询"
+msgstr ""
+
+msgid "完成后停止"
+msgstr ""
+
+msgid "修改设置"
+msgstr ""
+
+msgid "分组概览"
+msgstr ""
+
+msgid "管理分组"
+msgstr ""
+
+msgid "暂无分组。创建分组并添加产品即可开始自动生成。"
+msgstr ""
+
+msgid "分组"
+msgstr ""
+
+msgid "产品数"
+msgstr ""
+
+msgid "调度"
+msgstr ""
+
+msgid "暂停"
+msgstr ""
+
+msgid "上次运行"
+msgstr ""
+
+msgid "最近活动"
+msgstr ""
+
+msgid "查看全部日志"
+msgstr ""
+
+msgid "暂无活动记录。"
+msgstr ""
+
+msgid "级别"
+msgstr ""
+
+msgid "时间"
+msgstr ""
+
+msgid "消息"
+msgstr ""
+
+#. Article Generator
+msgid "开始生成文章: product_id=%d, language=%s, status=%s, by=%s"
+msgstr ""
+
+msgid "产品未找到或未发布: product_id=%d"
+msgstr ""
+
+msgid "未找到产品 #%d。"
+msgstr ""
+
+msgid "API 调用失败: %s"
+msgstr ""
+
+msgid "API 调用成功: tokens=%d, title=%s"
+msgstr ""
+
+msgid "API 未返回标题，使用回退标题: %s"
+msgstr ""
+
+msgid "文章创建失败: %s"
+msgstr ""
+
+msgid "SEO 元数据生成失败: %s"
+msgstr ""
+
+msgid "SEO 元数据已生成: meta_title=%s"
+msgstr ""
+
+msgid "文章生成完成: post_id=%d, product=%s, lang=%s, elapsed=%ss"
+msgstr ""
+
+msgid "Cron: 组内产品已全部生成完毕（仅轮询已分组产品）"
+msgstr ""
+
+msgid "分组 %s 内产品已全部生成完毕，重新轮询"
+msgstr ""
+
+msgid "分组调度: group=%s, product=%s"
+msgstr ""
+
+msgid "开始批量生成: group=%s, products=%d"
+msgstr ""
+
+msgid "批量生成完成: success=%d, failed=%d, skipped=%d"
+msgstr ""
+
+#. API Providers
+msgid "DeepSeek API Key 未配置。"
+msgstr ""
+
+msgid "OpenAI API Key 未配置。"
+msgstr ""
+
+msgid "Claude API Key 未配置。"
+msgstr ""
+
+msgid "Gemini API Key 未配置。"
+msgstr ""
+
+msgid "OpenRouter API Key 未配置。"
+msgstr ""
+
+msgid "无法解析 API 响应。"
+msgstr ""
+
+msgid "API 返回空内容。"
+msgstr ""
+
+msgid "API 错误 [%d]: %s"
+msgstr ""
+
+msgid "API 请求失败：已达最大重试次数。"
+msgstr ""
+
+msgid "不支持的提供商：%s"
+msgstr ""
+
+#. Settings
+msgid "每10分钟"
+msgstr ""
+
+msgid "每30分钟"
+msgstr ""
+
+msgid "每小时"
+msgstr ""
+
+msgid "每12小时"
+msgstr ""
+
+msgid "每天"
+msgstr ""
+
+msgid "每3天"
+msgstr ""
+
+msgid "每周"
+msgstr ""
+
+msgid "设置"
+msgstr ""
+
+msgid "设置已保存。"
+msgstr ""
+
+msgid "文章类型"
+msgstr ""
+
+msgid "博客 (post)"
+msgstr ""
+
+msgid "新闻 (news)"
+msgstr ""
+
+msgid "选择 AI 生成文章的目标类型。post 使用标准博客格式（内容存入编辑器、分类用 category）；news 使用 ACF 字段（news-text / news-image）。"
+msgstr ""
+
+msgid "产品数据源"
+msgstr ""
+
+msgid "自定义文章类型 (products)"
+msgstr ""
+
+msgid "分类模式 (category)"
+msgstr ""
+
+msgid "CPT 模式：产品存储在 \"products\" 自定义文章类型中。分类模式：产品是普通 post，通过指定分类来区分。"
+msgstr ""
+
+msgid "产品分类"
+msgstr ""
+
+msgid "选择用于区分产品的分类（如 \"products\"）。该分类下的文章将被视为产品。"
+msgstr ""
+
+msgid "型号来源"
+msgstr ""
+
+msgid "自定义字段 (product-no)"
+msgstr ""
+
+msgid "标签 (post_tag)"
+msgstr ""
+
+msgid "meta：从 ACF product-no 字段读取型号。tag：从文章标签中读取第一个 tag 作为型号。"
+msgstr ""
+
+msgid "内链模式"
+msgstr ""
+
+msgid "本站链接"
+msgstr ""
+
+msgid "外站链接"
+msgstr ""
+
+msgid "本站链接：使用产品自身 URL 作为文章内链。"
+msgstr ""
+
+msgid "外站链接：使用每个产品单独配置的外部 URL（如其他站点的对应产品页）。在生成文章页面的产品列表中可设置每个产品的外链。"
+msgstr ""
+
+msgid "默认 AI 提供商"
+msgstr ""
+
+msgid "DeepSeek API Key"
+msgstr ""
+
+msgid "OpenAI API Key"
+msgstr ""
+
+msgid "Anthropic Claude API Key"
+msgstr ""
+
+msgid "Google Gemini API Key"
+msgstr ""
+
+msgid "OpenRouter API Key"
+msgstr ""
+
+msgid "一个 Key 访问 300+ 模型。支持逗号分隔多个 Key 自动轮换。"
+msgstr ""
+
+msgid "测试连接"
+msgstr ""
+
+msgid "定时调度已改为分组独立模式。请前往"
+msgstr ""
+
+msgid "产品分组"
+msgstr ""
+
+msgid "页面，在每个分组卡片内配置独立的定时生成间隔。"
+msgstr ""
+
+msgid "全局检查间隔：每10分钟（用于检查哪些分组到期）"
+msgstr ""
+
+msgid "下次全局检查: %s"
+msgstr ""
+
+msgid "立即处理到期分组"
+msgstr ""
+
+msgid "AI 参数（全局默认）"
+msgstr ""
+
+msgid "Temperature 越高越随机，Top P 控制采样范围。可在各分组内覆盖。"
+msgstr ""
+
+msgid "外部 Cron"
+msgstr ""
+
+msgid "Token（用于验证外部 Cron 请求）"
+msgstr ""
+
+msgid "留空则禁用外部 Cron"
+msgstr ""
+
+msgid "外部 Cron URL: <code>%s</code>"
+msgstr ""
+
+msgid "将以上 URL 配置到服务器的 crontab 中实现精准定时。"
+msgstr ""
+
+msgid "分组内全部产品生成完毕后，自动重新从头轮询（关闭则完成后停止）"
+msgstr ""
+
+msgid "仅在 cron_max_posts=0（不限上限）时有意义。关闭可避免无限循环消耗 API 费用。"
+msgstr ""
+
+msgid "Token 成本定价"
+msgstr ""
+
+msgid "提供商"
+msgstr ""
+
+msgid "¥ / 百万 Token"
+msgstr ""
+
+msgid "设置为 0 则不计算该提供商的成本。参考：DeepSeek ≈ ¥0.14, GPT-4o ≈ ¥10, Claude ≈ ¥21"
+msgstr ""
+
+msgid "文章生成后自动生成 SEO 元数据（Meta Title / Description / Focus Keyword），写入 Yoast SEO / Rank Math / AIOSEO 字段"
+msgstr ""
+
+msgid "每次约消耗 200-400 tokens，成本极低。"
+msgstr ""
+
+msgid "日志"
+msgstr ""
+
+msgid "启用日志（即使关闭，ERROR/WARNING 仍会写入 error_log）"
+msgstr ""
+
+msgid "保存设置"
+msgstr ""
+
+msgid "跟随全局"
+msgstr ""
+
+#. Logging
+msgid "Debug"
+msgstr ""
+
+msgid "Info"
+msgstr ""
+
+msgid "Warning"
+msgstr ""
+
+msgid "Error"
+msgstr ""
+
+msgid "生成日志"
+msgstr ""
+
+msgid "总记录"
+msgstr ""
+
+msgid "成功"
+msgstr ""
+
+msgid "失败"
+msgstr ""
+
+msgid "全部"
+msgstr ""
+
+msgid "清理 Debug 日志"
+msgstr ""
+
+msgid "详情"
+msgstr ""
+
+msgid "产品"
+msgstr ""
+
+msgid "文章"
+msgstr ""
+
+msgid "暂无日志记录。"
+msgstr ""
+
+#. Admin
+msgid "产品分组管理"
+msgstr ""
+
+msgid "创建产品分组，配置独立调度策略，AI 按分组自动生成行业文章。"
+msgstr ""
+
+msgid "新建分组"
+msgstr ""
+
+msgid "导入分组"
+msgstr ""
+
+msgid "分组总数"
+msgstr ""
+
+msgid "关联产品"
+msgstr ""
+
+msgid "已启用调度"
+msgstr ""
+
+msgid "暂无分组"
+msgstr ""
+
+msgid "点击上方「新建分组」按钮创建第一个产品分组，开始自动生成。"
+msgstr ""
+
+msgid "生成营销文章"
+msgstr ""
+
+msgid "产品名称"
+msgstr ""
+
+msgid "型号"
+msgstr ""
+
+msgid "状态"
+msgstr ""
+
+msgid "操作"
+msgstr ""
+
+msgid "查看"
+msgstr ""
+
+msgid "编辑"
+msgstr ""
+
+msgid "已生成"
+msgstr ""
+
+msgid "未生成"
+msgstr ""
+
+msgid "生成"
+msgstr ""
+
+msgid "中文"
+msgstr ""
+
+msgid "英文"
+msgstr ""
+
+msgid "所有产品"
+msgstr ""
+
+msgid "筛选"
+msgstr ""
+
+msgid "没有找到产品。"
+msgstr ""
+
+msgid "关联产品"
+msgstr ""
+
+msgid "AI语言"
+msgstr ""
+
+msgid "来源"
+msgstr ""
+
+msgid "自动"
+msgstr ""
+
+msgid "手动"
+msgstr ""
+
+#. Placeholder guide
+msgid "填写说明"
+msgstr ""
+
+msgid "系统提示词已自动处理：写作风格、学术论文格式、SEO 关键词部署（含正文不加粗关键词）、配图/视频/表格要求"
+msgstr ""
+
+msgid "自定义 Prompt 用于补充特殊要求，如：指定某个产品线的写作角度、补充行业术语、调整语气风格"
+msgstr ""
+
+msgid "自定义内容会放在产品数据之前，基础要求仍然会追加在末尾（以 --- 分隔），不会丢失"
+msgstr ""
+
+msgid "下方的占位符会被替换为对应值后再发送给 AI"
+msgstr ""
+
+msgid "可用占位符（点击插入，区分大小写）"
+msgstr ""
+
+msgid "占位符"
+msgstr ""
+
+msgid "说明"
+msgstr ""
+
+msgid "产品名称（如：EMI Test Receiver）"
+msgstr ""
+
+msgid "产品型号（如：EMI-3000）"
+msgstr ""
+
+msgid "产品大类（如：EMC Test Systems）"
+msgstr ""
+
+msgid "产品子类（如：EMI Receivers）"
+msgstr ""
+
+msgid "产品详细描述 / 技术规格"
+msgstr ""
+
+msgid "SEO 关键词（从产品/分组中读取）"
+msgstr ""
+
+msgid "产品首图 URL（正文中自动替换为图片）"
+msgstr ""
+
+msgid "产品视频嵌入 URL"
+msgstr ""
+
+msgid "产品视频缩略图 URL"
+msgstr ""
+
+msgid "产品页面链接"
+msgstr ""
+
+msgid "产品附加属性（将 xxx 替换为实际字段名）"
+msgstr ""
+
+msgid "占位符区分大小写。{{PRODUCT_IMAGE}} 或 {PhotoUrl} 无法识别。"
+msgstr ""
+
+#. AJAX / JS
+msgid "正在生成..."
+msgstr ""
+
+msgid "生成成功！"
+msgstr ""
+
+msgid "失败: "
+msgstr ""
+
+msgid "确认为该产品生成文章吗？"
+msgstr ""
+
+msgid "确认删除？此操作不可恢复。"
+msgstr ""
+
+msgid "API 连接成功！"
+msgstr ""
+
+msgid "API 连接失败: "
+msgstr ""
+
+msgid "已触发一次生成。"
+msgstr ""
+
+msgid "没有待处理产品。"
+msgstr ""
+
+msgid "分组已创建。"
+msgstr ""
+
+msgid "分组已删除。"
+msgstr ""
+
+msgid "Debug 日志已清理。"
+msgstr ""
+
+msgid "搜产品名称 / 型号 / ID..."
+msgstr ""
+
+msgid "未找到产品"
+msgstr ""
+
+msgid "搜索失败"
+msgstr ""
+
+msgid "加入分组"
+msgstr ""
+
+msgid "添加中..."
+msgstr ""
+
+msgid "保存"
+msgstr ""
+
+msgid "已保存"
+msgstr ""
+
+msgid "保存关键词"
+msgstr ""
+
+msgid "保存中..."
+msgstr ""
+
+msgid "保存调度"
+msgstr ""
+
+msgid "加载中..."
+msgstr ""
+
+msgid "加载失败"
+msgstr ""
+
+msgid "暂无产品，请搜索添加"
+msgstr ""
+
+msgid "个产品"
+msgstr ""
+
+msgid "共"
+msgstr ""
+
+msgid "个"
+msgstr ""
+
+msgid "暂无生成文章"
+msgstr ""
+
+msgid "篇"
+msgstr ""
+
+msgid "网络错误，请重试"
+msgstr ""
+
+msgid "确定将此产品移出分组？"
+msgstr ""
+
+msgid "导入成功"
+msgstr ""
+
+msgid "导入失败"
+msgstr ""
+
+msgid "已添加"
+msgstr ""
+
+msgid "已启用"
+msgstr ""
+
+msgid "已暂停"
+msgstr ""
+
+msgid "产品外站链接"
+msgstr ""
+
+msgid "产品备用视频 ID"
+msgstr ""
+
+msgid "YouTube ID 或 Bilibili aid"
+msgstr ""
+
+msgid "产品自身无视频时使用此 ID。"
+msgstr ""
+
+msgid "产品 SEO 关键词，逗号分隔"
+msgstr ""
+
+#. Cron
+msgid "外部 Cron 未启用，请在设置页配置 Token。"
+msgstr ""
+
+msgid "Token 无效。"
+msgstr ""
+
+msgid "Cron 跳过: 未配置 API Key"
+msgstr ""
+
+msgid "Cron 任务开始"
+msgstr ""
+
+msgid "Cron: 无到期分组"
+msgstr ""
+
+msgid "Cron 任务结束"
+msgstr ""
+
+msgid "Cron 完成: 处理 %d 个分组"
+msgstr ""
+
+msgid "Cron: 无到期分组"
+msgstr ""
+
+msgid "Cron 已安排 (每10分钟检查分组)"
+msgstr ""
+
+msgid "Cron 已重新安排"
+msgstr ""
+
+#. DB
+msgid "数据库表未就绪，请检查 MySQL 权限或手动执行 install.php。"
+msgstr ""
+
+msgid "分组已创建"
+msgstr ""
+
+msgid "创建失败"
+msgstr ""
+
+msgid "请将上方信息反馈给开发者。"
+msgstr ""
+
+msgid "已添加 %d 个产品到分组。"
+msgstr ""
+
+msgid "已导入分组 \"%s\"，添加 %d 个产品。"
+msgstr ""
+
+msgid "请提供 JSON 数据。"
+msgstr ""
+
+msgid "JSON 格式无效。"
+msgstr ""
+
+msgid "创建分组失败。"
+msgstr ""
+
+msgid "分组不存在。"
+msgstr ""
+
+msgid "数据库表创建失败，请检查 MySQL 权限。"
+msgstr ""
+
+msgid "该产品正在生成中，请稍候再试。"
+msgstr ""
+
+msgid "请先填写 API Key。"
+msgstr ""
+
+msgid "保存失败，请检查数据库表。"
+msgstr ""
+
+msgid "连接成功 ✓"
+msgstr ""
+
+msgid "连接失败，请检查 API Key。"
+msgstr ""
