@@ -40,7 +40,7 @@ final class LISUN_AI_Writer_Topic_Research {
 
         // Serialize reservations, not network calls. Fail closed if the counter cannot be saved.
         if (!LISUN_AI_Writer_Admission_Lock::acquire(5)) {
-            return new WP_Error('topic_busy', __('有其他任务在排队，请稍后再试。', 'lisun-ai-writer'));
+            return new WP_Error('topic_busy', __('有其他任务在排队，请稍后再试。', 'lisun-ai-writer'), array('retryable' => true));
         }
         try {
             $budget = LISUN_AI_Writer_Budget_Guard::check_budget();

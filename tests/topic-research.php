@@ -25,7 +25,8 @@ class LISUN_AI_Writer_Budget_Guard {
 }
 class LISUN_AI_Writer_Admission_Lock {
     public static $held = false;
-    public static function acquire($seconds) { self::$held = true; return true; }
+    public static $deny = false;
+    public static function acquire($seconds) { if (self::$deny) return false; self::$held = true; return true; }
     public static function release() { self::$held = false; }
 }
 class LISUN_AI_Writer_Api_Ledger {
@@ -99,5 +100,16 @@ $protected = $product; $protected['id'] = 9;
 $error = LISUN_AI_Writer_Topic_Research::discover($protected, 'en');
 t(is_wp_error($error) && $error->get_error_code() === 'topic_private_product' && !$GLOBALS['test_http_requests'], 'protected published product is rejected before any HTTP (including scheduled selections)');
 t(($GLOBALS['topic_posts_args']['post_type'] ?? '') === 'post', 'public settings accessor works with the real production post type class');
+// A short admission-lock collision must be retryable for the scheduled worker.
+update_option('lisun_aiw_topic_quota', array('day' => '2026-12-16', 'count' => 0));
+update_option(LISUN_AI_Writer_Settings::OPTION_NAME, array('openai_api_key' => 'test-key'));
+LISUN_AI_Writer_Settings::flush_cache();
+test_reset_http(array(test_http_response(200, json_encode($good))));
+$GLOBALS['test_http_requests'] = array();
+LISUN_AI_Writer_Admission_Lock::$deny = true;
+$error = LISUN_AI_Writer_Topic_Research::discover($product, 'en');
+LISUN_AI_Writer_Admission_Lock::$deny = false;
+t(is_wp_error($error) && $error->get_error_code() === 'topic_busy' && !empty($error->get_error_data()['retryable']), 'admission lock collision is marked retryable for scheduled jobs');
+t(!$GLOBALS['test_http_requests'] && !empty(get_option('lisun_aiw_topic_quota')['day']) && (get_option('lisun_aiw_topic_quota')['count'] ?? -1) === 0, 'busy research neither calls out nor consumes the daily search quota');
 echo "$checks checks, $failed failed" . PHP_EOL;
 exit($failed ? 1 : 0);
