@@ -14,6 +14,40 @@ class LISUN_AI_Writer_Media {
 
     public function __construct() {
         add_shortcode('lisun_ai_video', array($this, 'render_video_shortcode'));
+        add_action('wp_enqueue_scripts', array($this, 'enqueue_frontend_assets'));
+    }
+
+    /**
+     * Load the scoped article reset only on generated singular content.
+     * The LISUN theme has broad global heading rules, so generated articles
+     * opt into a neutral (all: revert) heading baseline instead of bare h tags.
+     */
+    public function enqueue_frontend_assets() {
+        if (!is_singular()) {
+            return;
+        }
+        $post_id = get_queried_object_id();
+        if (!$post_id) {
+            return;
+        }
+        $generated = (bool) get_post_meta($post_id, '_lisun_job_id', true);
+        $content = (string) get_post_field('post_content', $post_id);
+        if (!$generated && strpos($content, 'lisun-ai-article') === false) {
+            return;
+        }
+        wp_enqueue_style(
+            'lisun-ai-writer-article',
+            LISUN_AI_WRITER_URL . 'assets/css/article.css',
+            array(),
+            LISUN_AI_WRITER_VERSION
+        );
+        wp_enqueue_script(
+            'lisun-ai-writer-article-video',
+            LISUN_AI_WRITER_URL . 'assets/js/article-video.js',
+            array('jquery'),
+            LISUN_AI_WRITER_VERSION,
+            true
+        );
     }
 
     public static function build_video_shortcode($platform, $video_id) {
@@ -36,8 +70,14 @@ class LISUN_AI_Writer_Media {
         $src = '';
 
         if ($platform === 'youtube' && preg_match('/^[A-Za-z0-9_-]{6,20}$/', $id)) {
-            $src = 'https://www.youtube.com/embed/' . rawurlencode($id) . '?autoplay=0';
-            $title = __('Product video', 'lisun-ai-writer');
+            // The LISUN news template uses click-to-play thumbnails with the
+            // same .video/data-url contract as its legacy articles. The
+            // bundled tiny script handles clicks on themes without the LISUN
+            // handler; LISUN's own detail-shared.js keeps ownership there.
+            $embed = 'https://www.youtube.com/embed/' . rawurlencode($id) . '?autoplay=1';
+            $thumbnail = 'https://i.ytimg.com/vi/' . rawurlencode($id) . '/sddefault.jpg';
+            return '<div class="video" data-url="' . esc_url($embed) . '"><i class="video_play fa"></i> '
+                . '<img src="' . esc_url($thumbnail) . '" alt="video" width="640" height="480" loading="lazy" decoding="async" /></div>';
         } elseif ($platform === 'bilibili' && ctype_digit($id)) {
             $src = 'https://player.bilibili.com/player.html?aid=' . $id . '&page=1&autoplay=0';
             $title = __('Product video', 'lisun-ai-writer');
@@ -66,10 +106,11 @@ class LISUN_AI_Writer_Media {
             ? (new LISUN_AI_Writer_Product_Fetcher())->get_product_image_id((int) $product['id'])
             : 0;
         if ($attachment_id) {
-            $img_html = wp_get_attachment_image($attachment_id, 'large', false, array(
-                'alt'     => $alt,
-                'loading' => 'lazy',
+            $img_html = wp_get_attachment_image($attachment_id, 'medium', false, array(
+                'alt'      => $alt,
+                'loading'  => 'lazy',
                 'decoding' => 'async',
+                'class'    => 'wp-image-' . (int) $attachment_id . ' size-medium',
             ));
         }
 
@@ -80,6 +121,17 @@ class LISUN_AI_Writer_Media {
 
         if (!$img_html) {
             return '';
+        }
+
+        if ($attachment_id) {
+            // Match the classic caption block already used throughout the
+            // LISUN news archive: centered 400px medium image, 410px wrapper,
+            // linked to the product page with a red caption.
+            $product_url = !empty($product['id']) ? get_permalink((int) $product['id']) : '';
+            $image_html = $product_url ? '<a href="' . esc_url($product_url) . '">' . $img_html . '</a>' : $img_html;
+            return '<div class="wp-caption aligncenter" id="attachment_' . (int) $attachment_id . '" style="width: 410px">'
+                . $image_html
+                . '<p class="wp-caption-text"><span style="color: #ff0000;">' . esc_html($alt) . '</span></p></div>';
         }
 
         return '<figure class="lisun-ai-product-figure">' . $img_html

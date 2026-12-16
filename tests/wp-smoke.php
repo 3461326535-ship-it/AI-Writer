@@ -476,9 +476,21 @@ smoke_check(is_array($available_for_b) && (int) ($available_for_b['id'] ?? 0) ==
 $dirty = '<h2>Heading</h2><p onclick="evil()">Body</p><script>alert(1)</script><a href="javascript:alert(1)">bad</a>';
 $clean = LISUN_AI_Writer_Content_Validator::sanitize_html($dirty);
 smoke_check(stripos($clean, '<script') === false && stripos($clean, 'onclick') === false && stripos($clean, 'javascript:') === false, 'real wp_kses strips executable HTML');
+$saved_global_post = isset($GLOBALS['post']) ? $GLOBALS['post'] : null;
+unset($GLOBALS['post']);
 $video = do_shortcode('[lisun_ai_video platform="youtube" id="abcDEF12345"]');
-smoke_check(strpos($video, '<iframe') !== false && strpos($video, 'youtube.com/embed/abcDEF12345') !== false, 'video shortcode renders an iframe');
-smoke_check(strpos($video, '<script') === false && strpos($video, 'loading="lazy"') !== false, 'video shortcode has lazy iframe and no inline script');
+smoke_check(strpos($video, 'class="video"') !== false && strpos($video, 'data-url="https://www.youtube.com/embed/abcDEF12345?autoplay=1"') !== false, 'YouTube shortcode renders theme click-to-play wrapper');
+smoke_check(strpos($video, '<iframe') === false && strpos($video, '<script') === false && strpos($video, 'loading="lazy"') !== false, 'video wrapper has lazy thumbnail and no direct iframe or script');
+$GLOBALS['post'] = new WP_Post((object) array('ID' => 987654, 'post_type' => 'news', 'filter' => 'raw'));
+$news_video = do_shortcode('[lisun_ai_video platform="youtube" id="abcDEF12345"]');
+smoke_check(strpos($news_video, 'class="video"') !== false && strpos($news_video, 'data-url="https://www.youtube.com/embed/abcDEF12345?autoplay=1"') !== false, 'news YouTube shortcode renders theme click-to-play wrapper');
+smoke_check(strpos($news_video, 'https://i.ytimg.com/vi/abcDEF12345/sddefault.jpg') !== false && strpos($news_video, 'width="640" height="480"') !== false, 'news YouTube thumbnail uses legacy article dimensions');
+smoke_check(strpos($news_video, '<iframe') === false && strpos($news_video, '<script') === false, 'news video wrapper stores/renders no direct iframe or script');
+if ($saved_global_post !== null) {
+    $GLOBALS['post'] = $saved_global_post;
+} else {
+    unset($GLOBALS['post']);
+}
 
 echo "\n{$tests} WordPress smoke checks, {$failed} failed\n";
 exit($failed ? 1 : 0);

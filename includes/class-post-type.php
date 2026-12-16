@@ -271,6 +271,9 @@ class LISUN_AI_Writer_Post_Type {
         if ($focus_keyword && $product_url) {
             $content = self::add_internal_links($content, $focus_keyword, $product_url);
         }
+        if (strpos($content, 'class="lisun-ai-article"') === false) {
+            $content = '<div class="lisun-ai-article">' . $content . '</div>';
+        }
 
         // 2. 先写草稿并立即带任务追踪 meta；重试时复用同一篇草稿，避免崩溃窗口重复建稿。
         $post_data = array(
@@ -603,7 +606,7 @@ class LISUN_AI_Writer_Post_Type {
      * existing link, headings, code, captions and non-content elements is
      * skipped so nested/invalid anchors are impossible.
      */
-    private static function add_internal_links($html, $keyword, $url) {
+    public static function add_internal_links($html, $keyword, $url) {
         $keyword = trim(wp_strip_all_tags((string) $keyword));
         $url = esc_url_raw($url);
         if ($keyword === '' || $url === '' || !class_exists('DOMDocument')) {
@@ -620,19 +623,20 @@ class LISUN_AI_Writer_Post_Type {
         }
 
         $xpath = new DOMXPath($doc);
-        $nodes = $xpath->query('//body//text()[not(ancestor::a) and not(ancestor::h1) and not(ancestor::h2) and not(ancestor::h3) and not(ancestor::h4) and not(ancestor::code) and not(ancestor::pre) and not(ancestor::figcaption) and not(ancestor::script) and not(ancestor::style)]');
+        $nodes = $xpath->query('//body//text()[not(ancestor::a) and not(ancestor::h1) and not(ancestor::h2) and not(ancestor::h3) and not(ancestor::h4) and not(ancestor::code) and not(ancestor::pre) and not(ancestor::figcaption) and not(ancestor::*[contains(@class,"wp-caption-text")]) and not(ancestor::script) and not(ancestor::style)]');
         $linked = false;
 
         if ($nodes) {
             foreach ($nodes as $node) {
                 $text = $node->nodeValue;
-                $pos = stripos($text, $keyword);
-                if ($pos === false) {
+                $span = self::find_keyword_span($text, $keyword);
+                if ($span === null) {
                     continue;
                 }
+                $pos = $span[0];
                 $before = substr($text, 0, $pos);
-                $matched = substr($text, $pos, strlen($keyword));
-                $after = substr($text, $pos + strlen($keyword));
+                $matched = substr($text, $pos, $span[1]);
+                $after = substr($text, $pos + $span[1]);
 
                 $link = $doc->createElement('a');
                 $link->setAttribute('href', $url);
@@ -667,5 +671,30 @@ class LISUN_AI_Writer_Post_Type {
         libxml_clear_errors();
         libxml_use_internal_errors($previous);
         return $output;
+    }
+
+    /**
+     * Exact case-insensitive match first; then tolerate optional whitespace
+     * between keyword characters (for example "便携式X射线光谱仪" in prose
+     * written as "便携式 X 射线光谱仪").
+     *
+     * @return array{0:int,1:int}|null Byte offset and byte length.
+     */
+    private static function find_keyword_span($text, $keyword) {
+        $pos = stripos($text, $keyword);
+        if ($pos !== false) {
+            return array($pos, strlen($keyword));
+        }
+        $chars = preg_split('//u', $keyword, -1, PREG_SPLIT_NO_EMPTY);
+        if (!$chars) {
+            return null;
+        }
+        $pattern = '/' . implode('\s*', array_map(function ($char) {
+            return preg_quote($char, '/');
+        }, $chars)) . '/iu';
+        if (preg_match($pattern, $text, $match, PREG_OFFSET_CAPTURE)) {
+            return array($match[0][1], strlen($match[0][0]));
+        }
+        return null;
     }
 }

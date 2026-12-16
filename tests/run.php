@@ -105,6 +105,12 @@ assert_same(1, substr_count($out, 'lisun-ai-product-link'), 'one contextual inte
 assert_same(2, substr_count($out, '<a '), 'existing anchor preserved and exactly one new link added');
 assert_true(strpos($out, '<a href="https://example.test/old"><a') === false && strpos($out, 'lisun-ai-product-link"><a') === false, 'no nested anchors');
 assert_true(strpos($out, '<h2>test widget</h2>') !== false, 'heading left untouched');
+$spaced_html = '<div class="lisun-ai-article"><h2>便携式X射线光谱仪标题</h2><p>这款便携式 X 射线光谱仪适用于现场检测。</p><div class="wp-caption"><p class="wp-caption-text">便携式X射线光谱仪说明</p></div></div>';
+$spaced_out = LISUN_AI_Writer_Post_Type::add_internal_links($spaced_html, '便携式X射线光谱仪', 'https://example.test/product-cn');
+assert_same(1, substr_count($spaced_out, 'lisun-ai-product-link'), 'whitespace-tolerant keyword match inserts one contextual link');
+assert_true(strpos($spaced_out, '<a href="https://example.test/product-cn" class="lisun-ai-product-link">便携式 X 射线光谱仪</a>') !== false, 'inserted Chinese link preserves the visible spacing from the article text');
+assert_true(strpos($spaced_out, '<h2>便携式X射线光谱仪标题</h2>') !== false, 'whitespace fallback still leaves headings untouched');
+assert_true(strpos($spaced_out, '<p class="wp-caption-text">便携式X射线光谱仪说明</p>') !== false, 'media caption text is not turned into an inline keyword link');
 
 // ---------- Provider key rotation ----------
 class Test_AI_Provider extends LISUN_AI_Writer_AI_Provider {
@@ -215,6 +221,15 @@ assert_same('field_theme_seo_title', $acf_updates[0]['key'] ?? null, 'theme ACF 
 assert_same(4242, $acf_updates[0]['post_id'] ?? null, 'theme ACF sync targets the generated post');
 assert_true(strpos($post_type, "update_theme_acf_field('articles-text', \$content, \$post_id)") !== false, 'standard post content is mirrored to the theme articles-text ACF field when present');
 assert_true(strpos($post_type, "update_theme_acf_field('articles-image', (int) \$image_id, \$post_id)") !== false, 'standard post cover is mirrored to the theme articles-image ACF field when present');
+assert_true(strpos($post_type, 'class="lisun-ai-article"') !== false, 'generated article HTML is wrapped in its isolated presentation scope');
+$media_php = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-media.php');
+assert_true(strpos($media_php, "wp_get_attachment_image(\$attachment_id, 'medium'") !== false, 'generated product image uses the theme archive medium size');
+assert_true(strpos($media_php, "class=\"wp-caption aligncenter\"") !== false && strpos($media_php, 'style="width: 410px"') !== false, 'generated image uses legacy centered caption geometry');
+assert_true(strpos($media_php, "class=\"video\" data-url=") !== false && strpos($media_php, 'sddefault.jpg') !== false, 'YouTube video renders the theme click-to-play thumbnail contract');
+$article_video_js = file_get_contents(LISUN_AI_WRITER_DIR . 'assets/js/article-video.js');
+assert_true(strpos($article_video_js, '.lisun-ai-article .video[data-url]') !== false && strpos($article_video_js, "closest('.news_detail_tabs')") !== false, 'fallback click-to-play script skips the LISUN theme container it must not double-bind');
+$article_css = file_get_contents(LISUN_AI_WRITER_DIR . 'assets/css/article.css');
+assert_true(strpos($article_css, 'all: revert !important') !== false, 'generated heading styles are isolated with an all-revert reset');
 
 echo "\n{$tests} checks, {$failed} failed\n";
 exit($failed ? 1 : 0);

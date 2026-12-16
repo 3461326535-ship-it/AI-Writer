@@ -69,6 +69,20 @@ class LISUN_AI_Writer_Article_Generator {
 
         $all_keywords = array_values(array_unique(array_filter($all_keywords, 'strlen')));
         if (!$all_keywords) {
+            // Manual generation often has no product/group keyword yet. Use
+            // the first segment of the product title so the prompt and the
+            // deterministic product link still have a usable target phrase.
+            $title = html_entity_decode(wp_strip_all_tags((string) get_the_title((int) $product_id)), ENT_QUOTES, 'UTF-8');
+            $parts = preg_split('/\s*[|｜]\s*/u', $title);
+            foreach ((array) $parts as $part) {
+                $part = trim((string) $part);
+                if ($part !== '') {
+                    $all_keywords[] = $part;
+                    break;
+                }
+            }
+        }
+        if (!$all_keywords) {
             return '';
         }
 

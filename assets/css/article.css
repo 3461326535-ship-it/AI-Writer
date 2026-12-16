@@ -1,0 +1,32 @@
+/*
+ * Generated article presentation reset.
+ * The theme's global heading rules leak into article bodies; isolate only
+ * plugin-generated content and restore browser-default headings there.
+ */
+.lisun-ai-article h1,
+.lisun-ai-article h2,
+.lisun-ai-article h3,
+.lisun-ai-article h4,
+.lisun-ai-article h5,
+.lisun-ai-article h6 {
+    all: revert !important;
+}
+
+.lisun-ai-article::after {
+    content: "";
+    display: block;
+    clear: both;
+}
+
+.lisun-ai-article .lisun-ai-video {
+    clear: both;
+    margin: 20px auto;
+    max-width: 640px;
+}
+
+.lisun-ai-article .lisun-ai-video iframe {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    border: 0;
+}
