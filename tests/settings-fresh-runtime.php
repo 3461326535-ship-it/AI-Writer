@@ -25,6 +25,11 @@ function wp_cache_delete($key, $group = '') {
     }
     return true;
 }
+function __($message, $domain) { return $message; }
+define('MINUTE_IN_SECONDS', 60);
+define('HOUR_IN_SECONDS', 3600);
+define('DAY_IN_SECONDS', 86400);
+define('WEEK_IN_SECONDS', 604800);
 require dirname(__DIR__) . '/includes/class-settings.php';
 $checks = $failed = 0;
 function chk($condition, $name) {
@@ -41,5 +46,22 @@ $GLOBALS['persistent_options']['lisun_ai_writer_settings']['target_post_type'] =
 $runtime = LISUN_AI_Writer_Settings::fresh_runtime();
 chk($runtime['worker_enabled'] === false && $runtime['target_post_type'] === 'news', 'real Settings::fresh_runtime reloads worker switch and target type outside request option cache');
 chk($request_settings->get('worker_enabled') === false && LISUN_AI_Writer_Settings::get_active_post_type() === 'news', 'real Settings class remains fresh after the reload (no stale static/local cache)');
+$request_settings->set_all(array(
+    'worker_enabled' => true, 'enable_logging' => true, 'auto_restart_after_complete' => true,
+    'external_cron_token_hash' => 'sentinel', 'daily_job_limit' => 50,
+));
+$request_settings->save_from_post(array(
+    'default_language' => 'en', 'external_cron_token_clear' => '1', 'daily_job_limit' => 0,
+), 'writing');
+$values = $request_settings->get_all();
+chk($values['worker_enabled'] && $values['enable_logging'] && $values['auto_restart_after_complete'],
+    'saving writing defaults preserves unrelated switches');
+chk($values['external_cron_token_hash'] === 'sentinel' && $values['daily_job_limit'] === 50,
+    'cross-section fields cannot change the cron secret or budget');
+chk(!$values['seo_metadata_enabled'] && $values['default_language'] === 'en',
+    'an omitted checkbox in the active section is unchecked');
+$request_settings->save_from_post(array('enable_logging' => '1'), 'advanced');
+chk(!$request_settings->get('worker_enabled') && $request_settings->get('auto_restart_after_complete'),
+    'pausing the worker does not turn off group cycling');
 echo "$checks checks, $failed failed" . PHP_EOL;
 exit($failed ? 1 : 0);

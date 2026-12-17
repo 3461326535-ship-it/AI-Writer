@@ -11,14 +11,21 @@ jQuery(document).ready(function ($) {
     var ajaxNonce = (window.LISUN_AI_Writer && window.LISUN_AI_Writer.nonce) || '';
     var i18n = window.LISUN_AI_Writer && window.LISUN_AI_Writer.i18n ? window.LISUN_AI_Writer.i18n : {};
 
+    $('.aiw-workflow select').on('change', function () {
+        var publishing = this.value === 'web_publish';
+        $(this).closest('form').find('.aiw-confirm').toggle(publishing)
+            .find('input').prop('required', publishing).prop('checked', false);
+    }).trigger('change');
+
     // ==================== 生成文章 ====================
     $('.lisun-generate-btn').on('click', function () {
         var $btn = $(this);
         var productId = $btn.data('product-id');
-        var language  = $btn.data('language');
-        var $result   = $('#result-' + productId);
+        var language = $('.lisun-filter-form select[name=lang]').val() || $btn.data('language');
+        var $result = $btn.siblings('.lisun-result');
+        var keyword = $btn.attr('data-keyword') || $btn.siblings('.aiw-keyword').val() || '';
         var processed = (window.LISUN_PROCESSED_IDS || []).map(Number);
-        var already = processed.indexOf(Number(productId)) !== -1;
+        var already = language === $btn.data('language') && processed.indexOf(Number(productId)) !== -1;
         var force = false;
 
         if (already) {
@@ -40,12 +47,17 @@ jQuery(document).ready(function ($) {
                 data: {
                     action: 'lisun_generate_article',
                     nonce: ajaxNonce,
-                    product_id: productId, language: language, force: sendForce ? 1 : 0
+                    product_id: productId, language: language, keyword: keyword, force: sendForce ? 1 : 0
                 },
                 success: function (resp) {
+                    if (resp.success && resp.data.existing && keyword) {
+                        $result.addClass('error').text(i18n.existing_keyword);
+                        $btn.removeClass('generating').prop('disabled', false).find('.dashicons').removeClass('spin');
+                        return;
+                    }
                     if (resp.success) {
                         $result.removeClass('success error').html('<em>' + (i18n.queued || 'Queued...') + '</em>');
-                        pollJob(resp.data.job_id, productId, $result, $btn, 0);
+                        pollJob(resp.data.job_id, productId, $result, $btn, 0, language);
                     } else {
                         $result.addClass('error').text((i18n.error || 'Error: ') + (resp.data && resp.data.message || ''));
                         $btn.removeClass('generating').find('.dashicons').removeClass('spin');
@@ -71,7 +83,7 @@ jQuery(document).ready(function ($) {
         sendGenerate(force);
     });
 
-    function pollJob(jobId, productId, $result, $btn, attempts) {
+    function pollJob(jobId, productId, $result, $btn, attempts, language) {
         if (!jobId) {
             $result.addClass('error').text(i18n.job_missing || 'Missing job id');
             $btn.removeClass('generating').find('.dashicons').removeClass('spin');
@@ -97,11 +109,13 @@ jQuery(document).ready(function ($) {
                         '<a href="' + d.edit_url + '" target="_blank" class="button button-small">' + (i18n.edit_article || 'Edit') + '</a>' +
                         '<a href="' + d.view_url + '" target="_blank" class="button button-small">' + (i18n.view_article || 'View') + '</a>'
                     );
-                    $('#product-row-' + productId).find('.lisun-badge')
-                        .removeClass('lisun-badge-pending').addClass('lisun-badge-done')
-                        .html('✓ ' + (i18n.success || 'Done').replace('！', ''));
-                    if (window.LISUN_PROCESSED_IDS && window.LISUN_PROCESSED_IDS.map(Number).indexOf(Number(productId)) === -1) {
-                        window.LISUN_PROCESSED_IDS.push(Number(productId));
+                    if ($btn.data('language') === language) {
+                        $('#product-row-' + productId).find('.lisun-badge')
+                            .removeClass('lisun-badge-pending').addClass('lisun-badge-done')
+                            .html('✓ ' + (i18n.success || 'Done').replace('！', ''));
+                        if (window.LISUN_PROCESSED_IDS && window.LISUN_PROCESSED_IDS.map(Number).indexOf(Number(productId)) === -1) {
+                            window.LISUN_PROCESSED_IDS.push(Number(productId));
+                        }
                     }
                     $btn.removeClass('generating').find('.dashicons').removeClass('spin');
                     $btn.prop('disabled', false);
@@ -112,12 +126,12 @@ jQuery(document).ready(function ($) {
                 } else {
                     var label = d.status === 'retry_wait' ? (i18n.retrying || 'Retry scheduled...') : (i18n.queued || 'Queued...');
                     $result.removeClass('success error').html('<em>' + label + '</em>');
-                    setTimeout(function () { pollJob(jobId, productId, $result, $btn, attempts + 1); }, 2500);
+                    setTimeout(function () { pollJob(jobId, productId, $result, $btn, attempts + 1, language); }, 2500);
                 }
             },
             error: function () {
                 if (attempts < 120) {
-                    setTimeout(function () { pollJob(jobId, productId, $result, $btn, attempts + 1); }, 4000);
+                    setTimeout(function () { pollJob(jobId, productId, $result, $btn, attempts + 1, language); }, 4000);
                 } else {
                     $result.addClass('error').text(i18n.network_error || 'Network error');
                     $btn.removeClass('generating').find('.dashicons').removeClass('spin');
@@ -527,6 +541,11 @@ jQuery(document).ready(function ($) {
     $(document).on('change', '.lisun-cron-toggle', function() {
         var gid = $(this).data('group-id');
         var checked = $(this).is(':checked');
+        var savedMode = $(this).closest('.lisun-group-card').find('.aiw-workflow option[selected]').val();
+        if (checked && savedMode === 'web_publish' && !confirm(i18n.confirm_resume_publish)) {
+            this.checked = false;
+            return;
+        }
         $('#schedule-section-' + gid + ' .lisun-schedule-options').toggle(checked);
         autoSaveSchedule(gid);
     });
@@ -541,58 +560,6 @@ jQuery(document).ready(function ($) {
 
     function autoSaveSchedule(gid) {
         saveSchedule(gid, false);
-    }
-
-    function saveSchedule(gid, showAlert) {
-        var $section = $('#schedule-section-' + gid);
-        var enabled  = $section.find('.lisun-cron-toggle').is(':checked') ? 1 : 0;
-        var interval = $section.find('.lisun-cron-interval').val();
-        var maxPosts = parseInt($section.find('.lisun-cron-max-posts').val()) || 0;
-        var aiTemp   = $section.find('.lisun-ai-temp').val();
-        var aiTopP   = $section.find('.lisun-ai-topp').val();
-        var aiMaxTk  = $section.find('.lisun-ai-maxtk').val();
-        var $status  = $('#schedule-status-' + gid);
-        var $btn     = $section.find('.lisun-save-schedule');
-
-        $btn.prop('disabled', true).text(i18n.saving || '保存中...');
-
-        $.ajax({
-            url: ajaxUrl,
-            type: 'POST',
-            dataType: 'json',
-            data: {
-                action: 'lisun_save_group_schedule',
-                nonce: ajaxNonce,
-                group_id: gid,
-                cron_enabled: enabled,
-                cron_interval: interval,
-                cron_max_posts: maxPosts,
-                ai_temperature: aiTemp || '',
-                ai_top_p: aiTopP || '',
-                ai_max_tokens: aiMaxTk || ''
-            },
-            success: function(resp) {
-                if (resp.success) {
-                    $btn.prop('disabled', false).text('💾 ' + (i18n.save_schedule || '保存调度'));
-                    $status.css('color', '#40c057');
-                    if (enabled) {
-                        $status.text('✅ ' + (i18n.saved || '已保存') + (resp.data && resp.data.msg ? ' — ' + resp.data.msg : ''));
-                    } else {
-                        $status.text(i18n.schedule_paused || '已暂停');
-                        $status.css('color', '#868e96');
-                    }
-                } else {
-                    $btn.prop('disabled', false).text('💾 ' + (i18n.save_schedule || '保存调度'));
-                    $status.css('color', '#e74c3c').text(i18n.save_failed || '保存失败');
-                    if (showAlert) alert((i18n.save_failed || '保存失败') + ': ' + (resp.data && resp.data.message || (i18n.unknown_error || '未知错误')));
-                }
-            },
-            error: function() {
-                $btn.prop('disabled', false).text('💾 ' + (i18n.save_schedule || '保存调度'));
-                $status.css('color', '#e74c3c').text(i18n.network_error || '网络错误');
-                if (showAlert) alert(i18n.network_error || '网络错误，请重试');
-            }
-        });
     }
 
     // ==================== 删除分组 ====================
@@ -648,9 +615,7 @@ jQuery(document).ready(function ($) {
         autoSaveSchedule(gid);
     });
 
-    // Save schedule now also includes ai_model from the select
-    function saveScheduleWithModel(gid, showAlert) {
-        // Override ai_model from the select element
+    function saveSchedule(gid, showAlert) {
         var $section = $('#schedule-section-' + gid);
         var enabled  = $section.find('.lisun-cron-toggle').is(':checked') ? 1 : 0;
         var interval = $section.find('.lisun-cron-interval').val();
@@ -705,12 +670,6 @@ jQuery(document).ready(function ($) {
             }
         });
     }
-
-    // Override saveSchedule to use saveScheduleWithModel
-    var origSaveSchedule = saveSchedule;
-    saveSchedule = function(gid, showAlert) {
-        saveScheduleWithModel(gid, showAlert);
-    };
 
     // ==================== 已生成文章列表 ====================
     $(document).on('click', '.lisun-load-articles', function() {

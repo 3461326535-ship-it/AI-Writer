@@ -20,7 +20,8 @@ $status = $status ?? $current_status ?? 'draft';
 ?>
 
 <div class="wrap lisun-ai-writer-wrap">
-    <h1><?php esc_html_e('生成营销文章', 'lisun-ai-writer'); ?></h1>
+    <h1><?php esc_html_e('文章创作', 'lisun-ai-writer'); ?></h1>
+    <?php LISUN_AI_Writer_Admin_Pages::creation_tabs('products'); ?>
 
     <!-- 筛选栏 -->
     <div class="lisun-toolbar">
@@ -40,7 +41,7 @@ $status = $status ?? $current_status ?? 'draft';
                 <option value="zh" <?php selected($lang, 'zh'); ?>><?php esc_html_e('中文', 'lisun-ai-writer'); ?></option>
                 <option value="en" <?php selected($lang, 'en'); ?>><?php esc_html_e('英文', 'lisun-ai-writer'); ?></option>
             </select>
-            <span class="description"><?php esc_html_e('生成结果仅进入待审草稿', 'lisun-ai-writer'); ?></span>
+            <span class="description"><?php esc_html_e('手动生成仅保存草稿，留空沿用已有关键词', 'lisun-ai-writer'); ?></span>
             <button type="submit" class="button"><?php esc_html_e('筛选', 'lisun-ai-writer'); ?></button>
         </form>
         <div class="lisun-stats">
@@ -57,7 +58,7 @@ $status = $status ?? $current_status ?? 'draft';
                 <th><?php esc_html_e('产品名称', 'lisun-ai-writer'); ?></th>
                 <th style="width:110px"><?php esc_html_e('型号', 'lisun-ai-writer'); ?></th>
                 <th style="width:90px"><?php esc_html_e('状态', 'lisun-ai-writer'); ?></th>
-                <th style="width:170px"><?php esc_html_e('操作', 'lisun-ai-writer'); ?></th>
+                <th style="width:235px"><?php esc_html_e('操作', 'lisun-ai-writer'); ?></th>
                 <th style="width:44px"></th>
             </tr>
         </thead>
@@ -84,6 +85,9 @@ $status = $status ?? $current_status ?? 'draft';
                             <?php endif; ?>
                         </td>
                         <td>
+                            <input class="aiw-keyword" type="text" maxlength="100"
+                                   aria-label="<?php esc_attr_e('仅本次使用的关键词', 'lisun-ai-writer'); ?>"
+                                   placeholder="<?php esc_attr_e('关键词（可选）', 'lisun-ai-writer'); ?>">
                             <button class="button button-primary lisun-generate-btn"
                                     data-product-id="<?php echo esc_attr($product['id']); ?>"
                                     data-language="<?php echo esc_attr($lang); ?>"
