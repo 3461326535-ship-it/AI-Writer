@@ -153,6 +153,11 @@ final class LISUN_AI_Writer_Scheduled_Topics {
             if (!LISUN_AI_Writer_Job_Repository::owns_lease((int) $job->id, $owner)) {
                 return new WP_Error('lease_lost', __('租约失效，未发布。', 'lisun-ai-writer'));
             }
+            // The writer primed post/meta caches earlier in this request. An
+            // editor may have changed the draft while SEO generation was in
+            // flight, so drop both caches before reading final status/hashes.
+            self::refresh_publication_post_cache((int) $post_id);
+            self::refresh_publication_post_cache((int) $job->product_id);
             $runtime = LISUN_AI_Writer_Settings::fresh_runtime();
             $settings = new LISUN_AI_Writer_Settings();
             $worker_enabled = !empty($runtime['worker_enabled']);
@@ -203,6 +208,20 @@ final class LISUN_AI_Writer_Scheduled_Topics {
             return 'publish';
         } finally {
             LISUN_AI_Writer_Admission_Lock::release();
+        }
+    }
+
+    private static function refresh_publication_post_cache($post_id) {
+        $post_id = (int) $post_id;
+        if ($post_id <= 0) {
+            return;
+        }
+        if (function_exists('clean_post_cache')) {
+            clean_post_cache($post_id);
+        }
+        if (function_exists('wp_cache_delete')) {
+            wp_cache_delete($post_id, 'posts');
+            wp_cache_delete($post_id, 'post_meta');
         }
     }
 }
