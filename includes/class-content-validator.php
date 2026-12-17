@@ -213,9 +213,16 @@ class LISUN_AI_Writer_Content_Validator {
             if (stripos($text, 'http') === false && stripos($text, 'www.') === false && stripos($text, 'doi') === false && strpos($text, '10.') === false) {
                 continue;
             }
-            $clean = preg_replace('~\s*(?:https?://|www\.)[^\s<]+~iu', '', $text);
-            $clean = preg_replace('~\s*\bdoi\s*:?\s*10\.\d{4,9}/[^\s<]+~iu', '', $clean);
-            $clean = preg_replace('~\s*\b10\.\d{4,9}/[^\s<]+~iu', '', $clean);
+            // URLs/DOIs contain ASCII URL characters. Stop before CJK prose and
+            // full-width sentence punctuation instead of consuming every
+            // non-whitespace character (which deleted Chinese sentences after
+            // a bare URL with no space between them).
+            $clean = preg_replace_callback('~(?:https?://|www\.)[A-Za-z0-9._\~:/?#\[\]@!$&\'()*+,;=%{}-]+~i', function ($match) {
+                return self::url_sentence_tail($match[0]);
+            }, $text);
+            $clean = preg_replace_callback('~\b(?:doi\s*:?\s*)?10\.\d{4,9}/[A-Za-z0-9._;()/:\-]+~i', function ($match) {
+                return self::url_sentence_tail($match[0]);
+            }, $clean);
             $clean = preg_replace('/\s+([.,;:!?])/u', '$1', $clean);
             $clean = preg_replace('/\(\s*\)/u', '', $clean);
             $clean = preg_replace('/[ \t]{2,}/', ' ', $clean);
@@ -227,6 +234,29 @@ class LISUN_AI_Writer_Content_Validator {
             $output .= $doc->saveHTML($child);
         }
         return $output;
+    }
+
+    /** Keep sentence punctuation that was matched after a bare URL/DOI token. */
+    private static function url_sentence_tail($token) {
+        $tail = '';
+        while ($token !== '' && strpos(".,;:!?'\"", substr($token, -1)) !== false) {
+            $tail = substr($token, -1) . $tail;
+            $token = substr($token, 0, -1);
+        }
+        $pairs = array(')' => '(', ']' => '[', '}' => '{');
+        while ($token !== '') {
+            $close = substr($token, -1);
+            if (!isset($pairs[$close])) {
+                break;
+            }
+            $open = $pairs[$close];
+            if (substr_count($token, $close) <= substr_count($token, $open)) {
+                break;
+            }
+            $tail = $close . $tail;
+            $token = substr($token, 0, -1);
+        }
+        return $tail;
     }
 
     /**

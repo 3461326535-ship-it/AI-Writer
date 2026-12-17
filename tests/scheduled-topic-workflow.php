@@ -14,8 +14,21 @@ class WP_Error {
 }
 function is_wp_error($x) { return $x instanceof WP_Error; }
 function __($s, $domain = null) { return $s; }
-function get_option($k, $default = false) { return $GLOBALS['options'][$k] ?? $default; }
-function update_option($k, $v, $autoload = null) { $GLOBALS['options'][$k]=$v; return true; }
+$GLOBALS['option_cache'] = array();
+function get_option($k, $default = false) {
+    if (array_key_exists($k, $GLOBALS['option_cache'])) return $GLOBALS['option_cache'][$k];
+    if (!array_key_exists($k, $GLOBALS['options'])) return $default;
+    $GLOBALS['option_cache'][$k] = $GLOBALS['options'][$k];
+    return $GLOBALS['options'][$k];
+}
+function update_option($k, $v, $autoload = null) { $GLOBALS['options'][$k]=$v; $GLOBALS['option_cache'][$k]=$v; return true; }
+function wp_cache_delete($key, $group = '') {
+    if ($group === 'options') {
+        if ($key === 'alloptions' || $key === 'notoptions') $GLOBALS['option_cache'] = array();
+        else unset($GLOBALS['option_cache'][$key]);
+    }
+    return true;
+}
 function get_current_user_id() { return 42; }
 function wp_generate_uuid4() { return uniqid('revision-'); }
 function get_post_type_object($type) { return (object) array('cap' => (object) array('publish_posts' => 'publish_posts')); }
@@ -86,6 +99,11 @@ final class TestWriter {
     public function generate($id, $language, $status, $by, $options) {
         $GLOBALS['writer_calls']++;
         $GLOBALS['writer_input'] = $options;
+        if (is_callable($GLOBALS['during_write'] ?? null)) {
+            $callback = $GLOBALS['during_write'];
+            $GLOBALS['during_write'] = null;
+            $callback();
+        }
         return array('post_id'=>3);
     }
 }
@@ -96,6 +114,8 @@ function prep($mode = 'web_publish', $trigger = 'schedule') {
     global $idea;
     $profile = array('mode'=>$mode, 'publisher'=>42, 'post_type'=>'post', 'revision'=>'stable');
     $GLOBALS['options'] = array(LISUN_AI_Writer_Scheduled_Topics::OPTION=>array(2=>$profile));
+    $GLOBALS['option_cache'] = array();
+    $GLOBALS['during_write'] = null;
     $GLOBALS['enabled']=$GLOBALS['permissions']=$GLOBALS['owns_lease']=$GLOBALS['wp_publish_ok']=true;
     $GLOBALS['edited']=$GLOBALS['duplicate_title']=false;
     $GLOBALS['writer_calls']=$GLOBALS['publication_calls']=$GLOBALS['research_calls']=0;
@@ -141,6 +161,14 @@ chk($r['status']==='succeeded' && $r['post_status']==='draft' && !$research_call
 prep(); $permissions=false;
 $r=LISUN_AI_Writer_Job_Service::run_next(new TestWriter());
 chk($r['post_status']==='draft' && !$publication_calls, 'revoked permissions keep the article a draft');
+prep();
+$GLOBALS['during_write'] = function () {
+    // Another request revokes automatic publication in storage after this
+    // request already cached the old workflow option during prepare().
+    unset($GLOBALS['options'][LISUN_AI_Writer_Scheduled_Topics::OPTION]);
+};
+$r=LISUN_AI_Writer_Job_Service::run_next(new TestWriter());
+chk($r['post_status']==='draft' && !$publication_calls && empty($GLOBALS['options'][LISUN_AI_Writer_Scheduled_Topics::OPTION]), 'workflow revoked during writing is reloaded outside the request option cache and cannot publish');
 prep(); $edited=true;
 $r=LISUN_AI_Writer_Job_Service::run_next(new TestWriter());
 chk($r['post_status']==='draft' && !$publication_calls, 'manual edits prevent publication');

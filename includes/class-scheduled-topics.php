@@ -63,7 +63,15 @@ final class LISUN_AI_Writer_Scheduled_Topics {
             && (user_can($user_id, LISUN_AI_Writer_Capabilities::MANAGE) || user_can($user_id, 'manage_options'));
     }
 
-    private static function is_current($group_id, array $profile) {
+    private static function is_current($group_id, array $profile, $fresh_authorization = false) {
+        if ($fresh_authorization) {
+            // Workflow changes happen in another request under this same lock.
+            // Drop this request's option cache so a revoked/changed mode cannot
+            // survive in memory and authorize publication at the final check.
+            wp_cache_delete(self::OPTION, 'options');
+            wp_cache_delete('alloptions', 'options');
+            wp_cache_delete('notoptions', 'options');
+        }
         $group = LISUN_AI_Writer_Product_Group::get($group_id);
         return $group && !empty($group->cron_enabled) && !empty($profile['revision'])
             && $profile === self::get($group_id)
@@ -149,7 +157,7 @@ final class LISUN_AI_Writer_Scheduled_Topics {
             $publisher = (int) ($profile['publisher'] ?? 0);
             $post = get_post($post_id);
             $product = get_post((int) $job->product_id);
-            if (!$settings->get('worker_enabled', true) || !self::is_current((int) $job->group_id, $profile)
+            if (!$settings->get('worker_enabled', true) || !self::is_current((int) $job->group_id, $profile, true)
                 || !self::can_publish($publisher, $profile['post_type'] ?? '') || !user_can($publisher, 'edit_post', $post_id)
                 || !$product || $product->post_status !== 'publish' || $product->post_password !== ''
                 || !$post || $post->post_type !== $profile['post_type'] || $post->post_status !== 'draft'

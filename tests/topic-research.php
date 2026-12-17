@@ -35,7 +35,12 @@ function get_post($id) { return (object) array('post_status' => 'publish', 'post
 update_option(LISUN_AI_Writer_Settings::OPTION_NAME, array('deepseek_api_key' => 'test-key'));
 class LISUN_AI_Writer_Budget_Guard {
     public static $ok = true;
-    public static function check_budget() { return self::$ok ? true : new WP_Error('budget_exceeded'); }
+    public static $calls = 0;
+    public static $fail_from = 0;
+    public static function check_budget() {
+        self::$calls++;
+        return (self::$ok && (!self::$fail_from || self::$calls < self::$fail_from)) ? true : new WP_Error('budget_exceeded');
+    }
     public static function periods() { return array('next_day_ts' => 1797552000); }
 }
 class LISUN_AI_Writer_Admission_Lock {
@@ -183,6 +188,34 @@ LISUN_AI_Writer_Budget_Guard::$ok = false;
 $error = LISUN_AI_Writer_Topic_Research::research($product, 'en');
 t(is_wp_error($error) && $error->get_error_code() === 'budget_exceeded' && !$GLOBALS['test_http_requests'] && !$GLOBALS['test_http_get_requests'], 'existing budget guard blocks all outbound cost');
 LISUN_AI_Writer_Budget_Guard::$ok = true;
+
+// The initial guard is not enough: a parallel worker can exhaust the budget
+// during the multi-step collection. Recheck immediately before every paid call.
+$GLOBALS['test_transients'] = array();
+update_option('lisun_aiw_topic_quota', array('day' => '2026-12-17', 'count' => 0));
+test_reset_http(); $GLOBALS['test_http_get_queue'] = array(test_http_response(200, json_encode(openalex_fixture())), test_http_response(200, json_encode(openalex_fixture())), test_http_response(200, json_encode(openalex_fixture()))); $GLOBALS['test_http_get_requests'] = array();
+LISUN_AI_Writer_Budget_Guard::$calls = 0; LISUN_AI_Writer_Budget_Guard::$fail_from = 2;
+$error = LISUN_AI_Writer_Topic_Research::research($product, 'en');
+t(is_wp_error($error) && $error->get_error_code() === 'budget_exceeded' && !$GLOBALS['test_http_requests'] && count($GLOBALS['test_http_get_requests']) > 0, 'budget is rechecked immediately before the first paid citation fetch and blocks that request');
+
+$GLOBALS['test_transients'] = array();
+update_option('lisun_aiw_topic_quota', array('day' => '2026-12-17', 'count' => 0));
+test_reset_http(array(test_http_response(200, json_encode($pdf)))); $GLOBALS['test_http_get_queue'] = array(test_http_response(200, json_encode(openalex_fixture())), test_http_response(200, json_encode(openalex_fixture())), test_http_response(200, json_encode(openalex_fixture()))); $GLOBALS['test_http_get_requests'] = array();
+LISUN_AI_Writer_Budget_Guard::$calls = 0; LISUN_AI_Writer_Budget_Guard::$fail_from = 3;
+$error = LISUN_AI_Writer_Topic_Research::research($product, 'en');
+t(is_wp_error($error) && $error->get_error_code() === 'budget_exceeded' && count($GLOBALS['test_http_requests']) === 1 && strpos($GLOBALS['test_http_requests'][0]['url'], '/v1/tools/fetch') !== false, 'budget is rechecked immediately before paid search and no search request is sent after exhaustion during fetch');
+
+$GLOBALS['test_transients'] = array();
+update_option('lisun_aiw_topic_quota', array('day' => '2026-12-17', 'count' => 0));
+test_reset_http(array(test_http_response(200, json_encode($pdf)), test_http_response(200, json_encode(search_fixture())), test_http_response(200, json_encode(search_fixture())))); $GLOBALS['test_http_get_queue'] = array(test_http_response(200, json_encode(openalex_fixture())), test_http_response(200, json_encode(openalex_fixture())), test_http_response(200, json_encode(openalex_fixture()))); $GLOBALS['test_http_get_requests'] = array();
+LISUN_AI_Writer_Budget_Guard::$calls = 0; LISUN_AI_Writer_Budget_Guard::$fail_from = 5;
+$error = LISUN_AI_Writer_Topic_Research::research($product, 'en');
+$paid = $GLOBALS['test_http_requests'];
+t(is_wp_error($error) && $error->get_error_code() === 'budget_exceeded' && count($paid) === 3 && strpos($paid[2]['url'], '/v1/tools/search') !== false, 'budget is rechecked immediately before the topic-generation model call after paid fetch/search already ran');
+t(count(array_filter($paid, function ($call) { return strpos($call['url'], 'api.deepseek.com/responses') !== false; })) === 0, 'no topic-generation request is dispatched once the budget is exhausted');
+LISUN_AI_Writer_Budget_Guard::$fail_from = 0; LISUN_AI_Writer_Budget_Guard::$ok = true;
+$GLOBALS['test_transients'] = array(); test_reset_http(); test_reset_get();
+
 update_option('lisun_aiw_topic_quota', array('day' => '2026-12-17', 'count' => 10));
 $error = LISUN_AI_Writer_Topic_Research::research($product, 'en');
 t(is_wp_error($error) && $error->get_error_code() === 'topic_limit' && !$GLOBALS['test_http_requests'], 'site quota prevents outbound search at the cap');

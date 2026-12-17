@@ -125,6 +125,14 @@ $clean_links = LISUN_AI_Writer_Content_Validator::remove_external_urls($dirty_li
 assert_true(strpos($clean_links, 'the cited paper') !== false && strpos($clean_links, 'example.org') === false && strpos($clean_links, 'doi.org') === false && strpos($clean_links, '10.3390') === false, 'external citation anchors are unwrapped and visible URL/DOI strings removed');
 assert_true(strpos($clean_links, 'protocol-relative source') !== false && strpos($clean_links, 'href="//example.org') === false, 'protocol-relative external anchor is unwrapped while its descriptive text is kept');
 assert_true(strpos($clean_links, 'href="https://demo1.lisungroup.com/products/item/"') !== false && strpos($clean_links, 'href="/internal-path"') !== false && strpos($clean_links, 'href="//demo1.lisungroup.com/products/protocol-item/"') !== false, 'internal product links, root-relative paths and same-host protocol-relative links are preserved');
+$chinese_bare_url = '<p>仪器说明参见https://example.org/manual。测试电压为230V，频率为50Hz。</p>';
+$clean_chinese_url = LISUN_AI_Writer_Content_Validator::remove_external_urls($chinese_bare_url);
+assert_true(strpos($clean_chinese_url, '仪器说明参见') !== false && strpos($clean_chinese_url, '测试电压为230V，频率为50Hz。') !== false && strpos($clean_chinese_url, 'example.org') === false, 'bare URL removal stops at full-width sentence punctuation and preserves all following Chinese technical prose');
+$chinese_bare_doi = '<p>论文见DOI: 10.3390/su16125113。测试频率为50Hz，保持恒定温度。</p>';
+$clean_chinese_doi = LISUN_AI_Writer_Content_Validator::remove_external_urls($chinese_bare_doi);
+assert_true(strpos($clean_chinese_doi, '论文见') !== false && strpos($clean_chinese_doi, '测试频率为50Hz，保持恒定温度。') !== false && strpos($clean_chinese_doi, '10.3390') === false, 'bare DOI removal also stops at Chinese sentence punctuation without deleting following prose');
+$ascii_sentence_url = LISUN_AI_Writer_Content_Validator::remove_external_urls('<p>See https://example.org/manual. The next sentence remains.</p>');
+assert_true(strpos($ascii_sentence_url, 'The next sentence remains.') !== false && strpos($ascii_sentence_url, 'example.org') === false, 'ASCII sentence punctuation after a URL is restored while following English prose remains');
 
 // ---------- DOM internal linking ----------
 $html = '<p>Test widget is useful. <a href="/old">test widget</a></p><h2>test widget</h2><p>More detail.</p>';
