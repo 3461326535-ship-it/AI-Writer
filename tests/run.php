@@ -8,6 +8,7 @@ require_once LISUN_AI_WRITER_DIR . 'includes/class-content-validator.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-prompt-builder.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-ai-provider.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-post-type.php';
+require_once LISUN_AI_WRITER_DIR . 'includes/class-article-generator.php';
 if (!function_exists('home_url')) {
     function home_url($path = '') { return 'https://demo1.lisungroup.com' . $path; }
 }
@@ -102,6 +103,7 @@ assert_true(strpos($prompt, 'Standard X applies.') !== false, 'approved referenc
 assert_true(strpos($builder->build_system_prompt('en'), 'used_evidence_ids') !== false, 'system prompt requests structured evidence fields');
 assert_true(strpos($builder->build_system_prompt('en'), 'keyword stuffing') !== false, 'prompt no longer asks for fixed keyword density');
 assert_true(strpos($builder->build_system_prompt('en'), 'compact academic mini-paper') !== false && strpos($builder->build_system_prompt('en'), 'Never output bare heading tags') !== false, 'writer prompt requires academic mini-paper structure and scoped heading classes');
+assert_true(LISUN_AI_Writer_Article_Generator::completion_budget(2000, 4096) === 7000 && LISUN_AI_Writer_Article_Generator::completion_budget(1000, 4096) === 6000 && LISUN_AI_Writer_Article_Generator::completion_budget(1500, 8192) === 8192, 'ordinary and researched generation budgets cover the configured article length instead of truncating at the legacy 4096 default');
 $bare_paper = '<h2>Abstract</h2><p>Summary of Widget Testing.</p><h2>1. Introduction</h2><p>Context.</p><h2>2. Measurement Principle</h2><p>Principle.</p><h3>Supply stability</h3><p>Detail.</p><h2>3. Experimental Configuration and Results</h2><p>Evidence.</p><h2>4. Conclusion</h2><p>The Widget Testing method is repeatable.</p><h2>References</h2><p>Researcher, A. Sustainability, 2024, Example study.</p>';
 $paper_html = LISUN_AI_Writer_Post_Type::add_generated_heading_classes($bare_paper);
 assert_true(strpos($paper_html, '<h2 class="lisun-ai-heading">Abstract</h2>') !== false && strpos($paper_html, '<h3 class="lisun-ai-heading">Supply stability</h3>') !== false, 'generated headings always receive the explicit lisun-ai-heading class');
