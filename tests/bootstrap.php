@@ -12,6 +12,7 @@ define('LISUN_AI_WRITER_VERSION', '2.8.0');
 
 $GLOBALS['test_filters'] = array();
 $GLOBALS['test_http_queue'] = array();
+$GLOBALS['test_transients'] = array();
 $GLOBALS['test_http_requests'] = array();
 $GLOBALS['test_options'] = array();
 $GLOBALS['test_logs'] = array();
@@ -87,9 +88,17 @@ function apply_filters($tag, $value) {
 function add_filter($tag, $callback) { $GLOBALS['test_filters'][$tag][] = $callback; return true; }
 function get_option($key, $default = false) { return array_key_exists($key, $GLOBALS['test_options']) ? $GLOBALS['test_options'][$key] : $default; }
 function update_option($key, $value) { $GLOBALS['test_options'][$key] = $value; return true; }
-function get_transient($key) { return false; }
-function set_transient($key, $value, $ttl = 0) { return true; }
-function delete_transient($key) { return true; }
+function get_transient($key) {
+    return array_key_exists($key, $GLOBALS['test_transients']) ? $GLOBALS['test_transients'][$key] : false;
+}
+function set_transient($key, $value, $ttl = 0) {
+    $GLOBALS['test_transients'][$key] = $value;
+    return true;
+}
+function delete_transient($key) {
+    unset($GLOBALS['test_transients'][$key]);
+    return true;
+}
 function get_post_meta($post_id, $key = '', $single = false) { return ''; }
 function current_user_can($cap) { return false; }
 function wp_timezone() { return new DateTimeZone('UTC'); }

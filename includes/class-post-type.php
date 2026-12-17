@@ -265,6 +265,7 @@ class LISUN_AI_Writer_Post_Type {
         if ($focus_keyword && $product_url) {
             $content = self::add_internal_links($content, $focus_keyword, $product_url);
         }
+        $content = self::add_generated_heading_classes($content);
         if (strpos($content, 'class="lisun-ai-article"') === false) {
             $content = '<div class="lisun-ai-article">' . $content . '</div>';
         }
@@ -683,6 +684,24 @@ class LISUN_AI_Writer_Post_Type {
         update_post_meta($post->ID, '_lisun_generated_content_hash', hash('sha256', self::get_article_content($post->ID)));
         update_post_meta($post->ID, '_lisun_generated_core_content_hash', hash('sha256', (string) $post->post_content));
         update_post_meta($post->ID, '_lisun_generated_theme_content_hash', self::get_theme_body_fingerprint($post->ID));
+    }
+
+    /** Ensure generated headings are explicitly scoped, never bare h tags. */
+    public static function add_generated_heading_classes($html) {
+        return preg_replace_callback('/<(h[1-6])(\s[^>]*)?>/i', function ($match) {
+            $tag = strtolower($match[1]);
+            $attrs = isset($match[2]) ? $match[2] : '';
+            if (preg_match('/\bclass\s*=\s*(["\'])(.*?)\1/is', $attrs, $class_match)) {
+                $classes = preg_split('/\s+/', trim($class_match[2]));
+                if (!in_array('lisun-ai-heading', $classes, true)) {
+                    $classes[] = 'lisun-ai-heading';
+                    $attrs = str_replace($class_match[0], 'class="' . esc_attr(implode(' ', array_filter($classes))) . '"', $attrs);
+                }
+            } else {
+                $attrs .= ' class="lisun-ai-heading"';
+            }
+            return '<' . $tag . $attrs . '>';
+        }, (string) $html);
     }
 
     /**

@@ -12,6 +12,11 @@
     all: revert !important;
 }
 
+/* Generated headings also carry this explicit class so they never rely on bare h tags. */
+.lisun-ai-heading {
+    all: revert !important;
+}
+
 .lisun-ai-article::after {
     content: "";
     display: block;

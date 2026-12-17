@@ -91,6 +91,9 @@ require_once LISUN_AI_WRITER_DIR . 'includes/class-seo-generator.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-cron.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-admin-pages.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-admin-ajax.php';
+require_once LISUN_AI_WRITER_DIR . 'includes/class-topic-research.php';
+require_once LISUN_AI_WRITER_DIR . 'includes/class-scheduled-topics.php';
+require_once LISUN_AI_WRITER_DIR . 'includes/class-topic-admin.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-admin-ui.php';
 
 // ==================== 初始化插件 ====================

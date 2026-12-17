@@ -29,6 +29,8 @@ foreach ($tables as $table) {
 delete_option('lisun_ai_writer_settings');
 delete_option('lisun_ai_writer_db_version');
 delete_option('lisun_ai_writer_last_processed_id');
+delete_option('lisun_aiw_topic_quota');
+delete_option('lisun_aiw_scheduled_workflows');
 
 // 清理插件添加的 postmeta（产品级 + 文章级）
 $plugin_meta_keys = array(
@@ -50,6 +52,8 @@ $plugin_meta_keys = array(
     '_lisun_generated_title_hash',
     '_lisun_generated_content_hash',
     '_lisun_target_keyword',
+    '_lisun_topic_research',
+    '_lisun_auto_publish_job_id',
     '_lisun_claims',
     '_lisun_used_evidence_ids',
     '_lisun_word_count',

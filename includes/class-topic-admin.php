@@ -1,0 +1,177 @@
+<?php
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+/** Keep topic review separate from the writing and scheduling pages. */
+final class LISUN_AI_Writer_Topic_Admin {
+    private const PAGE = 'lisun-ai-writer-topics';
+
+    public static function render() {
+        if (!LISUN_AI_Writer_Capabilities::can_manage()) {
+            wp_die(esc_html__('没有选题研究权限。', 'lisun-ai-writer'), '', array('response' => 403));
+        }
+        $fetcher = new LISUN_AI_Writer_Product_Fetcher();
+        $base = add_query_arg('page', self::PAGE, admin_url('admin.php'));
+        $product_id = isset($_GET['product_id']) && is_scalar($_GET['product_id']) ? absint($_GET['product_id']) : 0;
+        $product = $product_id && current_user_can('edit_post', $product_id)
+            && LISUN_AI_Writer_Topic_Research::is_public_product($product_id) ? $fetcher->get_product($product_id) : null;
+        $language = 'en';
+        $result = null;
+        $saved = null;
+        $group_id = isset($_GET['workflow_group']) && is_scalar($_GET['workflow_group']) ? absint($_GET['workflow_group']) : 0;
+        $is_post = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST';
+        if ($is_post && ($_POST['topic_action'] ?? '') === 'save_workflow') {
+            check_admin_referer('lisun_aiw_save_topic_workflow_' . $group_id);
+            $mode = isset($_POST['topic_mode']) && is_string($_POST['topic_mode']) ? sanitize_key(wp_unslash($_POST['topic_mode'])) : '';
+            $saved = LISUN_AI_Writer_Scheduled_Topics::save($group_id, $mode, ($_POST['confirm_publish'] ?? '') === '1');
+        } elseif ($is_post) {
+            check_admin_referer('lisun_aiw_topics_' . $product_id);
+            $language = ($_POST['topic_language'] ?? '') === 'zh' ? 'zh' : 'en';
+            if (!$product) {
+                wp_die(esc_html__('该产品不可用或没有访问权限。', 'lisun-ai-writer'), '', array('response' => 403));
+            }
+            $result = LISUN_AI_Writer_Topic_Research::research($product, $language);
+        }
+
+        echo '<div class="wrap"><h1>' . esc_html__('自主选题与关键词', 'lisun-ai-writer') . '</h1>';
+        echo '<p>' . esc_html__('从已发布产品出发搜索网页，每次最多推荐 3 个选题。不会写稿、修改关键词或发布。搜索量未核验。', 'lisun-ai-writer') . '</p>';
+        if (!$product) {
+            self::schedule($base, $group_id, $saved);
+            self::catalog($fetcher, $base);
+            echo '</div>';
+            return;
+        }
+        $product_url = add_query_arg('product_id', $product_id, $base);
+        echo '<p><a href="' . esc_url($base) . '">' . esc_html__('选择其他产品', 'lisun-ai-writer') . '</a></p>';
+        echo '<h2>' . esc_html(($product['title'] ?? '') . (!empty($product['model']) ? ' · ' . $product['model'] : '')) . '</h2>';
+        echo '<form method="post" action="' . esc_url($product_url) . '">';
+        wp_nonce_field('lisun_aiw_topics_' . $product_id);
+        echo '<label for="lisun-topic-language">' . esc_html__('选题语言', 'lisun-ai-writer') . '</label> ';
+        echo '<select id="lisun-topic-language" name="topic_language"><option value="en"' . selected($language, 'en', false) . '>English</option>';
+        echo '<option value="zh"' . selected($language, 'zh', false) . '>简体中文</option></select> ';
+        submit_button(__('搜索并推荐选题', 'lisun-ai-writer'), 'primary', 'submit', false);
+        echo '<p class="description">' . esc_html__('使用现有 DeepSeek Key 联网搜索，可能产生模型用量及 DeepSeek 搜索请求费用。相同输入 24 小时内复用；每站每天最多 10 次选题。', 'lisun-ai-writer') . '</p></form>';
+        if (is_wp_error($result)) {
+            echo '<div class="notice notice-warning inline"><p>' . esc_html($result->get_error_message()) . '</p></div>';
+        } elseif (is_array($result)) {
+            self::results($result);
+        }
+        echo '</div>';
+    }
+
+    private static function schedule($base, $group_id, $saved) {
+        $groups = LISUN_AI_Writer_Product_Group::get_all(false);
+        if (!$groups) return;
+        $modes = LISUN_AI_Writer_Scheduled_Topics::modes();
+        echo '<h2>' . esc_html__('定时分组流程', 'lisun-ai-writer') . '</h2>';
+        echo '<p>' . esc_html__('沿用产品分组已启用的调度和文章上限。保存流程不会启用原本暂停的调度。', 'lisun-ai-writer') . '</p>';
+        if (is_wp_error($saved)) {
+            echo '<div class="notice notice-error inline"><p>' . esc_html($saved->get_error_message()) . '</p></div>';
+        } elseif ($saved === true) {
+            echo '<div class="notice notice-success inline"><p>' . esc_html__('定时流程已保存。', 'lisun-ai-writer') . '</p></div>';
+        }
+        echo '<ul>';
+        foreach ($groups as $group) {
+            $profile = LISUN_AI_Writer_Scheduled_Topics::get((int) $group['id']);
+            echo '<li><a href="' . esc_url(add_query_arg('workflow_group', (int) $group['id'], $base)) . '">'
+                . esc_html($group['name']) . '</a> · ' . esc_html($modes[$profile['mode'] ?? 'configured']) . '</li>';
+        }
+        echo '</ul>';
+        $group = $group_id ? LISUN_AI_Writer_Product_Group::get($group_id) : null;
+        if ($group) {
+            $profile = LISUN_AI_Writer_Scheduled_Topics::get($group_id);
+            echo '<h3>' . esc_html($group->name) . '</h3><form method="post" action="' . esc_url(add_query_arg('workflow_group', $group_id, $base)) . '">';
+            wp_nonce_field('lisun_aiw_save_topic_workflow_' . $group_id);
+            echo '<input type="hidden" name="topic_action" value="save_workflow"><label for="topic-mode">' . esc_html__('模式', 'lisun-ai-writer') . '</label> ';
+            echo '<select id="topic-mode" name="topic_mode">';
+            foreach ($modes as $value => $label) {
+                echo '<option value="' . esc_attr($value) . '"' . selected($profile['mode'] ?? 'configured', $value, false) . '>' . esc_html($label) . '</option>';
+            }
+            echo '</select><p><label><input type="checkbox" name="confirm_publish" value="1"> '
+                . esc_html__('我确认允许此分组的定时任务在通过校验后直接公开发布，不再逐篇确认。', 'lisun-ai-writer') . '</label></p>';
+            submit_button(__('保存此分组流程', 'lisun-ai-writer'), 'secondary');
+            echo '</form>';
+        }
+        echo '<h2>' . esc_html__('手动研究单个产品', 'lisun-ai-writer') . '</h2>';
+    }
+
+    private static function catalog($fetcher, $base) {
+        $query = isset($_GET['product_search']) && is_string($_GET['product_search'])
+            ? mb_substr(sanitize_text_field(wp_unslash($_GET['product_search'])), 0, 100) : '';
+        $page = isset($_GET['catalog_page']) && is_scalar($_GET['catalog_page']) ? max(1, absint($_GET['catalog_page'])) : 1;
+        $list = $fetcher->get_products($page, 20, array('search' => $query, 'public_only' => true));
+        echo '<form method="get" action="' . esc_url(admin_url('admin.php')) . '">';
+        echo '<input type="hidden" name="page" value="' . esc_attr(self::PAGE) . '">';
+        echo '<label for="lisun-topic-product">' . esc_html__('搜索产品', 'lisun-ai-writer') . '</label> ';
+        echo '<input class="regular-text" type="search" id="lisun-topic-product" name="product_search" value="' . esc_attr($query) . '"> ';
+        submit_button(__('查找', 'lisun-ai-writer'), 'secondary', 'submit', false);
+        echo '</form><ul>';
+        $shown = 0;
+        foreach ($list['products'] as $product) {
+            if (!current_user_can('edit_post', $product['id'])) {
+                continue;
+            }
+            $shown++;
+            $label = $product['title'] . ($product['model'] ? ' (' . $product['model'] . ')' : '');
+            echo '<li><a href="' . esc_url(add_query_arg('product_id', $product['id'], $base)) . '">' . esc_html($label) . '</a></li>';
+        }
+        echo '</ul>';
+        if (!$shown) {
+            echo '<p>' . esc_html__('此页没有可选产品。', 'lisun-ai-writer') . '</p>';
+        }
+        if ($page > 1) {
+            echo '<a class="button" href="' . esc_url(add_query_arg(array('catalog_page' => $page - 1, 'product_search' => $query), $base)) . '">' . esc_html__('上一页', 'lisun-ai-writer') . '</a> ';
+        }
+        if ($page < $list['pages']) {
+            echo '<a class="button" href="' . esc_url(add_query_arg(array('catalog_page' => $page + 1, 'product_search' => $query), $base)) . '">' . esc_html__('下一页', 'lisun-ai-writer') . '</a>';
+        }
+    }
+
+    private static function results(array $result) {
+        $topics = isset($result['topics']) && is_array($result['topics']) ? $result['topics'] : $result;
+        $sources = isset($result['sources']) && is_array($result['sources']) ? $result['sources'] : array();
+        $selected = $result['selected'] ?? null;
+        if ($sources) {
+            $citations = count(array_filter($sources, function ($source) { return ($source['type'] ?? '') === 'third_party_citation'; }));
+            echo '<div class="notice notice-info inline"><p><strong>' . esc_html__('搜索层资料池：', 'lisun-ai-writer') . '</strong>'
+                . esc_html(sprintf(__('共 %1$d 条；第三方论文引用 %2$d 条，其他网页资料 %3$d 条。', 'lisun-ai-writer'), count($sources), $citations, count($sources) - $citations))
+                . '</p><p>' . ($selected
+                    ? esc_html(sprintf(__('默认自动选择：%1$s（价值评分 %2$d）', 'lisun-ai-writer'), $selected['title'], (int) ($selected['value_score'] ?? 0)))
+                    : esc_html__('本次没有可自动选用的 NEW 选题；下方候选仅供查看，不会自动写稿。', 'lisun-ai-writer'))
+                . '</p></div>';
+        }
+        $labels = array('new' => __('拟新建', 'lisun-ai-writer'), 'update' => __('优先更新旧文', 'lisun-ai-writer'), 'review' => __('先核对站内重叠', 'lisun-ai-writer'));
+        $type_labels = array(
+            'third_party_application' => __('第三方实际使用／引用', 'lisun-ai-writer'),
+            'application_scenario' => __('应用场景', 'lisun-ai-writer'),
+            'standards_method' => __('标准与测试方法', 'lisun-ai-writer'),
+            'selection_guide' => __('选型对比', 'lisun-ai-writer'),
+            'maintenance_troubleshooting' => __('维护／故障排查', 'lisun-ai-writer'),
+            'other' => __('其他', 'lisun-ai-writer'),
+        );
+        usort($topics, function ($a, $b) {
+            if (!empty($a['selected']) !== !empty($b['selected'])) return !empty($a['selected']) ? -1 : 1;
+            return (int) ($b['value_score'] ?? 0) <=> (int) ($a['value_score'] ?? 0);
+        });
+        echo '<h2>' . esc_html__('候选选题', 'lisun-ai-writer') . '</h2><ol>';
+        foreach ($topics as $row) {
+            echo '<li><h3>' . esc_html($row['title']) . (!empty($row['selected']) ? ' <span class="lisun-ai-selected-topic">[' . esc_html__('自动选中', 'lisun-ai-writer') . ']</span>' : '') . '</h3>'
+                . '<p><strong>' . esc_html__('价值评分：', 'lisun-ai-writer') . '</strong>' . (int) ($row['value_score'] ?? 0)
+                . ' · ' . esc_html($type_labels[$row['topic_type'] ?? ''] ?? __('未分类', 'lisun-ai-writer')) . '</p>'
+                . '<p><strong>' . esc_html__('主关键词：', 'lisun-ai-writer') . '</strong>' . esc_html($row['keyword']) . '</p>';
+            echo '<p><strong>' . esc_html($labels[$row['recommendation']]) . '</strong> · ' . esc_html($row['intent']) . '</p>';
+            echo '<p>' . esc_html($row['reason'] ?? '') . '</p>';
+            if (!empty($row['value_reason'])) {
+                echo '<p><strong>' . esc_html__('为什么有价值：', 'lisun-ai-writer') . '</strong>' . esc_html($row['value_reason']) . '</p>';
+            }
+            echo '<p>' . esc_html__('检索来源：', 'lisun-ai-writer') . ' ';
+            foreach ((array) ($row['sources'] ?? array()) as $url => $label) {
+                echo '<a href="' . esc_url($url) . '" target="_blank" rel="noopener noreferrer">' . esc_html($label) . '</a> ';
+            }
+            echo '</p></li>';
+        }
+        echo '</ol>';
+    }
+}

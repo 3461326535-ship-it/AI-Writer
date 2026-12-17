@@ -116,7 +116,13 @@ class LISUN_AI_Writer_Media {
      * Build the product image without relying on the model to write img HTML.
      */
     public static function product_image_html($product) {
-        $alt = trim((string) ($product['title'] ?? ''));
+        $title = trim((string) ($product['title'] ?? ''));
+        $model = trim((string) ($product['model'] ?? ''));
+        $name_parts = preg_split('/[|｜]/u', $title);
+        if (!empty($name_parts[0])) {
+            $title = trim($name_parts[0]);
+        }
+        $alt = ($model !== '' && stripos($title, $model) === false) ? trim($model . ' ' . $title) : $title;
         if ($alt === '') {
             $alt = __('Product image', 'lisun-ai-writer');
         }

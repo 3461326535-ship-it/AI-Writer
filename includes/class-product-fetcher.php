@@ -110,6 +110,9 @@ class LISUN_AI_Writer_Product_Fetcher {
             }
         }
 
+        if (!empty($filters['public_only'])) {
+            $args['has_password'] = false;
+        }
         if (!empty($filters['search'])) {
             $args['s'] = sanitize_text_field($filters['search']);
         }
