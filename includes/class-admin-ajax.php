@@ -244,14 +244,11 @@ class LISUN_AI_Writer_Admin_Ajax {
 
         $ai_temp  = isset($_POST['ai_temperature']) && is_scalar($_POST['ai_temperature']) ? trim(wp_unslash($_POST['ai_temperature'])) : '';
         $ai_topp  = isset($_POST['ai_top_p']) && is_scalar($_POST['ai_top_p']) ? trim(wp_unslash($_POST['ai_top_p'])) : '';
-        $ai_maxtk = isset($_POST['ai_max_tokens']) && is_scalar($_POST['ai_max_tokens']) ? trim(wp_unslash($_POST['ai_max_tokens'])) : '';
         $ai_temp  = $ai_temp === '' ? null : (float) $ai_temp;
         $ai_topp  = $ai_topp === '' ? null : (float) $ai_topp;
-        $ai_maxtk = $ai_maxtk === '' ? null : (int) $ai_maxtk;
 
         if ($ai_temp !== null && ($ai_temp < 0 || $ai_temp > 2)) wp_send_json_error(array('message' => __('temperature 必须在 0–2 之间。', 'lisun-ai-writer')), 400);
         if ($ai_topp !== null && ($ai_topp < 0 || $ai_topp > 1)) wp_send_json_error(array('message' => __('top_p 必须在 0–1 之间。', 'lisun-ai-writer')), 400);
-        if ($ai_maxtk !== null && ($ai_maxtk < 256 || $ai_maxtk > 100000)) wp_send_json_error(array('message' => __('max_tokens 超出允许范围。', 'lisun-ai-writer')), 400);
 
         // Missing fields mean "leave unchanged" so an older UI cannot accidentally wipe provider/model.
         $ai_prov = array_key_exists('ai_provider', $_POST)
@@ -276,7 +273,6 @@ class LISUN_AI_Writer_Admin_Ajax {
             'cron_max_posts' => $max_posts,
             'ai_temperature' => $ai_temp === null ? null : round($ai_temp, 2),
             'ai_top_p'        => $ai_topp === null ? null : round($ai_topp, 2),
-            'ai_max_tokens'   => $ai_maxtk,
             'ai_provider'     => $ai_prov,
             'ai_model'        => $ai_model,
         ));
@@ -551,7 +547,6 @@ class LISUN_AI_Writer_Admin_Ajax {
                 'ai_model'       => $group->ai_model ?? '',
                 'ai_temperature' => $group->ai_temperature,
                 'ai_top_p'       => $group->ai_top_p,
-                'ai_max_tokens'  => $group->ai_max_tokens,
             ),
             'products' => $products,
         );
@@ -604,11 +599,6 @@ class LISUN_AI_Writer_Admin_Ajax {
                 if ($value < 0 || $value > $max) wp_send_json_error(array('message' => __('JSON 中的 AI 参数超出允许范围。', 'lisun-ai-writer')), 400);
                 $update_data[$field] = $value;
             }
-        }
-        if (isset($group_data['ai_max_tokens']) && $group_data['ai_max_tokens'] !== null && $group_data['ai_max_tokens'] !== '') {
-            $value = (int) $group_data['ai_max_tokens'];
-            if ($value < 256 || $value > 100000) wp_send_json_error(array('message' => __('JSON 中的 max_tokens 超出允许范围。', 'lisun-ai-writer')), 400);
-            $update_data['ai_max_tokens'] = $value;
         }
 
         // 创建分组

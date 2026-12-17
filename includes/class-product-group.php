@@ -197,10 +197,6 @@ class LISUN_AI_Writer_Product_Group {
             $val = $data['ai_top_p'];
             $update_data['ai_top_p'] = ($val === '' || $val === null) ? null : round((float) $val, 2);
         }
-        if (isset($data['ai_max_tokens'])) {
-            $val = $data['ai_max_tokens'];
-            $update_data['ai_max_tokens'] = ($val === '' || $val === null) ? null : (int) $val;
-        }
 
         if (empty($update_data)) {
             return false;

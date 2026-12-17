@@ -212,16 +212,11 @@ class LISUN_AI_Writer_Article_Generator {
                 . "\nFix that problem and return the complete JSON object again.";
         }
 
-        $max_tokens_est = max(4096, (int) ceil($word_max * 3.5));
         $temperature = $options['temperature'] ?? $settings->get('default_temperature', 0.8);
         $top_p       = $options['top_p'] ?? $settings->get('default_top_p', 1.0);
-        $max_tokens  = $options['max_tokens'] ?? $settings->get('default_max_tokens', $max_tokens_est);
-        if ($researched_topic) {
-            // Academic mini-papers need explicit Abstract/Introduction/body/
-            // Conclusion/References sections plus claims; do not truncate them
-            // at the shorter default used for ordinary blog-style drafts.
-            $max_tokens = max((int) $max_tokens, 6000, (int) $max_tokens_est);
-        }
+        // The article word range is the only user-facing length control.
+        // Legacy stored/job max_tokens values are intentionally ignored here.
+        $max_tokens  = self::completion_budget($word_max);
         $provider = $options['provider'] ?? null;
         $model = $options['model'] ?? null;
 
@@ -402,6 +397,16 @@ class LISUN_AI_Writer_Article_Generator {
             'edit_url'   => get_edit_post_link($post_id, 'raw'),
             'view_url'   => get_permalink($post_id),
         );
+    }
+
+    /**
+     * Every generation now returns academic HTML plus a structured claims
+     * array. A legacy 4096-token default truncates that JSON mid-document, so
+     * the completion budget must cover the configured target article length.
+     */
+    public static function completion_budget($word_max) {
+        $estimated = max(6000, (int) ceil(max(1, (int) $word_max) * 3.5));
+        return $estimated;
     }
 
     /**
