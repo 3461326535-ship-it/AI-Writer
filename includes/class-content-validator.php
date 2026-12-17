@@ -119,9 +119,9 @@ class LISUN_AI_Writer_Content_Validator {
      */
     public static function allowed_html() {
         return array(
-            'h2'         => array(),
-            'h3'         => array(),
-            'h4'         => array(),
+            'h2'         => array('class' => true),
+            'h3'         => array('class' => true),
+            'h4'         => array('class' => true),
             'p'          => array(),
             'br'         => array(),
             'strong'     => array(),
@@ -281,6 +281,92 @@ class LISUN_AI_Writer_Content_Validator {
             'used_evidence_ids' => $used,
             'word_count'        => $word_count,
         );
+    }
+
+    /**
+     * Enforce LISUN's compact academic mini-paper format for research-led drafts.
+     * The abstract is an explicit first heading, the argument runs through an
+     * introduction, substantive body sections and a conclusion, and verified
+     * third-party citations are collected in a final References section.
+     */
+    public static function validate_academic_paper($draft, $requires_references = false) {
+        $html = is_array($draft) ? (string) ($draft['html'] ?? '') : '';
+        if ($html === '' || !class_exists('DOMDocument')) {
+            return new WP_Error('academic_structure_invalid', __('缺少可校验的学术论文结构。', 'lisun-ai-writer'));
+        }
+        $doc = new DOMDocument('1.0', 'UTF-8');
+        $previous = libxml_use_internal_errors(true);
+        $loaded = $doc->loadHTML('<?xml encoding="utf-8" ?><html><body>' . $html . '</body></html>');
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+        if (!$loaded) {
+            return new WP_Error('academic_structure_invalid', __('无法读取学术论文结构。', 'lisun-ai-writer'));
+        }
+        $xpath = new DOMXPath($doc);
+        $headings = array();
+        foreach ($xpath->query('//h2') as $h2) {
+            $class = ' ' . preg_replace('/\s+/', ' ', $h2->getAttribute('class')) . ' ';
+            if (strpos($class, ' lisun-ai-heading ') === false) {
+                return new WP_Error('academic_structure_invalid', __('论文 H2 标题未显式作用域化。', 'lisun-ai-writer'));
+            }
+            $label = trim(preg_replace('/\s+/u', ' ', wp_strip_all_tags($h2->textContent)));
+            $headings[] = $label;
+        }
+        foreach ($xpath->query('//h3') as $h3) {
+            $class = ' ' . preg_replace('/\s+/', ' ', $h3->getAttribute('class')) . ' ';
+            if (strpos($class, ' lisun-ai-heading ') === false) {
+                return new WP_Error('academic_structure_invalid', __('论文 H3 子标题未显式作用域化。', 'lisun-ai-writer'));
+            }
+            $h3_label = trim(preg_replace('/\s+/u', ' ', wp_strip_all_tags($h3->textContent)));
+            if (preg_match('/^(?:\d+(?:\.\d+)*|[IVXivx]+)[\.\)、:：\s]/u', $h3_label)) {
+                return new WP_Error('academic_structure_invalid', __('H3 子标题不要手写章节编号，主题会自动给目录编号；请使用纯描述性标题。', 'lisun-ai-writer'));
+            }
+        }
+        $plain = array_map(function ($label) {
+            $label = preg_replace('/^(?:[0-9]+|[一二三四五六七八九十]+)[\s\.\x{3001}\x{ff1a}:：、)]*/u', '', $label);
+            return strtolower(trim($label));
+        }, $headings);
+        $count = count($plain);
+        $is_first = function ($i, $words) use ($plain) {
+            foreach ($words as $word) {
+                if (stripos($plain[$i], $word) !== false) return true;
+            }
+            return false;
+        };
+        if ($count < 5 || !$is_first(0, array('abstract', '摘要'))) {
+            return new WP_Error('academic_structure_invalid', __('学术小论文必须以 Abstract 摘要作为首个 H2，不能直接以正文或导语开头。', 'lisun-ai-writer'));
+        }
+        $intro = null;
+        for ($i = 1; $i < $count; $i++) {
+            if ($is_first($i, array('introduction', '引言', '绪论'))) { $intro = $i; break; }
+        }
+        $conclusion = null;
+        for ($i = $count - 1; $i > 0; $i--) {
+            if ($is_first($i, array('conclusion', '结论'))) { $conclusion = $i; break; }
+        }
+        if ($intro === null || $conclusion === null || $conclusion <= $intro) {
+            return new WP_Error('academic_structure_invalid', __('学术小论文必须包含 Introduction 引言和 Conclusion 结论两个顶层章节。', 'lisun-ai-writer'));
+        }
+        $references = null;
+        for ($i = $count - 1; $i > $conclusion; $i--) {
+            if ($is_first($i, array('references', 'bibliography', '参考文献'))) { $references = $i; break; }
+        }
+        $last_body = $references === null ? $conclusion : $references;
+        if (($conclusion - $intro - 1) < 2) {
+            return new WP_Error('academic_structure_invalid', __('学术小论文在引言与结论之间至少需要两个有实质内容的正文 H2 章节（原理/方法/实验配置、结果讨论、工程意义等）。', 'lisun-ai-writer'));
+        }
+        if ($references !== null && $references !== $count - 1) {
+            return new WP_Error('academic_structure_invalid', __('References 参考文献必须是最后一个顶层章节。', 'lisun-ai-writer'));
+        }
+        if ($requires_references) {
+            if ($references === null || $references < $conclusion) {
+                return new WP_Error('academic_structure_invalid', __('引用已核实的第三方文献时，论文末尾必须有独立 References 章节。', 'lisun-ai-writer'));
+            }
+            if (stripos($html, 'doi.org/') === false) {
+                return new WP_Error('academic_structure_invalid', __('References/正文缺少可核验的 DOI 链接。', 'lisun-ai-writer'));
+            }
+        }
+        return true;
     }
 
     /**

@@ -199,6 +199,12 @@ class LISUN_AI_Writer_Article_Generator {
             } else {
                 $user_prompt .= ' Do not use research summaries as evidence for technical claims; use only the verified evidence pack.';
             }
+            $user_prompt .= "\n\nMandatory LISUN academic mini-paper format for this selected brief:\n"
+                . "- Write a compact engineering paper, not a blog post. Top-level H2 order must be: Abstract; Introduction; at least TWO substantive middle sections with descriptive academic headings such as theoretical principle / measurement mechanism, materials and methods / experimental configuration, results and discussion, engineering implications; then Conclusion. If verified third-party evidence IDs are supplied, finish with References as the final H2.\n"
+                . "- Abstract must be an explicit first heading: <h2 class=\"lisun-ai-heading\">Abstract</h2> followed by a self-contained summary. Use <h2 class=\"lisun-ai-heading\">1. Introduction</h2>, thematic middle headings, <h2 class=\"lisun-ai-heading\">Conclusion</h2>, and when applicable <h2 class=\"lisun-ai-heading\">References</h2>. Never output a bare heading tag; every h2 and h3 needs the lisun-ai-heading class. h3 is only for genuine subsections.\n"
+                . "- Number the H2 sections if helpful, but NEVER put a number or hierarchy prefix in an h3. The theme generates the table-of-contents numbering automatically; use plain descriptive h3 labels such as 'Source and instrumentation arrangement', not '2.1 Source and instrumentation arrangement'.\n"
+                . "- Do not begin with an unlabeled lead paragraph or use narrative headings like 'The measurement problem'.\n"
+                . "- In References, list every actually cited source with authors, title, journal/venue, year and DOI. Do not add uncited or invented references.\n";
         }
         if (!empty($options['repair_feedback'])) {
             $user_prompt .= "\n\nYour previous response failed validation: " . wp_strip_all_tags((string) $options['repair_feedback'])
@@ -209,6 +215,12 @@ class LISUN_AI_Writer_Article_Generator {
         $temperature = $options['temperature'] ?? $settings->get('default_temperature', 0.8);
         $top_p       = $options['top_p'] ?? $settings->get('default_top_p', 1.0);
         $max_tokens  = $options['max_tokens'] ?? $settings->get('default_max_tokens', $max_tokens_est);
+        if ($researched_topic) {
+            // Academic mini-papers need explicit Abstract/Introduction/body/
+            // Conclusion/References sections plus claims; do not truncate them
+            // at the shorter default used for ordinary blog-style drafts.
+            $max_tokens = max((int) $max_tokens, 6000, (int) $max_tokens_est);
+        }
         $provider = $options['provider'] ?? null;
         $model = $options['model'] ?? null;
 
@@ -250,6 +262,9 @@ class LISUN_AI_Writer_Article_Generator {
             );
             return $parsed;
         }
+        if (!empty($parsed['html']) && is_string($parsed['html'])) {
+            $parsed['html'] = LISUN_AI_Writer_Post_Type::add_generated_heading_classes($parsed['html']);
+        }
 
         $validation_context = array(
             'language'       => $language,
@@ -269,6 +284,16 @@ class LISUN_AI_Writer_Article_Generator {
                 array('product_id' => $product_id, 'error_code' => $validated->get_error_code())
             );
             return $validated;
+        }
+        if ($researched_topic) {
+            $academic = LISUN_AI_Writer_Content_Validator::validate_academic_paper($validated, !empty($verified_citation_ids));
+            if (is_wp_error($academic)) {
+                LISUN_AI_Writer_Logger::warning(
+                    '学术小论文结构校验失败: ' . $academic->get_error_message(),
+                    array('product_id' => $product_id, 'error_code' => $academic->get_error_code())
+                );
+                return $academic;
+            }
         }
 
         $rendered = $this->render_media($validated['html'], $product);

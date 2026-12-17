@@ -98,6 +98,17 @@ assert_true(strpos($prompt, 'SECRET_SENTINEL_SHOULD_NOT_LEAVE') === false, 'unap
 assert_true(strpos($prompt, 'Standard X applies.') !== false, 'approved reference note is included');
 assert_true(strpos($builder->build_system_prompt('en'), 'used_evidence_ids') !== false, 'system prompt requests structured evidence fields');
 assert_true(strpos($builder->build_system_prompt('en'), 'keyword stuffing') !== false, 'prompt no longer asks for fixed keyword density');
+assert_true(strpos($builder->build_system_prompt('en'), 'compact academic mini-paper') !== false && strpos($builder->build_system_prompt('en'), 'Never output bare heading tags') !== false, 'writer prompt requires academic mini-paper structure and scoped heading classes');
+$bare_paper = '<h2>Abstract</h2><p>Summary.</p><h2>1. Introduction</h2><p>Context.</p><h2>2. Measurement Principle</h2><p>Principle.</p><h3>Supply stability</h3><p>Detail.</p><h2>3. Experimental Configuration and Results</h2><p>Evidence.</p><h2>4. Conclusion</h2><p>Conclusion.</p><h2>References</h2><p><a href="https://doi.org/10.3390/su16125113">doi:10.3390/su16125113</a></p>';
+$paper_html = LISUN_AI_Writer_Post_Type::add_generated_heading_classes($bare_paper);
+assert_true(strpos($paper_html, '<h2 class="lisun-ai-heading">Abstract</h2>') !== false && strpos($paper_html, '<h3 class="lisun-ai-heading">Supply stability</h3>') !== false, 'generated headings always receive the explicit lisun-ai-heading class');
+assert_true(!empty(LISUN_AI_Writer_Content_Validator::allowed_html()['h2']['class']) && !empty(LISUN_AI_Writer_Content_Validator::allowed_html()['h3']['class']), 'HTML sanitizer preserves the scoped heading class on h2/h3');
+assert_true(LISUN_AI_Writer_Content_Validator::validate_academic_paper(array('html' => $paper_html), true) === true, 'structured academic paper with abstract, introduction, body, conclusion and references passes');
+$no_refs = preg_replace('/<h2 class="lisun-ai-heading">References<\/h2>.*$/s', '', $paper_html);
+assert_same('academic_structure_invalid', LISUN_AI_Writer_Content_Validator::validate_academic_paper(array('html' => $no_refs), true)->get_error_code(), 'third-party citation paper without References is rejected');
+assert_same('academic_structure_invalid', LISUN_AI_Writer_Content_Validator::validate_academic_paper(array('html' => $bare_paper), false)->get_error_code(), 'bare heading tags fail academic paper validation');
+$numbered_h3 = str_replace('<h3 class="lisun-ai-heading">Supply stability</h3>', '<h3 class="lisun-ai-heading">2.1 Supply stability</h3>', $paper_html);
+assert_same('academic_structure_invalid', LISUN_AI_Writer_Content_Validator::validate_academic_paper(array('html' => $numbered_h3), true)->get_error_code(), 'numbered h3 headings are rejected because the theme adds TOC numbering');
 
 // ---------- DOM internal linking ----------
 $html = '<p>Test widget is useful. <a href="/old">test widget</a></p><h2>test widget</h2><p>More detail.</p>';
