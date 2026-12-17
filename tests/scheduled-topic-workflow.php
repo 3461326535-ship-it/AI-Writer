@@ -51,9 +51,36 @@ class LISUN_AI_Writer_Capabilities {
     public static function can_manage() { return $GLOBALS['permissions']; }
 }
 class LISUN_AI_Writer_Settings {
-    public function get($key, $default = null) { return $default; }
-    public static function flush_cache() {}
-    public static function get_active_post_type() { return 'post'; }
+    const OPTION_NAME = 'lisun_ai_writer_settings';
+    public static $snapshot = null;
+    public static $active_cache = null;
+    private static function stored() {
+        return get_option(self::OPTION_NAME, array('worker_enabled'=>true, 'target_post_type'=>'post', 'seo_metadata_enabled'=>true));
+    }
+    public function get($key, $default = null) {
+        if (self::$snapshot === null) self::$snapshot = self::stored();
+        return array_key_exists($key, self::$snapshot) ? self::$snapshot[$key] : $default;
+    }
+    // Like the old real class: this only clears its own static snapshot, not
+    // WordPress's request-local option cache.
+    public static function flush_cache() { self::$snapshot = null; }
+    public static function fresh_runtime() {
+        self::flush_cache();
+        wp_cache_delete(self::OPTION_NAME, 'options');
+        $stored = self::stored();
+        self::$snapshot = $stored;
+        $pt = $stored['target_post_type'] ?? 'post';
+        return array('worker_enabled'=>!empty($stored['worker_enabled']),
+            'target_post_type'=>in_array($pt, array('post','news'), true) ? $pt : 'post');
+    }
+    public static function get_active_post_type() {
+        if (self::$active_cache === null) {
+            $stored = self::stored();
+            $pt = $stored['target_post_type'] ?? 'post';
+            self::$active_cache = in_array($pt, array('post','news'), true) ? $pt : 'post';
+        }
+        return self::$active_cache;
+    }
     public function get_api_keys_for_provider($provider) { return array('test-not-a-real-key'); }
 }
 class LISUN_AI_Writer_Admission_Lock {
@@ -113,8 +140,14 @@ $idea = array('title'=>'New angle', 'keyword'=>'new idea', 'intent'=>'test plann
 function prep($mode = 'web_publish', $trigger = 'schedule') {
     global $idea;
     $profile = array('mode'=>$mode, 'publisher'=>42, 'post_type'=>'post', 'revision'=>'stable');
-    $GLOBALS['options'] = array(LISUN_AI_Writer_Scheduled_Topics::OPTION=>array(2=>$profile));
+    $GLOBALS['options'] = array(
+        LISUN_AI_Writer_Scheduled_Topics::OPTION=>array(2=>$profile),
+        LISUN_AI_Writer_Settings::OPTION_NAME=>array('worker_enabled'=>true, 'target_post_type'=>'post', 'seo_metadata_enabled'=>true),
+    );
     $GLOBALS['option_cache'] = array();
+    LISUN_AI_Writer_Settings::$snapshot = null;
+    LISUN_AI_Writer_Settings::$active_cache = null;
+    (new LISUN_AI_Writer_Settings())->get('worker_enabled'); // prime this request's stale settings cache
     $GLOBALS['during_write'] = null;
     $GLOBALS['enabled']=$GLOBALS['permissions']=$GLOBALS['owns_lease']=$GLOBALS['wp_publish_ok']=true;
     $GLOBALS['edited']=$GLOBALS['duplicate_title']=false;
@@ -169,6 +202,18 @@ $GLOBALS['during_write'] = function () {
 };
 $r=LISUN_AI_Writer_Job_Service::run_next(new TestWriter());
 chk($r['post_status']==='draft' && !$publication_calls && empty($GLOBALS['options'][LISUN_AI_Writer_Scheduled_Topics::OPTION]), 'workflow revoked during writing is reloaded outside the request option cache and cannot publish');
+prep();
+$GLOBALS['during_write'] = function () {
+    $GLOBALS['options'][LISUN_AI_Writer_Settings::OPTION_NAME]['worker_enabled'] = false;
+};
+$r=LISUN_AI_Writer_Job_Service::run_next(new TestWriter());
+chk($r['post_status']==='draft' && !$publication_calls && get_post(3)->post_status==='draft', 'global worker switch disabled during writing is reloaded uncached and publication keeps the draft');
+prep();
+$GLOBALS['during_write'] = function () {
+    $GLOBALS['options'][LISUN_AI_Writer_Settings::OPTION_NAME]['target_post_type'] = 'news';
+};
+$r=LISUN_AI_Writer_Job_Service::run_next(new TestWriter());
+chk($r['post_status']==='draft' && !$publication_calls && get_post(3)->post_status==='draft' && get_post(3)->post_type==='post', 'global target post type changed during writing invalidates the old-type publication and keeps that draft');
 prep(); $edited=true;
 $r=LISUN_AI_Writer_Job_Service::run_next(new TestWriter());
 chk($r['post_status']==='draft' && !$publication_calls, 'manual edits prevent publication');

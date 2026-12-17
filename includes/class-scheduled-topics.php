@@ -63,7 +63,7 @@ final class LISUN_AI_Writer_Scheduled_Topics {
             && (user_can($user_id, LISUN_AI_Writer_Capabilities::MANAGE) || user_can($user_id, 'manage_options'));
     }
 
-    private static function is_current($group_id, array $profile, $fresh_authorization = false) {
+    private static function is_current($group_id, array $profile, $fresh_authorization = false, $active_post_type = null) {
         if ($fresh_authorization) {
             // Workflow changes happen in another request under this same lock.
             // Drop this request's option cache so a revoked/changed mode cannot
@@ -73,9 +73,10 @@ final class LISUN_AI_Writer_Scheduled_Topics {
             wp_cache_delete('notoptions', 'options');
         }
         $group = LISUN_AI_Writer_Product_Group::get($group_id);
+        $active_post_type = $active_post_type === null ? LISUN_AI_Writer_Settings::get_active_post_type() : $active_post_type;
         return $group && !empty($group->cron_enabled) && !empty($profile['revision'])
             && $profile === self::get($group_id)
-            && ($profile['post_type'] ?? '') === LISUN_AI_Writer_Settings::get_active_post_type();
+            && ($profile['post_type'] ?? '') === $active_post_type;
     }
 
     /** The worker alone may turn a research suggestion into a stable job input. */
@@ -152,15 +153,17 @@ final class LISUN_AI_Writer_Scheduled_Topics {
             if (!LISUN_AI_Writer_Job_Repository::owns_lease((int) $job->id, $owner)) {
                 return new WP_Error('lease_lost', __('租约失效，未发布。', 'lisun-ai-writer'));
             }
-            LISUN_AI_Writer_Settings::flush_cache();
+            $runtime = LISUN_AI_Writer_Settings::fresh_runtime();
             $settings = new LISUN_AI_Writer_Settings();
+            $worker_enabled = !empty($runtime['worker_enabled']);
+            $active_post_type = (string) $runtime['target_post_type'];
             $publisher = (int) ($profile['publisher'] ?? 0);
             $post = get_post($post_id);
             $product = get_post((int) $job->product_id);
-            if (!$settings->get('worker_enabled', true) || !self::is_current((int) $job->group_id, $profile, true)
-                || !self::can_publish($publisher, $profile['post_type'] ?? '') || !user_can($publisher, 'edit_post', $post_id)
+            if (!$worker_enabled || !self::is_current((int) $job->group_id, $profile, true, $active_post_type)
+                || !self::can_publish($publisher, $active_post_type) || !user_can($publisher, 'edit_post', $post_id)
                 || !$product || $product->post_status !== 'publish' || $product->post_password !== ''
-                || !$post || $post->post_type !== $profile['post_type'] || $post->post_status !== 'draft'
+                || !$post || $post->post_type !== $active_post_type || $post->post_status !== 'draft'
                 || $post->post_password !== '' || (int) get_post_meta($post_id, '_lisun_job_id', true) !== (int) $job->id
                 || get_post_meta($post_id, '_lisun_review_status', true) !== 'pending_review'
                 || ($config['researched_topic']['recommendation'] ?? '') !== 'new'

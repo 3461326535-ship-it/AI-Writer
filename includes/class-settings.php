@@ -83,6 +83,29 @@ class LISUN_AI_Writer_Settings {
      */
     public static function flush_cache() {
         self::$cache = null;
+        if (function_exists('wp_cache_delete')) {
+            // Another request may have changed settings while this worker was
+            // writing. Reset WordPress's request/persistent option caches too;
+            // clearing only the class property still returns the stale option.
+            wp_cache_delete(self::OPTION_NAME, 'options');
+            wp_cache_delete('alloptions', 'options');
+            wp_cache_delete('notoptions', 'options');
+        }
+    }
+
+    /**
+     * Read publication-sensitive switches from storage, bypassing this
+     * request's cached settings. Called inside the final publication lock.
+     */
+    public static function fresh_runtime() {
+        self::flush_cache();
+        $instance = new self();
+        $options = $instance->get_all();
+        $pt = isset($options['target_post_type']) ? $options['target_post_type'] : '';
+        return array(
+            'worker_enabled'   => !empty($options['worker_enabled']),
+            'target_post_type' => in_array($pt, array('post', 'news'), true) ? $pt : 'post',
+        );
     }
 
     /**
@@ -301,12 +324,9 @@ class LISUN_AI_Writer_Settings {
      * @return string 'post' 或 'news'
      */
     public static function get_active_post_type() {
-        static $cache = null;
-        if ($cache !== null) return $cache;
         $settings = get_option(self::OPTION_NAME, array());
         $pt = isset($settings['target_post_type']) ? $settings['target_post_type'] : '';
-        $cache = in_array($pt, array('post', 'news'), true) ? $pt : 'post';
-        return $cache;
+        return in_array($pt, array('post', 'news'), true) ? $pt : 'post';
     }
 
     /**
