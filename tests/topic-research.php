@@ -3,12 +3,13 @@ require __DIR__ . '/bootstrap.php';
 require LISUN_AI_WRITER_DIR . 'includes/class-settings.php';
 require LISUN_AI_WRITER_DIR . 'includes/class-post-type.php';
 require LISUN_AI_WRITER_DIR . 'includes/class-topic-research.php';
+require_once LISUN_AI_WRITER_DIR . 'includes/class-topic-admin.php';
 
 define('DAY_IN_SECONDS', 86400);
 function add_action($tag, $callback) {}
 function wp_parse_args($args, $defaults) { return array_merge($defaults, $args); }
 function get_permalink($id) { return 'https://catalog.example/item/' . $id; }
-function home_url($path) { return 'https://catalog.example' . $path; }
+function home_url($path) { return !empty($GLOBALS['topic_home_url']) ? rtrim($GLOBALS['topic_home_url'], '/') . $path : 'https://catalog.example' . $path; }
 function wp_date($format) { return '2026-12-17'; }
 function add_query_arg($args, $url) { return $url . (strpos($url, '?') === false ? '?' : '&') . http_build_query($args); }
 function test_reset_get($queue = array()) { $GLOBALS['test_http_get_queue'] = $queue; $GLOBALS['test_http_get_requests'] = array(); }
@@ -121,6 +122,27 @@ t(($model_input['public_catalog']['language'] ?? '') === 'en' && strpos($model_p
 $source_ids = array_column((array) ($model_input['research_sources'] ?? array()), 'id');
 t($source_ids === array('S1', 'S2', 'S3') && ($model_input['research_sources'][0]['type'] ?? '') === 'third_party_citation' && ($model_input['research_sources'][1]['type'] ?? '') === 'web_reference', 'topic layer receives only normalized sources with stable IDs and source types');
 t(strpos($model_payload['input'] ?? '', 'catalog.example/own') === false, 'own-domain search results are removed before generation');
+$own_host_ref = new ReflectionMethod('LISUN_AI_Writer_Topic_Research', 'is_own_site_url');
+@$own_host_ref->setAccessible(true);
+$GLOBALS['topic_home_url'] = 'https://www.lisun.co.uk';
+t($own_host_ref->invoke(null, 'https://www.lisun.co.uk/catalog') === true
+    && $own_host_ref->invoke(null, 'https://lisun.co.uk/products') === true
+    && $own_host_ref->invoke(null, 'https://support.lisun.co.uk/paper') === true,
+    'own-site detection accepts the exact home host and its subdomains on a multi-label public suffix');
+t($own_host_ref->invoke(null, 'https://standards.co.uk/guide') === false
+    && $own_host_ref->invoke(null, 'https://unrelated.co.uk/paper') === false
+    && $own_host_ref->invoke(null, 'https://notlisun.co.uk/foo') === false
+    && $own_host_ref->invoke(null, 'https://lisun.co.uk.evil.example/path') === false,
+    'multi-label public suffix never classifies unrelated co.uk hosts as own content');
+unset($GLOBALS['topic_home_url']);
+$admin_php = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-topic-admin.php');
+t(strpos($admin_php, 'Topic_Research::research($product, $language)') !== false && strpos($admin_php, 'Topic_Research::discover(') === false, 'topic research form receives the full sources/topics/selected envelope');
+$admin_results = new ReflectionMethod('LISUN_AI_Writer_Topic_Admin', 'results');
+@$admin_results->setAccessible(true);
+ob_start();
+$admin_results->invoke(null, $run);
+$admin_html = ob_get_clean();
+t(strpos($admin_html, 'lisun-ai-selected-topic') !== false && strpos($admin_html, 'notice-info') !== false, 'topic review page renders the automatic-selection banner and selected badge from a research envelope');
 t(!empty($run['selected']) && $run['selected']['id'] === 'T3' && $run['selected']['value_score'] === 96 && $run['selected']['topic_type'] === 'third_party_application', 'selection layer automatically picks the highest-value eligible NEW candidate');
 t(!empty($run['selected']['evidence_sources'][0]['excerpt']) && $run['selected']['evidence_sources'][0]['type'] === 'third_party_citation', 'selected brief carries the exact verified citation excerpt for the writing layer');
 t(count($run['topics']) === 3 && $run['topics'][2]['selected'] === true && $run['topics'][0]['selected'] === false, 'default selection is recorded on the chosen topic while alternatives stay visible');

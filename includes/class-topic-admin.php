@@ -32,7 +32,7 @@ final class LISUN_AI_Writer_Topic_Admin {
             if (!$product) {
                 wp_die(esc_html__('该产品不可用或没有访问权限。', 'lisun-ai-writer'), '', array('response' => 403));
             }
-            $result = LISUN_AI_Writer_Topic_Research::discover($product, $language);
+            $result = LISUN_AI_Writer_Topic_Research::research($product, $language);
         }
 
         echo '<div class="wrap"><h1>' . esc_html__('自主选题与关键词', 'lisun-ai-writer') . '</h1>';

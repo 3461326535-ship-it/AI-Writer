@@ -465,25 +465,16 @@ final class LISUN_AI_Writer_Topic_Research {
     }
 
     private static function is_own_site_url($url) {
-        $host = strtolower((string) parse_url($url, PHP_URL_HOST));
-        $own = strtolower((string) parse_url(home_url('/'), PHP_URL_HOST));
+        $host = rtrim(strtolower((string) parse_url($url, PHP_URL_HOST)), '.');
+        $own = rtrim(strtolower((string) parse_url(home_url('/'), PHP_URL_HOST)), '.');
         $own = preg_replace('/^www\./', '', $own);
         if ($host === '' || $own === '') {
             return false;
         }
-        if ($host === $own || substr($host, -strlen('.' . $own)) === '.' . $own) {
-            return true;
-        }
-        $labels = explode('.', $own);
-        if (count($labels) < 2) {
-            return false;
-        }
-        $base = implode('.', array_slice($labels, -2));
-        if ($host === $base || substr($host, -strlen('.' . $base)) === '.' . $base) {
-            return true;
-        }
-        $brand = $labels[count($labels) - 2];
-        return strlen($brand) >= 4 && in_array($brand, explode('.', $host), true);
+        // Compare the complete home hostname (and its subdomains) only. Taking
+        // the last two labels is unsafe for multi-label public suffixes such as
+        // lisun.co.uk: it would classify every unrelated .co.uk result as ours.
+        return $host === $own || substr($host, -strlen('.' . $own)) === '.' . $own;
     }
 
     private static function normalized_result_url($value) {
