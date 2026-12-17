@@ -643,13 +643,13 @@ final class LISUN_AI_Writer_Topic_Research {
     // ---------------------------------------------------------------------
     // Layer 3: selection. Default is automatic; scores come from topics layer.
     // ---------------------------------------------------------------------
-    public static function select_best(array $topics, array $sources, $language, $post_type = 'post') {
+    public static function select_best(array $topics, array $sources, $language, $post_type = 'post', $exclude_job_id = 0) {
         $eligible = array();
         foreach ($topics as $i => $topic) {
             if (($topic['recommendation'] ?? '') !== 'new' || empty($topic['source_ids'])) {
                 continue;
             }
-            if (self::topic_used($topic, $language, $post_type)) {
+            if (self::topic_used($topic, $language, $post_type, $exclude_job_id)) {
                 continue;
             }
             $topic['_index'] = $i;
@@ -681,7 +681,11 @@ final class LISUN_AI_Writer_Topic_Research {
         return $eligible[0];
     }
 
-    private static function topic_used(array $topic, $language, $post_type) {
+    /**
+     * Eligibility includes existing articles and briefs already persisted by
+     * other unresolved jobs for this language and target post type.
+     */
+    public static function topic_used(array $topic, $language, $post_type, $exclude_job_id = 0) {
         $args = array(
             'post_type' => $post_type, 'post_status' => array('publish', 'draft', 'pending', 'private', 'future'),
             'fields' => 'ids', 'numberposts' => 1,
@@ -693,10 +697,25 @@ final class LISUN_AI_Writer_Topic_Research {
         if (get_posts($args)) {
             return true;
         }
-        return (bool) get_posts(array(
+        if (get_posts(array(
             'post_type' => $post_type, 'post_status' => array('publish', 'draft', 'pending', 'private', 'future'),
             'title' => $topic['title'], 'fields' => 'ids', 'numberposts' => 1,
-        ));
+        ))) {
+            return true;
+        }
+        if (class_exists('LISUN_AI_Writer_Job_Repository') && method_exists('LISUN_AI_Writer_Job_Repository', 'reserved_topics')) {
+            $keyword = strtolower(trim(preg_replace('/\s+/u', ' ', (string) ($topic['keyword'] ?? ''))));
+            $title = strtolower(trim(preg_replace('/\s+/u', ' ', (string) ($topic['title'] ?? ''))));
+            foreach ((array) LISUN_AI_Writer_Job_Repository::reserved_topics($language, $post_type, (int) $exclude_job_id) as $reserved) {
+                $held_keyword = strtolower(trim(preg_replace('/\s+/u', ' ', (string) ($reserved['keyword'] ?? ''))));
+                $held_title = strtolower(trim(preg_replace('/\s+/u', ' ', (string) ($reserved['title'] ?? ''))));
+                if (($keyword !== '' && $held_keyword !== '' && $keyword === $held_keyword)
+                    || ($title !== '' && $held_title !== '' && $title === $held_title)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static function decode_json_object($text) {

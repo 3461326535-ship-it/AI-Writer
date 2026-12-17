@@ -247,6 +247,48 @@ class LISUN_AI_Writer_Job_Repository {
         )) === 1;
     }
 
+    /**
+     * Keywords/titles held by unresolved jobs. The brief is persisted on the
+     * active job row while the selection/admission lock is still held, so the
+     * active job itself is the durable reservation. Clearing active_key on
+     * success/cancel or reusing the row for another target releases it.
+     */
+    public static function reserved_topics($language, $post_type = 'post', $exclude_job_id = 0) {
+        global $wpdb;
+        $table = self::table();
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT id, language, config_snapshot FROM {$table}
+             WHERE active_key IS NOT NULL AND language = %s AND id <> %d",
+            (string) $language,
+            (int) $exclude_job_id
+        ));
+        $reserved = array();
+        foreach ((array) $rows as $row) {
+            $config = json_decode((string) $row->config_snapshot, true);
+            if (!is_array($config) || empty($config['topic_workflow']) || !is_array($config['topic_workflow'])) {
+                continue;
+            }
+            $profile = $config['topic_workflow'];
+            if (($profile['post_type'] ?? '') !== (string) $post_type) {
+                continue;
+            }
+            $topic = isset($config['researched_topic']) && is_array($config['researched_topic']) ? $config['researched_topic'] : array();
+            $keyword = trim((string) ($topic['keyword'] ?? ($config['target_keyword'] ?? '')));
+            $title = trim((string) ($topic['title'] ?? ''));
+            if ($keyword === '' && $title === '') {
+                continue;
+            }
+            $reserved[] = array(
+                'job_id' => (int) $row->id,
+                'language' => (string) $row->language,
+                'post_type' => (string) $post_type,
+                'keyword' => $keyword,
+                'title' => $title,
+            );
+        }
+        return $reserved;
+    }
+
     public static function mark_succeeded($id, $owner, $post_id) {
         global $wpdb;
         $table = self::table();

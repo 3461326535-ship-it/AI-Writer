@@ -93,41 +93,46 @@ final class LISUN_AI_Writer_Scheduled_Topics {
         }
         $run = LISUN_AI_Writer_Topic_Research::research($product, $job->language);
         if (is_wp_error($run)) return $run;
-        $topic = $run['selected'] ?? null;
-        if (!$topic) {
-            $topic = self::select_new((array) ($run['topics'] ?? array()), $job->language, $profile['post_type']);
+        // Selection and reservation are one critical section. A research run
+        // may have been computed before another worker persisted its brief, so
+        // recompute eligibility from the source/candidate pool while holding the
+        // cross-request admission lock, then save the chosen brief on this
+        // active job row before releasing it.
+        if (!LISUN_AI_Writer_Admission_Lock::acquire(10)) {
+            return new WP_Error('topic_busy', __('有其他任务正在选取主题，请稍后重试。', 'lisun-ai-writer'), array('retryable' => true));
         }
-        if (!$topic) {
-            return new WP_Error('topic_no_new', __('没有证据充分且不重复的新选题，未写稿或发布。', 'lisun-ai-writer'));
+        try {
+            $topic = LISUN_AI_Writer_Topic_Research::select_best(
+                (array) ($run['topics'] ?? array()),
+                (array) ($run['sources'] ?? array()),
+                $job->language,
+                $profile['post_type'],
+                (int) $job->id
+            );
+            if (!$topic) {
+                $topic = self::select_new((array) ($run['topics'] ?? array()), $job->language, $profile['post_type'], (int) $job->id);
+            }
+            if (!$topic) {
+                return new WP_Error('topic_no_new', __('没有证据充分且不重复的新选题，未写稿或发布。', 'lisun-ai-writer'));
+            }
+            $config['researched_topic'] = $topic;
+            $config['target_keyword'] = $topic['keyword'];
+            if (!LISUN_AI_Writer_Job_Repository::save_topic_config((int) $job->id, $owner, $config)) {
+                return new WP_Error('lease_lost', __('任务租约已失效，未继续写稿。', 'lisun-ai-writer'));
+            }
+            return $config;
+        } finally {
+            LISUN_AI_Writer_Admission_Lock::release();
         }
-        $config['researched_topic'] = $topic;
-        $config['target_keyword'] = $topic['keyword'];
-        if (!LISUN_AI_Writer_Job_Repository::save_topic_config((int) $job->id, $owner, $config)) {
-            return new WP_Error('lease_lost', __('任务租约已失效，未继续写稿。', 'lisun-ai-writer'));
-        }
-        return $config;
     }
 
-    public static function select_new(array $topics, $language, $post_type) {
+    public static function select_new(array $topics, $language, $post_type, $exclude_job_id = 0) {
         foreach ($topics as $topic) {
             if (($topic['recommendation'] ?? '') !== 'new' || empty($topic['sources']) || empty($topic['keyword'])) continue;
             // Factual demand is not search volume. Do not auto-create pages targeting a keyword
-            // already assigned to an existing site draft or article in this language.
-            $matches = get_posts(array(
-                'post_type' => $post_type, 'post_status' => array('publish', 'draft', 'pending', 'private', 'future'),
-                'fields' => 'ids', 'numberposts' => 1,
-                'meta_query' => array(
-                    array('key' => '_lisun_language', 'value' => $language),
-                    array('key' => '_lisun_target_keyword', 'value' => $topic['keyword']),
-                ),
-            ));
-            if (!$matches) {
-                $same_title = get_posts(array(
-                    'post_type' => $post_type, 'post_status' => array('publish', 'draft', 'pending', 'private', 'future'),
-                    'title' => $topic['title'], 'fields' => 'ids', 'numberposts' => 1,
-                ));
-                if (!$same_title) return $topic;
-            }
+            // already assigned to an existing draft/article or reserved by
+            // another unresolved job in this language.
+            if (!LISUN_AI_Writer_Topic_Research::topic_used($topic, $language, $post_type, (int) $exclude_job_id)) return $topic;
         }
         return null;
     }
@@ -179,6 +184,10 @@ final class LISUN_AI_Writer_Scheduled_Topics {
                 LISUN_AI_Writer_Logger::warning('自动发布条件不再满足，保留草稿。', array('job_id' => (int) $job->id, 'post_id' => $post_id));
                 return 'draft';
             }
+            if (self::keyword_claimed_elsewhere($job, $config, $active_post_type, $post_id)) {
+                LISUN_AI_Writer_Logger::warning('Keyword is already used by another article or reserved by another active job; draft kept.', array('job_id' => (int) $job->id, 'post_id' => $post_id));
+                return 'draft';
+            }
             $duplicates = get_posts(array(
                 'post_type' => $post->post_type, 'post_status' => array('publish', 'private', 'future'),
                 'title' => $post->post_title, 'post__not_in' => array($post_id), 'fields' => 'ids', 'numberposts' => 1,
@@ -223,5 +232,41 @@ final class LISUN_AI_Writer_Scheduled_Topics {
             wp_cache_delete($post_id, 'posts');
             wp_cache_delete($post_id, 'post_meta');
         }
+    }
+
+    /** Final defense: the same keyword cannot be published twice even if titles were polished differently. */
+    private static function keyword_claimed_elsewhere($job, array $config, $active_post_type, $post_id) {
+        $keyword = trim((string) ($config['researched_topic']['keyword'] ?? ($config['target_keyword'] ?? '')));
+        if ($keyword === '') {
+            return false;
+        }
+        $same_keyword = get_posts(array(
+            'post_type' => $active_post_type,
+            'post_status' => array('publish', 'draft', 'pending', 'private', 'future'),
+            'post__not_in' => array((int) $post_id),
+            'fields' => 'ids',
+            'numberposts' => 1,
+            'meta_query' => array(
+                array('key' => '_lisun_language', 'value' => (string) ($job->language ?? 'en')),
+                array('key' => '_lisun_target_keyword', 'value' => $keyword),
+            ),
+        ));
+        if ($same_keyword) {
+            return true;
+        }
+        if (!class_exists('LISUN_AI_Writer_Job_Repository') || !method_exists('LISUN_AI_Writer_Job_Repository', 'reserved_topics')) {
+            return false;
+        }
+        $needle_keyword = strtolower(trim(preg_replace('/\s+/u', ' ', $keyword)));
+        $needle_title = strtolower(trim(preg_replace('/\s+/u', ' ', (string) ($config['researched_topic']['title'] ?? ''))));
+        foreach ((array) LISUN_AI_Writer_Job_Repository::reserved_topics((string) ($job->language ?? 'en'), $active_post_type, (int) $job->id) as $reserved) {
+            $held_keyword = strtolower(trim(preg_replace('/\s+/u', ' ', (string) ($reserved['keyword'] ?? ''))));
+            $held_title = strtolower(trim(preg_replace('/\s+/u', ' ', (string) ($reserved['title'] ?? ''))));
+            if (($needle_keyword !== '' && $needle_keyword === $held_keyword)
+                || ($needle_title !== '' && $needle_title === $held_title)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

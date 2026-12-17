@@ -84,8 +84,10 @@ class LISUN_AI_Writer_Settings {
     public function get_api_keys_for_provider($provider) { return array('test-not-a-real-key'); }
 }
 class LISUN_AI_Writer_Admission_Lock {
-    public static function acquire($s) { return true; }
-    public static function release() {}
+    public static $depth = 0;
+    public static $acquire_calls = 0;
+    public static function acquire($s) { self::$acquire_calls++; self::$depth++; return true; }
+    public static function release() { self::$depth = max(0, self::$depth - 1); }
 }
 class LISUN_AI_Writer_Product_Group {
     public static function get($id) { return $id === 2 ? (object) array('cron_enabled'=>$GLOBALS['enabled']) : null; }
@@ -100,7 +102,24 @@ class LISUN_AI_Writer_Topic_Research {
     public static function discover($product, $language) { $GLOBALS['research_calls']++; return $GLOBALS['topics']; }
     public static function research($product, $language) {
         $GLOBALS['research_calls']++;
-        return array('sources'=>array(), 'topics'=>$GLOBALS['topics'], 'selected'=>null);
+        return array('sources'=>array(), 'topics'=>$GLOBALS['topics'], 'selected'=>$GLOBALS['topics'][2] ?? null);
+    }
+    public static function topic_used($topic, $language, $post_type, $exclude_job_id = 0) {
+        if (($topic['keyword'] ?? '') === 'already used') return true;
+        $keyword = strtolower(trim((string) ($topic['keyword'] ?? '')));
+        $title = strtolower(trim((string) ($topic['title'] ?? '')));
+        foreach (LISUN_AI_Writer_Job_Repository::reserved_topics($language, $post_type, $exclude_job_id) as $held) {
+            if ($keyword !== '' && $keyword === strtolower(trim((string) ($held['keyword'] ?? '')))) return true;
+            if ($title !== '' && $title === strtolower(trim((string) ($held['title'] ?? '')))) return true;
+        }
+        return false;
+    }
+    public static function select_best($topics, $sources, $language, $post_type = 'post', $exclude_job_id = 0) {
+        foreach ($topics as $topic) {
+            if (($topic['recommendation'] ?? '') !== 'new' || empty($topic['sources'])) continue;
+            if (!self::topic_used($topic, $language, $post_type, $exclude_job_id)) return $topic;
+        }
+        return null;
     }
 }
 class LISUN_AI_Writer_Logger {
@@ -117,7 +136,22 @@ class LISUN_AI_Writer_Job_Repository {
     public static function save_topic_config($id, $owner, $config) {
         if (!$GLOBALS['owns_lease']) return false;
         $GLOBALS['job']->config_snapshot=json_encode($config);
+        $GLOBALS['saved_under_lock'] = LISUN_AI_Writer_Admission_Lock::$depth > 0;
+        $topic = $config['researched_topic'] ?? array();
+        if (!empty($topic['keyword'])) {
+            $GLOBALS['reservations'][(int) $id] = array('job_id'=>(int) $id, 'language'=>$GLOBALS['job']->language,
+                'post_type'=>$config['topic_workflow']['post_type'] ?? '', 'keyword'=>$topic['keyword'], 'title'=>$topic['title'] ?? '');
+        }
         return true;
+    }
+    public static function reserved_topics($language, $post_type = 'post', $exclude_job_id = 0) {
+        $out = array();
+        foreach ($GLOBALS['reservations'] as $row) {
+            if ((int) $row['job_id'] === (int) $exclude_job_id) continue;
+            if ($row['language'] !== $language || $row['post_type'] !== $post_type) continue;
+            $out[] = $row;
+        }
+        return $out;
     }
     public static function mark_succeeded($id, $owner, $post) { return true; }
     public static function mark_failed($id, $owner, $code, $message) { return true; }
@@ -145,6 +179,10 @@ function prep($mode = 'web_publish', $trigger = 'schedule') {
         LISUN_AI_Writer_Settings::OPTION_NAME=>array('worker_enabled'=>true, 'target_post_type'=>'post', 'seo_metadata_enabled'=>true),
     );
     $GLOBALS['option_cache'] = array();
+    $GLOBALS['reservations'] = array();
+    $GLOBALS['saved_under_lock'] = false;
+    LISUN_AI_Writer_Admission_Lock::$depth = 0;
+    LISUN_AI_Writer_Admission_Lock::$acquire_calls = 0;
     LISUN_AI_Writer_Settings::$snapshot = null;
     LISUN_AI_Writer_Settings::$active_cache = null;
     (new LISUN_AI_Writer_Settings())->get('worker_enabled'); // prime this request's stale settings cache
@@ -229,5 +267,29 @@ chk(($r['error_code'] ?? '')==='publish_failed' && get_post_status(3)==='draft',
 prep(); $topics=array(array_merge($idea,array('recommendation'=>'review')));
 $r=LISUN_AI_Writer_Job_Service::run_next(new TestWriter());
 chk(($r['error_code'] ?? '')==='topic_no_new' && !$writer_calls && !$publication_calls, 'no grounded original topic means no writing or publishing');
+
+// Two unresolved jobs may have independently researched the same winner before
+// either wrote a draft. Selection + reservation + config save are one locked step.
+prep();
+$job1 = $GLOBALS['job'];
+$config1 = json_decode($job1->config_snapshot, true);
+$prepared1 = LISUN_AI_Writer_Scheduled_Topics::prepare($job1, 'worker', $config1);
+chk(is_array($prepared1) && ($prepared1['target_keyword'] ?? '') === 'new idea' && ($prepared1['researched_topic']['keyword'] ?? '') === 'new idea', 'first worker selects and persists its keyword on the active job');
+chk(!empty($reservations[7]) && $reservations[7]['keyword'] === 'new idea' && $GLOBALS['saved_under_lock'], 'selected keyword reservation is saved while holding the cross-request admission lock');
+$job2 = clone $job1;
+$job2->id = 8; $job2->product_id = 44; $job2->lease_owner = 'worker2';
+$GLOBALS['job'] = $job2;
+$config2 = array('topic_workflow' => $config1['topic_workflow']);
+$job2->config_snapshot = json_encode($config2);
+$prepared2 = LISUN_AI_Writer_Scheduled_Topics::prepare($job2, 'worker2', $config2);
+chk(is_wp_error($prepared2) && $prepared2->get_error_code() === 'topic_no_new' && !isset($reservations[8]), 'second worker ignores its stale research winner and cannot reserve the keyword already held by the first job');
+chk(strpos($GLOBALS['job']->config_snapshot, 'researched_topic') === false && LISUN_AI_Writer_Admission_Lock::$depth === 0, 'rejected second job starts no generation and the selection lock is released');
+prep();
+$GLOBALS['during_write'] = function () {
+    $GLOBALS['reservations'][99] = array('job_id'=>99, 'language'=>'en', 'post_type'=>'post',
+        'keyword'=>'new idea', 'title'=>'A differently polished title');
+};
+$r = LISUN_AI_Writer_Job_Service::run_next(new TestWriter());
+chk($r['post_status'] === 'draft' && !$publication_calls && get_post_status(3) === 'draft', 'final publication also refuses a keyword claimed by another active brief even when the polished title differs');
 echo "$tests checks, $failed failed".PHP_EOL;
 exit($failed ? 1 : 0);

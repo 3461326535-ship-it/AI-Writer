@@ -52,6 +52,20 @@ class LISUN_AI_Writer_Api_Ledger {
     public static $last; public static $rows = array();
     public static function record($row) { self::$last = $row; self::$rows[] = $row; }
 }
+class LISUN_AI_Writer_Job_Repository {
+    public static $reserved = array();
+    public static $reservation_args = null;
+    public static function reserved_topics($language, $post_type = 'post', $exclude_job_id = 0) {
+        self::$reservation_args = array($language, $post_type, (int) $exclude_job_id);
+        $out = array();
+        foreach (self::$reserved as $row) {
+            if ((int) ($row['job_id'] ?? 0) === (int) $exclude_job_id) continue;
+            if (($row['language'] ?? '') !== $language || ($row['post_type'] ?? '') !== $post_type) continue;
+            $out[] = $row;
+        }
+        return $out;
+    }
+}
 
 $checks = $failed = 0;
 function t($condition, $name) { global $checks, $failed; $checks++; if (!$condition) $failed++; echo ($condition ? 'ok ' : 'not ok ') . $checks . ' - ' . $name . PHP_EOL; }
@@ -178,6 +192,26 @@ t(LISUN_AI_Writer_Topic_Research::select_best($onlyWeak, $run['sources'], 'en', 
 $GLOBALS['topic_existing_keywords'] = array(); $GLOBALS['topic_existing_titles'] = array($topic_citation['title'] => true);
 t(LISUN_AI_Writer_Topic_Research::select_best($run['topics'], $run['sources'], 'en', 'post')['value_score'] === 74, 'duplicate title is also excluded from automatic selection');
 $GLOBALS['topic_existing_titles'] = array();
+LISUN_AI_Writer_Job_Repository::$reserved = array(
+    array('job_id'=>55, 'language'=>'en', 'post_type'=>'post', 'keyword'=>'stable power supplies', 'title'=>'Another in-flight brief'),
+);
+$selected = LISUN_AI_Writer_Topic_Research::select_best($run['topics'], $run['sources'], 'en', 'post');
+t($selected && $selected['value_score'] === 74 && $selected['topic_type'] === 'application_scenario', 'keyword reserved by another in-flight job is skipped and the next eligible NEW topic wins');
+t(LISUN_AI_Writer_Job_Repository::$reservation_args === array('en', 'post', 0), 'eligibility asks for reservations scoped to language and post type');
+LISUN_AI_Writer_Job_Repository::$reserved = array(
+    array('job_id'=>56, 'language'=>'en', 'post_type'=>'post', 'keyword'=>'unrelated keyword', 'title'=>$topic_citation['title']),
+);
+t(LISUN_AI_Writer_Topic_Research::select_best($run['topics'], $run['sources'], 'en', 'post')['value_score'] === 74, 'working title reserved by another in-flight brief is also ineligible');
+LISUN_AI_Writer_Job_Repository::$reserved = array(
+    array('job_id'=>55, 'language'=>'en', 'post_type'=>'post', 'keyword'=>'stable power supplies', 'title'=>'Another in-flight brief'),
+    array('job_id'=>56, 'language'=>'en', 'post_type'=>'post', 'keyword'=>'photometric laboratory testing', 'title'=>'Second in-flight brief'),
+);
+t(LISUN_AI_Writer_Topic_Research::select_best($run['topics'], $run['sources'], 'en', 'post') === null, 'when all NEW candidate keywords are reserved, no selected brief is returned');
+t(LISUN_AI_Writer_Topic_Research::select_best($run['topics'], $run['sources'], 'en', 'news')['value_score'] === 96, 'reservation for post does not block a different target post type');
+t(LISUN_AI_Writer_Topic_Research::select_best($run['topics'], $run['sources'], 'zh', 'post')['value_score'] === 96, 'English reservation does not block another language');
+$own = LISUN_AI_Writer_Topic_Research::select_best($run['topics'], $run['sources'], 'en', 'post', 55);
+t($own && $own['value_score'] === 96 && LISUN_AI_Writer_Job_Repository::$reservation_args === array('en', 'post', 55), 'a retrying job ignores its own reservation while checking others');
+LISUN_AI_Writer_Job_Repository::$reserved = array();
 
 $GLOBALS['test_transients'] = array(); // following failure-path checks must miss cache
 test_reset_http(array(test_http_response(429, '{"error":"private upstream detail"}'))); test_reset_get();
