@@ -190,7 +190,8 @@ class LISUN_AI_Writer_Content_Validator {
         }
         foreach ($anchors as $anchor) {
             $href = trim($anchor->getAttribute('href'));
-            if ($href === '' || $href[0] === '#' || $href[0] === '/' || stripos($href, 'mailto:') === 0) {
+            $root_relative = $href !== '' && $href[0] === '/' && (strlen($href) < 2 || $href[1] !== '/');
+            if ($href === '' || $href[0] === '#' || $root_relative || $href[0] === '?' || stripos($href, 'mailto:') === 0) {
                 continue;
             }
             $host = strtolower((string) parse_url($href, PHP_URL_HOST));
@@ -443,7 +444,8 @@ class LISUN_AI_Writer_Content_Validator {
         $home_host = preg_replace('/^www\./', '', $home_host);
         foreach ($xpath->query('//a[@href]') as $anchor) {
             $href = trim($anchor->getAttribute('href'));
-            if ($href === '' || $href[0] === '#' || $href[0] === '/' || stripos($href, 'mailto:') === 0) continue;
+            $root_relative = $href !== '' && $href[0] === '/' && (strlen($href) < 2 || $href[1] !== '/');
+            if ($href === '' || $href[0] === '#' || $root_relative || $href[0] === '?' || stripos($href, 'mailto:') === 0) continue;
             $host = strtolower((string) parse_url($href, PHP_URL_HOST));
             $host = preg_replace('/^www\./', '', $host);
             if ($host === '' || $host !== $home_host) {
