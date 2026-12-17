@@ -622,7 +622,6 @@ jQuery(document).ready(function ($) {
         var maxPosts = parseInt($section.find('.lisun-cron-max-posts').val()) || 0;
         var aiTemp   = $section.find('.lisun-ai-temp').val();
         var aiTopP   = $section.find('.lisun-ai-topp').val();
-        var aiMaxTk  = $section.find('.lisun-ai-maxtk').val();
         var aiModel  = $('.lisun-ai-model[data-group-id="' + gid + '"]').val() || '';
         var aiProvider = $('.lisun-ai-provider[data-group-id="' + gid + '"]').val() || '';
         var $status  = $('#schedule-status-' + gid);
@@ -643,7 +642,6 @@ jQuery(document).ready(function ($) {
                 cron_max_posts: maxPosts,
                 ai_temperature: aiTemp || '',
                 ai_top_p: aiTopP || '',
-                ai_max_tokens: aiMaxTk || '',
                 ai_model: aiModel,
                 ai_provider: aiProvider
             },

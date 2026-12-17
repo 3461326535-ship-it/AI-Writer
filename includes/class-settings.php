@@ -38,7 +38,6 @@ class LISUN_AI_Writer_Settings {
         'seo_metadata_enabled'    => true,
         'default_temperature'    => 0.8,
         'default_top_p'          => 1.0,
-        'default_max_tokens'     => 4096,
         'external_cron_token'    => '',
         'external_cron_token_hash' => '',
         // 各 Provider 的每百万 token 成本（人民币）
@@ -514,9 +513,6 @@ class LISUN_AI_Writer_Settings {
         if (isset($data['default_top_p'])) {
             $sanitized['default_top_p'] = max(0, min(1, (float) $data['default_top_p']));
         }
-        if (isset($data['default_max_tokens'])) {
-            $sanitized['default_max_tokens'] = max(512, (int) $data['default_max_tokens']);
-        }
 
         // External Cron Token: store only a one-way hash, never render it back.
         $sanitized['external_cron_token'] = '';
@@ -588,7 +584,7 @@ class LISUN_AI_Writer_Settings {
                 'writing' => array('default_language', 'target_post_type', 'default_status', 'article_category_id',
                     'article_min_words', 'article_max_words', 'seo_metadata_enabled'),
                 'ai' => array('default_provider', 'deepseek_api_key', 'openai_api_key', 'claude_api_key',
-                    'gemini_api_key', 'openrouter_api_key', 'default_temperature', 'default_top_p', 'default_max_tokens'),
+                    'gemini_api_key', 'openrouter_api_key', 'default_temperature', 'default_top_p'),
                 'products' => array('product_source_mode', 'product_source_category_id', 'product_model_source', 'internal_link_mode'),
                 'prompt' => array('custom_prompt_template', 'reference_notes'),
                 'budget' => array('daily_budget_cny', 'monthly_budget_cny', 'daily_job_limit', 'monthly_job_limit',

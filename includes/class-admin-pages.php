@@ -484,8 +484,6 @@ class LISUN_AI_Writer_Admin_Pages {
                                                        value="<?php echo esc_attr($group['ai_temperature'] ?? ''); ?>" min="0" max="2" step="0.1" placeholder="0.8">
                                                 <input type="number" class="lisun-ai-topp small-text" data-group-id="<?php echo esc_attr($group['id']); ?>"
                                                        value="<?php echo esc_attr($group['ai_top_p'] ?? ''); ?>" min="0" max="1" step="0.1" placeholder="1.0">
-                                                <input type="number" class="lisun-ai-maxtk small-text" data-group-id="<?php echo esc_attr($group['id']); ?>"
-                                                       value="<?php echo esc_attr($group['ai_max_tokens'] ?? ''); ?>" min="512" step="512" placeholder="4096">
                                             </span>
                                         </div>
                                         <div class="lisun-schedule-field">
@@ -921,13 +919,7 @@ class LISUN_AI_Writer_Admin_Pages {
                                        value="<?php echo esc_attr($options['default_top_p'] ?? 1.0); ?>"
                                        min="0" max="1" step="0.1" style="width:70px">
                             </label>
-                            <label style="display:inline-block">
-                                Max Tokens:
-                                <input type="number" name="default_max_tokens"
-                                       value="<?php echo esc_attr($options['default_max_tokens'] ?? 4096); ?>"
-                                       min="512" step="512" style="width:90px">
-                            </label>
-                            <p class="description"><?php esc_html_e('Temperature 越高越随机，Top P 控制采样范围。可在各分组内覆盖。', 'lisun-ai-writer'); ?></p>
+                            <p class="description"><?php esc_html_e('Temperature 越高越随机，Top P 控制采样范围。可在各分组内覆盖。输出长度预算按文章字数范围自动计算，不需手动设置。', 'lisun-ai-writer'); ?></p>
                         </td>
                     </tr>
                     <?php elseif ($section === 'products'): ?>
