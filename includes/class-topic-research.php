@@ -22,7 +22,7 @@ final class LISUN_AI_Writer_Topic_Research {
     private const SEARCH_COUNT = 6;
     private const OPENALEX_PER_PAGE = 8;
     private const MAX_CITATION_FETCHES = 4;
-    private const VERSION = 'layered-v1';
+    private const VERSION = 'layered-v2';
 
     /** Backward-compatible convenience wrapper returning generated candidates. */
     public static function discover(array $product, $language) {
@@ -43,7 +43,10 @@ final class LISUN_AI_Writer_Topic_Research {
         $cache = 'lisun_aiw_research_v1_' . md5(wp_json_encode(array(self::VERSION, $public, $brand)));
         $run = get_transient($cache);
         if (is_array($run) && isset($run['sources'], $run['topics'])) {
-            return $run;
+            // Search results and scored candidates are reusable for one day,
+            // but eligibility depends on current drafts/posts. Never trust a
+            // cached selected brief: re-run the selection layer on every hit.
+            return self::with_current_selection($run, $language);
         }
 
         $settings = new LISUN_AI_Writer_Settings();
@@ -80,14 +83,6 @@ final class LISUN_AI_Writer_Topic_Research {
             if (is_wp_error($topics)) {
                 $result = $topics;
             } else {
-                $selected = self::select_best($topics, $sources, $language, LISUN_AI_Writer_Settings::get_active_post_type());
-                if ($selected) {
-                    $selected['id'] = $selected['id'] ?? ('T' . ((int) $selected['_index'] + 1));
-                    foreach ($topics as &$topic) {
-                        $topic['selected'] = !empty($topic['id']) && $topic['id'] === $selected['id'];
-                    }
-                    unset($topic);
-                }
                 $result = array(
                     'version' => self::VERSION,
                     'product_id' => $product_id,
@@ -96,14 +91,41 @@ final class LISUN_AI_Writer_Topic_Research {
                     'brand_context' => $brand,
                     'sources' => $sources,
                     'topics' => $topics,
-                    'selected' => $selected ?: null,
+                    'selected' => null,
                 );
             }
         }
         if (!is_wp_error($result)) {
             set_transient($cache, $result, DAY_IN_SECONDS);
+            return self::with_current_selection($result, $language);
         }
         return $result;
+    }
+
+    /** Recompute the eligible winner against the current title/keyword state. */
+    private static function with_current_selection(array $run, $language) {
+        $topics = array_values((array) ($run['topics'] ?? array()));
+        foreach ($topics as &$topic) {
+            unset($topic['selected']);
+        }
+        unset($topic);
+        $selected = self::select_best(
+            $topics,
+            (array) ($run['sources'] ?? array()),
+            $language,
+            LISUN_AI_Writer_Settings::get_active_post_type()
+        );
+        if ($selected) {
+            $selected['id'] = $selected['id'] ?? ('T' . ((int) $selected['_index'] + 1));
+            foreach ($topics as &$topic) {
+                $topic['selected'] = !empty($topic['id']) && $topic['id'] === $selected['id'];
+            }
+            unset($topic);
+        }
+        $run['topics'] = $topics;
+        $run['selected'] = $selected ?: null;
+        $run['selection_checked_at'] = gmdate('c');
+        return $run;
     }
 
     public static function is_public_product($product_id) {

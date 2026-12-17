@@ -127,6 +127,21 @@ t(count($run['topics']) === 3 && $run['topics'][2]['selected'] === true && $run[
 t(count(LISUN_AI_Writer_Api_Ledger::$rows) >= 4 && (LISUN_AI_Writer_Api_Ledger::$last['operation'] ?? '') === 'topic_research' && (LISUN_AI_Writer_Api_Ledger::$last['provider'] ?? '') === 'deepseek' && (LISUN_AI_Writer_Api_Ledger::$last['usage']['prompt_tokens'] ?? null) === 333, 'search, fetch and model calls are recorded separately in the ledger');
 t(!LISUN_AI_Writer_Admission_Lock::$held, 'reservation lock is released');
 
+// A cached source/candidate pool must not freeze the previously selected brief.
+// Simulate a web_draft job whose draft now occupies the winning keyword while the
+// cache key (built before the draft existed) is still valid for 24 hours.
+test_reset_http(); test_reset_get();
+$GLOBALS['topic_existing_keywords'] = array('stable power supplies' => true);
+$cached_second = LISUN_AI_Writer_Topic_Research::research($product, 'en');
+t(is_array($cached_second) && ($cached_second['selected']['value_score'] ?? 0) === 74 && ($cached_second['selected']['topic_type'] ?? '') === 'application_scenario', 'cache hit recomputes eligibility and advances to the next NEW topic when a draft now owns the former winner keyword');
+t(!empty($cached_second['topics'][0]['selected']) && empty($cached_second['topics'][2]['selected']) && !empty($cached_second['selection_checked_at']), 'cache-hit selection flags are refreshed on current candidates');
+t(count($GLOBALS['test_http_requests']) === 0 && count($GLOBALS['test_http_get_requests']) === 0, 'eligibility recomputation on a cache hit makes no search, fetch or model request');
+$GLOBALS['topic_existing_keywords'] = array('stable power supplies' => true, 'photometric laboratory testing' => true);
+$cached_none = LISUN_AI_Writer_Topic_Research::research($product, 'en');
+t(is_array($cached_none) && $cached_none['selected'] === null && count($cached_none['topics']) === 3, 'cache hit returns no selected brief when every cache-candidate is now ineligible');
+t(empty(array_filter($cached_none['topics'], function ($row) { return !empty($row['selected']); })) && count($GLOBALS['test_http_requests']) === 0, 'stale selected flags are cleared without repeating paid research');
+$GLOBALS['topic_existing_keywords'] = array();
+
 // Selection respects site overlap and will not auto-pick UPDATE/REVIEW or used keywords.
 $GLOBALS['topic_existing_keywords'] = array('stable power supplies' => true);
 $selected = LISUN_AI_Writer_Topic_Research::select_best($run['topics'], $run['sources'], 'en', 'post');
@@ -137,6 +152,7 @@ $GLOBALS['topic_existing_keywords'] = array(); $GLOBALS['topic_existing_titles']
 t(LISUN_AI_Writer_Topic_Research::select_best($run['topics'], $run['sources'], 'en', 'post')['value_score'] === 74, 'duplicate title is also excluded from automatic selection');
 $GLOBALS['topic_existing_titles'] = array();
 
+$GLOBALS['test_transients'] = array(); // following failure-path checks must miss cache
 test_reset_http(array(test_http_response(429, '{"error":"private upstream detail"}'))); test_reset_get();
 $error = LISUN_AI_Writer_Topic_Research::research($product, 'zh'); // fresh cache key (language zh)
 t(is_wp_error($error) && $error->get_error_code() === 'topic_search_failed' && strpos($error->get_error_message(), 'private upstream detail') === false, 'raw DeepSeek search error is not exposed');
