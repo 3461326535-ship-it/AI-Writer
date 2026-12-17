@@ -8,6 +8,9 @@ require_once LISUN_AI_WRITER_DIR . 'includes/class-content-validator.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-prompt-builder.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-ai-provider.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-post-type.php';
+if (!function_exists('home_url')) {
+    function home_url($path = '') { return 'https://demo1.lisungroup.com' . $path; }
+}
 
 $tests = 0;
 $failed = 0;
@@ -99,16 +102,24 @@ assert_true(strpos($prompt, 'Standard X applies.') !== false, 'approved referenc
 assert_true(strpos($builder->build_system_prompt('en'), 'used_evidence_ids') !== false, 'system prompt requests structured evidence fields');
 assert_true(strpos($builder->build_system_prompt('en'), 'keyword stuffing') !== false, 'prompt no longer asks for fixed keyword density');
 assert_true(strpos($builder->build_system_prompt('en'), 'compact academic mini-paper') !== false && strpos($builder->build_system_prompt('en'), 'Never output bare heading tags') !== false, 'writer prompt requires academic mini-paper structure and scoped heading classes');
-$bare_paper = '<h2>Abstract</h2><p>Summary.</p><h2>1. Introduction</h2><p>Context.</p><h2>2. Measurement Principle</h2><p>Principle.</p><h3>Supply stability</h3><p>Detail.</p><h2>3. Experimental Configuration and Results</h2><p>Evidence.</p><h2>4. Conclusion</h2><p>Conclusion.</p><h2>References</h2><p><a href="https://doi.org/10.3390/su16125113">doi:10.3390/su16125113</a></p>';
+$bare_paper = '<h2>Abstract</h2><p>Summary of Widget Testing.</p><h2>1. Introduction</h2><p>Context.</p><h2>2. Measurement Principle</h2><p>Principle.</p><h3>Supply stability</h3><p>Detail.</p><h2>3. Experimental Configuration and Results</h2><p>Evidence.</p><h2>4. Conclusion</h2><p>The Widget Testing method is repeatable.</p><h2>References</h2><p>Researcher, A. Sustainability, 2024, Example study.</p>';
 $paper_html = LISUN_AI_Writer_Post_Type::add_generated_heading_classes($bare_paper);
 assert_true(strpos($paper_html, '<h2 class="lisun-ai-heading">Abstract</h2>') !== false && strpos($paper_html, '<h3 class="lisun-ai-heading">Supply stability</h3>') !== false, 'generated headings always receive the explicit lisun-ai-heading class');
 assert_true(!empty(LISUN_AI_Writer_Content_Validator::allowed_html()['h2']['class']) && !empty(LISUN_AI_Writer_Content_Validator::allowed_html()['h3']['class']), 'HTML sanitizer preserves the scoped heading class on h2/h3');
-assert_true(LISUN_AI_Writer_Content_Validator::validate_academic_paper(array('html' => $paper_html), true) === true, 'structured academic paper with abstract, introduction, body, conclusion and references passes');
+assert_true(!empty(LISUN_AI_Writer_Content_Validator::allowed_html()['p']['class']) && !empty(LISUN_AI_Writer_Content_Validator::allowed_html()['span']['style']), 'HTML sanitizer preserves caption class and explicit red caption style');
+assert_true(LISUN_AI_Writer_Content_Validator::validate_academic_paper(array('html' => $paper_html), true, 'Widget Testing') === true, 'structured academic paper with abstract, introduction, body, conclusion, references and terminal keyword passes');
 $no_refs = preg_replace('/<h2 class="lisun-ai-heading">References<\/h2>.*$/s', '', $paper_html);
 assert_same('academic_structure_invalid', LISUN_AI_Writer_Content_Validator::validate_academic_paper(array('html' => $no_refs), true)->get_error_code(), 'third-party citation paper without References is rejected');
 assert_same('academic_structure_invalid', LISUN_AI_Writer_Content_Validator::validate_academic_paper(array('html' => $bare_paper), false)->get_error_code(), 'bare heading tags fail academic paper validation');
 $numbered_h3 = str_replace('<h3 class="lisun-ai-heading">Supply stability</h3>', '<h3 class="lisun-ai-heading">2.1 Supply stability</h3>', $paper_html);
 assert_same('academic_structure_invalid', LISUN_AI_Writer_Content_Validator::validate_academic_paper(array('html' => $numbered_h3), true)->get_error_code(), 'numbered h3 headings are rejected because the theme adds TOC numbering');
+assert_same('academic_structure_invalid', LISUN_AI_Writer_Content_Validator::validate_academic_paper(array('html' => $paper_html), true, 'Missing Phrase')->get_error_code(), 'keyword absent from the final substantive paragraph is rejected so the second link cannot land in the first two paragraphs');
+$external_paper = str_replace('Researcher, A. Sustainability, 2024, Example study.', '<a href="https://doi.org/10.3390/su16125113">Researcher, A. Sustainability, 2024, Example study.</a>', $paper_html);
+assert_same('external_links_not_allowed', LISUN_AI_Writer_Content_Validator::validate_academic_paper(array('html' => $external_paper), true)->get_error_code(), 'external citation hyperlink is rejected from generated article HTML');
+$dirty_links = '<p>See <a href="https://example.org/paper">the cited paper</a> at https://doi.org/10.3390/su16125113. DOI: 10.3390/su16125113.</p><p><a href="https://demo1.lisungroup.com/products/item/">Internal product link</a> <a href="/internal-path">kept relative</a></p>';
+$clean_links = LISUN_AI_Writer_Content_Validator::remove_external_urls($dirty_links);
+assert_true(strpos($clean_links, 'the cited paper') !== false && strpos($clean_links, 'example.org') === false && strpos($clean_links, 'doi.org') === false && strpos($clean_links, '10.3390') === false, 'external citation anchors are unwrapped and visible URL/DOI strings removed');
+assert_true(strpos($clean_links, 'href="https://demo1.lisungroup.com/products/item/"') !== false && strpos($clean_links, 'href="/internal-path"') !== false, 'internal product and relative links are preserved');
 
 // ---------- DOM internal linking ----------
 $html = '<p>Test widget is useful. <a href="/old">test widget</a></p><h2>test widget</h2><p>More detail.</p>';
@@ -247,6 +258,7 @@ assert_true(strpos($post_type, 'class="lisun-ai-article"') !== false, 'generated
 $media_php = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-media.php');
 assert_true(strpos($media_php, "wp_get_attachment_image(\$attachment_id, 'medium'") !== false, 'generated product image uses the theme archive medium size');
 assert_true(strpos($media_php, "class=\"wp-caption aligncenter\"") !== false && strpos($media_php, 'style="width: 410px"') !== false, 'generated image uses legacy centered caption geometry');
+assert_true(strpos($media_php, "\$model . ' ' . \$title") !== false && strpos($media_php, 'color: #ff0000') !== false, 'image alt and red caption use model plus product name');
 assert_true(strpos($media_php, "class=\"video\" data-url=") !== false && strpos($media_php, 'sddefault.jpg') !== false, 'YouTube video renders the theme click-to-play thumbnail contract');
 $article_video_js = file_get_contents(LISUN_AI_WRITER_DIR . 'assets/js/article-video.js');
 assert_true(strpos($article_video_js, '.lisun-ai-article .video[data-url]') !== false && strpos($article_video_js, "closest('.news_detail_tabs')") !== false, 'fallback click-to-play script skips the LISUN theme container it must not double-bind');

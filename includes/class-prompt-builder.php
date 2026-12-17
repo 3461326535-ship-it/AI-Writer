@@ -134,7 +134,7 @@ class LISUN_AI_Writer_Prompt_Builder {
 3. 不得编造引用、链接、认证、市场份额或测试结果。关键词自然使用即可，不追求固定出现次数或密度。
 
 写作要求：
-- 按 LISUN 的学术小论文体例写紧凑的工程技术论文，不写博客或营销软文。顶层结构依次是：Abstract（首个 H2，独立概括目的、方法/依据、结果与意义）、Introduction、至少两个有实质内容的正文大节（如原理/机制、实验配置/材料方法、结果与讨论、工程应用）、Conclusion。资料中包含第三方引用时，最后必须有 References，逐条列出实际引用的作者、题名、期刊/来源、年份和 DOI/URL。章节名称描述具体内容，不要用“The measurement problem”这类阅读笔记式标题。
+- 按 LISUN 的学术小论文体例写紧凑的工程技术论文，不写博客或营销软文。顶层结构依次是：Abstract（首个 H2，独立概括目的、方法/依据、结果与意义）、Introduction、至少两个有实质内容的正文大节（如原理/机制、实验配置/材料方法、结果与讨论、工程应用）、Conclusion。资料中包含第三方引用时，最后必须有 References，逐条用纯文本列出实际引用的作者、题名、期刊/来源、年份；不得输出 DOI、URL、Markdown 链接或任何站外超链接（LISUN 站内产品链接除外）。章节名称描述具体内容，不要用“The measurement problem”这类阅读笔记式标题。
 - 不允许裸标题标签：每个 h2/h3 必须带 lisun-ai-heading 类，例如 <h2 class="lisun-ai-heading">Abstract</h2><h2 class="lisun-ai-heading">1. Introduction</h2>。h3 只能作为 h2 的真正子节；正文不用 h1，也不用标题标签做装饰性提示。
 - 语气克制、学术、可核验，避免广告口吻。只写真正有证据支撑的表格；没有足够数据就不做对比表。
 - HTML 中不要出现 h1，文章标题只放在 title 字段。不要输出 script、style、iframe、form、事件属性或 javascript: URL。
@@ -155,7 +155,7 @@ Evidence rules:
 3. No fabricated citations, links, certifications, market share or test results. Use the target keyword naturally; there is no fixed frequency or density target.
 
 Writing requirements:
-- Use the structure of a compact academic mini-paper, not a blog post or buyer guide. Top-level order: Abstract as the first H2 (self-contained purpose, method/evidence, key finding and significance), Introduction, at least two substantive body sections with descriptive academic headings (for example principle/mechanism, materials and methods or experimental configuration, results and discussion, engineering implications), then Conclusion. When the supplied evidence includes third-party citation excerpts, finish with References listing each actually cited source with authors, title, journal/venue, year and DOI/URL. Do not use narrative reading-note headings such as "The measurement problem".
+- Use the structure of a compact academic mini-paper, not a blog post or buyer guide. Top-level order: Abstract as the first H2 (self-contained purpose, method/evidence, key finding and significance), Introduction, at least two substantive body sections with descriptive academic headings (for example principle/mechanism, materials and methods or experimental configuration, results and discussion, engineering implications), then Conclusion. When the supplied evidence includes third-party citation excerpts, finish with References listing each actually cited source in plain text with authors, title, journal/venue and year. LISUN house rule: never output a DOI, URL, markdown link or external hyperlink in article HTML or References; only internal LISUN product links are allowed. Do not use narrative reading-note headings such as "The measurement problem".
 - Never output bare heading tags. Every h2/h3 must carry the class lisun-ai-heading, for example <h2 class="lisun-ai-heading">Abstract</h2> and <h2 class="lisun-ai-heading">1. Introduction</h2>. Use h3 only for genuine subsections of a preceding h2; never use heading tags for decorative callouts.
 - Keep a measured, academic, verifiable tone. Include a table only when the evidence supports it; do not create comparison data from nowhere.
 - Do not put an h1 in HTML; the article title belongs only in title. Do not output script, style, iframe, form, event-handler attributes or javascript: URLs.

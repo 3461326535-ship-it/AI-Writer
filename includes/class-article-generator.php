@@ -195,7 +195,7 @@ class LISUN_AI_Writer_Article_Generator {
                 ))
                 . "\nWrite for that intent. The required_title is the selected working headline and angle; keep its meaning, but polish the final output title naturally so it contains the primary keyword as required by the output rules. Use the verified evidence pack only.";
             if ($verified_citation_ids) {
-                $user_prompt .= ' The evidence pack now includes verified third-party citation excerpt(s). You may and should build the selected angle around that real use case: explain the test principle, what the paper reported, its experimental configuration, and why the LISUN equipment mattered. Attribute every statement about the paper to the citation evidence IDs, include the source URL/DOI as a normal citation link in the relevant paragraph, and never imply endorsement or extend beyond the verified excerpt.';
+                $user_prompt .= ' The evidence pack now includes verified third-party citation excerpt(s). You may and should build the selected angle around that real use case: explain the test principle, what the paper reported, its experimental configuration, and why the LISUN equipment mattered. Attribute every statement about the paper to the citation evidence IDs and identify the paper by its authors, title, journal and year. LISUN house rule: do NOT output the source URL, any DOI string or any external hyperlink in the article HTML or References. Never imply endorsement or extend beyond the verified excerpt.';
             } else {
                 $user_prompt .= ' Do not use research summaries as evidence for technical claims; use only the verified evidence pack.';
             }
@@ -204,7 +204,8 @@ class LISUN_AI_Writer_Article_Generator {
                 . "- Abstract must be an explicit first heading: <h2 class=\"lisun-ai-heading\">Abstract</h2> followed by a self-contained summary. Use <h2 class=\"lisun-ai-heading\">1. Introduction</h2>, thematic middle headings, <h2 class=\"lisun-ai-heading\">Conclusion</h2>, and when applicable <h2 class=\"lisun-ai-heading\">References</h2>. Never output a bare heading tag; every h2 and h3 needs the lisun-ai-heading class. h3 is only for genuine subsections.\n"
                 . "- Number the H2 sections if helpful, but NEVER put a number or hierarchy prefix in an h3. The theme generates the table-of-contents numbering automatically; use plain descriptive h3 labels such as 'Source and instrumentation arrangement', not '2.1 Source and instrumentation arrangement'.\n"
                 . "- Do not begin with an unlabeled lead paragraph or use narrative headings like 'The measurement problem'.\n"
-                . "- In References, list every actually cited source with authors, title, journal/venue, year and DOI. Do not add uncited or invented references.\n";
+                . "- The primary keyword must appear verbatim at least twice naturally: once in the opening Abstract/Introduction, and again in the final substantive paragraph (the Conclusion paragraph immediately before References). Do not rely only on a shortened variant there; the second in-text product link is placed on the last occurrence near the end.\n"
+                . "- References must list every actually cited source with authors, title, journal/venue and year, in plain text. Do NOT include a DOI, URL, markdown link or external hyperlink there or anywhere in the article HTML. The only links allowed in the HTML are internal links to this LISUN site (for example the product page). Do not add uncited or invented references.\n";
         }
         if (!empty($options['repair_feedback'])) {
             $user_prompt .= "\n\nYour previous response failed validation: " . wp_strip_all_tags((string) $options['repair_feedback'])
@@ -263,6 +264,7 @@ class LISUN_AI_Writer_Article_Generator {
             return $parsed;
         }
         if (!empty($parsed['html']) && is_string($parsed['html'])) {
+            $parsed['html'] = LISUN_AI_Writer_Content_Validator::remove_external_urls($parsed['html']);
             $parsed['html'] = LISUN_AI_Writer_Post_Type::add_generated_heading_classes($parsed['html']);
         }
 
@@ -286,7 +288,7 @@ class LISUN_AI_Writer_Article_Generator {
             return $validated;
         }
         if ($researched_topic) {
-            $academic = LISUN_AI_Writer_Content_Validator::validate_academic_paper($validated, !empty($verified_citation_ids));
+            $academic = LISUN_AI_Writer_Content_Validator::validate_academic_paper($validated, !empty($verified_citation_ids), (string) $keyword);
             if (is_wp_error($academic)) {
                 LISUN_AI_Writer_Logger::warning(
                     '学术小论文结构校验失败: ' . $academic->get_error_message(),

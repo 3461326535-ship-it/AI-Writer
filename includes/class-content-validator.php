@@ -122,7 +122,7 @@ class LISUN_AI_Writer_Content_Validator {
             'h2'         => array('class' => true),
             'h3'         => array('class' => true),
             'h4'         => array('class' => true),
-            'p'          => array(),
+            'p'          => array('class' => true),
             'br'         => array(),
             'strong'     => array(),
             'em'         => array(),
@@ -151,7 +151,7 @@ class LISUN_AI_Writer_Content_Validator {
             'sup'        => array(),
             'sub'        => array(),
             'div'        => array('class' => true),
-            'span'       => array(),
+            'span'       => array('class' => true, 'style' => true),
         );
     }
 
@@ -160,6 +160,72 @@ class LISUN_AI_Writer_Content_Validator {
             'http', 'https', 'mailto',
         ));
         return force_balance_tags($clean);
+    }
+
+    /**
+     * LISUN house rule: generated articles may contain internal product links
+     * but must not expose external URLs or DOI strings in the published HTML.
+     * External anchors are unwrapped (keeping descriptive text), then bare
+     * URLs and DOI tokens are removed from visible text.
+     */
+    public static function remove_external_urls($html) {
+        $html = (string) $html;
+        if ($html === '' || !class_exists('DOMDocument')) {
+            return $html;
+        }
+        $doc = new DOMDocument('1.0', 'UTF-8');
+        $previous = libxml_use_internal_errors(true);
+        $loaded = $doc->loadHTML('<?xml encoding="utf-8" ?><html><body>' . $html . '</body></html>');
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+        if (!$loaded) {
+            return $html;
+        }
+        $xpath = new DOMXPath($doc);
+        $home_host = strtolower((string) parse_url(home_url('/'), PHP_URL_HOST));
+        $home_host = preg_replace('/^www\./', '', $home_host);
+        $anchors = array();
+        foreach ($xpath->query('//a[@href]') as $anchor) {
+            $anchors[] = $anchor;
+        }
+        foreach ($anchors as $anchor) {
+            $href = trim($anchor->getAttribute('href'));
+            if ($href === '' || $href[0] === '#' || $href[0] === '/' || stripos($href, 'mailto:') === 0) {
+                continue;
+            }
+            $host = strtolower((string) parse_url($href, PHP_URL_HOST));
+            $host = preg_replace('/^www\./', '', $host);
+            $internal = $host !== '' && $home_host !== '' && ($host === $home_host || substr($host, -strlen('.' . $home_host)) === '.' . $home_host);
+            if ($internal) {
+                continue;
+            }
+            $anchor->parentNode->replaceChild($doc->createTextNode($anchor->textContent), $anchor);
+        }
+        // Refresh XPath and strip visible URL/DOI strings left in text nodes.
+        $xpath = new DOMXPath($doc);
+        $nodes = array();
+        foreach ($xpath->query('//body//text()') as $node) {
+            $nodes[] = $node;
+        }
+        foreach ($nodes as $node) {
+            $text = $node->nodeValue;
+            if (stripos($text, 'http') === false && stripos($text, 'www.') === false && stripos($text, 'doi') === false && strpos($text, '10.') === false) {
+                continue;
+            }
+            $clean = preg_replace('~\s*(?:https?://|www\.)[^\s<]+~iu', '', $text);
+            $clean = preg_replace('~\s*\bdoi\s*:?\s*10\.\d{4,9}/[^\s<]+~iu', '', $clean);
+            $clean = preg_replace('~\s*\b10\.\d{4,9}/[^\s<]+~iu', '', $clean);
+            $clean = preg_replace('/\s+([.,;:!?])/u', '$1', $clean);
+            $clean = preg_replace('/\(\s*\)/u', '', $clean);
+            $clean = preg_replace('/[ \t]{2,}/', ' ', $clean);
+            $node->nodeValue = $clean;
+        }
+        $body = $doc->getElementsByTagName('body')->item(0);
+        $output = '';
+        foreach ($body->childNodes as $child) {
+            $output .= $doc->saveHTML($child);
+        }
+        return $output;
     }
 
     /**
@@ -289,7 +355,7 @@ class LISUN_AI_Writer_Content_Validator {
      * introduction, substantive body sections and a conclusion, and verified
      * third-party citations are collected in a final References section.
      */
-    public static function validate_academic_paper($draft, $requires_references = false) {
+    public static function validate_academic_paper($draft, $requires_references = false, $required_keyword = '') {
         $html = is_array($draft) ? (string) ($draft['html'] ?? '') : '';
         if ($html === '' || !class_exists('DOMDocument')) {
             return new WP_Error('academic_structure_invalid', __('缺少可校验的学术论文结构。', 'lisun-ai-writer'));
@@ -304,7 +370,8 @@ class LISUN_AI_Writer_Content_Validator {
         }
         $xpath = new DOMXPath($doc);
         $headings = array();
-        foreach ($xpath->query('//h2') as $h2) {
+        $h2_nodes = $xpath->query('//h2');
+        foreach ($h2_nodes as $h2) {
             $class = ' ' . preg_replace('/\s+/', ' ', $h2->getAttribute('class')) . ' ';
             if (strpos($class, ' lisun-ai-heading ') === false) {
                 return new WP_Error('academic_structure_invalid', __('论文 H2 标题未显式作用域化。', 'lisun-ai-writer'));
@@ -351,7 +418,6 @@ class LISUN_AI_Writer_Content_Validator {
         for ($i = $count - 1; $i > $conclusion; $i--) {
             if ($is_first($i, array('references', 'bibliography', '参考文献'))) { $references = $i; break; }
         }
-        $last_body = $references === null ? $conclusion : $references;
         if (($conclusion - $intro - 1) < 2) {
             return new WP_Error('academic_structure_invalid', __('学术小论文在引言与结论之间至少需要两个有实质内容的正文 H2 章节（原理/方法/实验配置、结果讨论、工程意义等）。', 'lisun-ai-writer'));
         }
@@ -362,8 +428,51 @@ class LISUN_AI_Writer_Content_Validator {
             if ($references === null || $references < $conclusion) {
                 return new WP_Error('academic_structure_invalid', __('引用已核实的第三方文献时，论文末尾必须有独立 References 章节。', 'lisun-ai-writer'));
             }
-            if (stripos($html, 'doi.org/') === false) {
-                return new WP_Error('academic_structure_invalid', __('References/正文缺少可核验的 DOI 链接。', 'lisun-ai-writer'));
+            $references_text = '';
+            $ref_heading = $h2_nodes->item($references);
+            if ($ref_heading) {
+                for ($n = $ref_heading->nextSibling; $n; $n = $n->nextSibling) {
+                    $references_text .= ' ' . trim($n->textContent);
+                }
+            }
+            if (trim(wp_strip_all_tags($references_text)) === '') {
+                return new WP_Error('academic_structure_invalid', __('References 章节必须列出已实际引用的文献元数据。', 'lisun-ai-writer'));
+            }
+        }
+        $home_host = strtolower((string) parse_url(home_url('/'), PHP_URL_HOST));
+        $home_host = preg_replace('/^www\./', '', $home_host);
+        foreach ($xpath->query('//a[@href]') as $anchor) {
+            $href = trim($anchor->getAttribute('href'));
+            if ($href === '' || $href[0] === '#' || $href[0] === '/' || stripos($href, 'mailto:') === 0) continue;
+            $host = strtolower((string) parse_url($href, PHP_URL_HOST));
+            $host = preg_replace('/^www\./', '', $host);
+            if ($host === '' || $host !== $home_host) {
+                return new WP_Error('external_links_not_allowed', __('生成文章不得包含站外链接或 DOI URL。', 'lisun-ai-writer'));
+            }
+        }
+        $visible = html_entity_decode(wp_strip_all_tags($html), ENT_QUOTES, 'UTF-8');
+        if (preg_match('~(?:https?://|www\.|doi\.org/|\b10\.\d{4,9}/|\bdoi\s*:)~iu', $visible)) {
+            return new WP_Error('external_links_not_allowed', __('生成文章正文不得列出站外 URL 或 DOI 字符串。', 'lisun-ai-writer'));
+        }
+        if ($required_keyword !== '') {
+            $last_paragraph = '';
+            if ($references !== null) {
+                for ($n = $h2_nodes->item($references)->previousSibling; $n; $n = $n->previousSibling) {
+                    if ($n->nodeType === XML_ELEMENT_NODE && $n->nodeName === 'p' && trim(wp_strip_all_tags($n->textContent)) !== '') {
+                        $last_paragraph = trim(wp_strip_all_tags($n->textContent));
+                        break;
+                    }
+                }
+            } else {
+                for ($n = $h2_nodes->item($conclusion)->nextSibling; $n; $n = $n->nextSibling) {
+                    if ($n->nodeType === XML_ELEMENT_NODE && $n->nodeName === 'h2') break;
+                    if ($n->nodeType === XML_ELEMENT_NODE && $n->nodeName === 'p' && trim(wp_strip_all_tags($n->textContent)) !== '') {
+                        $last_paragraph = trim(wp_strip_all_tags($n->textContent));
+                    }
+                }
+            }
+            if ($last_paragraph === '' || stripos($last_paragraph, $required_keyword) === false) {
+                return new WP_Error('academic_structure_invalid', __('目标关键词必须原样出现在 References 前的最后一个实质段落（通常为 Conclusion），以便第二次内链放在文章末端。', 'lisun-ai-writer'));
             }
         }
         return true;
