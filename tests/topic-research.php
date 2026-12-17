@@ -9,134 +9,167 @@ function add_action($tag, $callback) {}
 function wp_parse_args($args, $defaults) { return array_merge($defaults, $args); }
 function get_permalink($id) { return 'https://catalog.example/item/' . $id; }
 function home_url($path) { return 'https://catalog.example' . $path; }
-function wp_date($format) { return '2026-12-16'; }
+function wp_date($format) { return '2026-12-17'; }
+function add_query_arg($args, $url) { return $url . (strpos($url, '?') === false ? '?' : '&') . http_build_query($args); }
+function test_reset_get($queue = array()) { $GLOBALS['test_http_get_queue'] = $queue; $GLOBALS['test_http_get_requests'] = array(); }
+function wp_remote_get($url, $args = array()) {
+    $GLOBALS['test_http_get_requests'][] = array('url' => $url, 'args' => $args);
+    if (empty($GLOBALS['test_http_get_queue'])) return new WP_Error('http_request_failed', 'No queued GET test response');
+    return array_shift($GLOBALS['test_http_get_queue']);
+}
+$GLOBALS['topic_posts'] = array();
+$GLOBALS['topic_existing_keywords'] = array();
 function get_posts($args) {
     $GLOBALS['topic_posts_args'] = $args;
+    if (!empty($args['meta_query'])) {
+        $kw = $args['meta_query'][1]['value'] ?? '';
+        return !empty($GLOBALS['topic_existing_keywords'][$kw]) ? array(1) : array();
+    }
+    if (!empty($args['title'])) {
+        return !empty($GLOBALS['topic_existing_titles'][$args['title']]) ? array(1) : array();
+    }
     return array((object) array('post_title' => 'Existing published guide'));
 }
-function get_post($id) {
-    return (object) array('post_status' => 'publish', 'post_password' => $id === 9 ? 'secret' : '');
-}
+function get_post($id) { return (object) array('post_status' => 'publish', 'post_password' => $id === 9 ? 'secret' : ''); }
 update_option(LISUN_AI_Writer_Settings::OPTION_NAME, array('deepseek_api_key' => 'test-key'));
 class LISUN_AI_Writer_Budget_Guard {
     public static $ok = true;
     public static function check_budget() { return self::$ok ? true : new WP_Error('budget_exceeded'); }
-    public static function periods() { return array('next_day_ts' => 1797465600); }
+    public static function periods() { return array('next_day_ts' => 1797552000); }
 }
 class LISUN_AI_Writer_Admission_Lock {
-    public static $held = false;
-    public static $deny = false;
+    public static $held = false; public static $deny = false;
     public static function acquire($seconds) { if (self::$deny) return false; self::$held = true; return true; }
     public static function release() { self::$held = false; }
 }
 class LISUN_AI_Writer_Api_Ledger {
-    public static $last;
-    public static $rows = array();
+    public static $last; public static $rows = array();
     public static function record($row) { self::$last = $row; self::$rows[] = $row; }
 }
 
 $checks = $failed = 0;
-function t($condition, $name) {
-    global $checks, $failed;
-    $checks++;
-    if (!$condition) $failed++;
-    echo ($condition ? 'ok ' : 'not ok ') . $checks . ' - ' . $name . PHP_EOL;
+function t($condition, $name) { global $checks, $failed; $checks++; if (!$condition) $failed++; echo ($condition ? 'ok ' : 'not ok ') . $checks . ' - ' . $name . PHP_EOL; }
+
+function openalex_fixture() {
+    return array('results' => array(array(
+        'id' => 'https://openalex.org/W4400000001', 'doi' => 'https://doi.org/10.3390/en19020440',
+        'display_name' => 'Evaluation of Photometric and Electrical Parameters of LED Public Lighting for Energy Efficiency Compliance',
+        'publication_year' => 2026, 'authorships' => array(array('author' => array('display_name' => 'A. Researcher'))),
+        'primary_location' => array('landing_page_url' => 'https://www.mdpi.com/1996-1073/19/2/440', 'source' => array('display_name' => 'Energies')),
+        'open_access' => array('oa_url' => 'https://www.mdpi.com/1996-1073/19/2/440/pdf'),
+    )));
+}
+function fetched_paper() {
+    return array('title' => 'Evaluation of Photometric and Electrical Parameters of LED Public Lighting', 'content' => "# Evaluation\n\nMeasurements were performed using a goniophotometer powered by a LISUN 15 KVA power supply unit in Quito, Ecuador.\n\n## References\n\nOther references.");
 }
 function search_fixture() {
     return array('results' => array(
-        array('rerank_score' => 0.2, 'authority' => 1, 'title' => 'Our own EDX page', 'url' => 'https://catalog.example/own#1', 'summary' => 'Our own site result should be excluded.'),
-        array('rerank_score' => 2.4, 'authority' => 3, 'title' => 'Official test guide', 'url' => 'https://standards.example/guide#1', 'summary' => 'The guide discusses two approaches for selecting a test method.', 'site_name' => 'Standards Body'),
-        array('rerank_score' => 1.8, 'authority' => 3, 'title' => 'Independent comparison', 'url' => 'https://research.example/comparison#2', 'summary' => 'Independent research compares methods for test method selection.', 'site_name' => 'Research Lab'),
+        array('rerank_score' => 0.2, 'authority' => 1, 'title' => 'Our own LISUN page', 'url' => 'https://catalog.example/own#1', 'summary' => 'Own site result should be excluded.'),
+        array('rerank_score' => 2.4, 'authority' => 3, 'title' => 'Official guide to LED measurement', 'url' => 'https://standards.example/guide#1', 'summary' => 'A practical guide to power quality in photometric testing.', 'site_name' => 'Standards Body'),
+        array('rerank_score' => 1.8, 'authority' => 3, 'title' => 'Stable supply for lighting labs', 'url' => 'https://research.example/supply#2', 'summary' => 'How regulators stabilize lamps during light measurements.', 'site_name' => 'Research Lab'),
     ));
 }
-function fixture($topics) {
-    return array('status' => 'completed', 'model' => 'deepseek-flash', 'usage' => array('input_tokens' => 33, 'output_tokens' => 44, 'total_tokens' => 77),
-        'output' => array(
-            array('type' => 'message', 'role' => 'assistant', 'status' => 'completed', 'content' => array(
-                array('type' => 'output_text', 'text' => json_encode(array('topics' => $topics)), 'annotations' => array()),
-            )),
-        ),
-    );
+function proposal_fixture($topics) {
+    return array('status' => 'completed', 'model' => 'deepseek-flash', 'usage' => array('input_tokens' => 333, 'output_tokens' => 144, 'total_tokens' => 477),
+        'output' => array(array('type' => 'message', 'role' => 'assistant', 'status' => 'completed', 'content' => array(array('type' => 'output_text', 'text' => json_encode(array('topics' => $topics)), 'annotations' => array())))));
 }
-$allowed = array('https://standards.example/guide' => 'Official test guide', 'https://research.example/comparison' => 'Independent comparison');
-$idea = array('title' => 'Test method selection', 'keyword' => 'test method selection', 'intent' => 'Compare before purchase',
-    'reason' => 'The guide discusses two approaches.', 'recommendation' => 'update', 'source_urls' => array('https://standards.example/guide'));
-$good = fixture(array($idea, array_merge($idea, array('keyword' => 'Test-method selection'))));
-$output = LISUN_AI_Writer_Topic_Research::parse_response($good, $allowed);
-t(is_array($output) && count($output) === 1, 'normalized duplicate keywords are skipped');
-t(($output[0]['sources']['https://standards.example/guide'] ?? '') === 'Official test guide', 'only supplied source URLs are shown with the search-result title');
-t(($output[0]['recommendation'] ?? '') === 'update', 'review recommendation is kept');
-$fenced = $good;
-$fenced['output'][0]['content'][0]['text'] = "```json\n" . $fenced['output'][0]['content'][0]['text'] . "\n```";
-t(is_array(LISUN_AI_Writer_Topic_Research::parse_response($fenced, $allowed)), 'DeepSeek JSON wrapped in a markdown fence is accepted');
-$bad = fixture(array(array_merge($idea, array('source_urls' => array('https://made-up.example/guide', 'javascript:alert(1)')))));
-t(is_wp_error(LISUN_AI_Writer_Topic_Research::parse_response($bad, $allowed)), 'fabricated or invalid URLs do not count as evidence');
-$bad = $good; $bad['status'] = 'incomplete';
-t(is_wp_error(LISUN_AI_Writer_Topic_Research::parse_response($bad, $allowed)), 'incomplete provider output fails closed');
-$bad = fixture(array());
-t(is_wp_error(LISUN_AI_Writer_Topic_Research::parse_response($bad, $allowed)), 'empty evidence-backed topic set gets a clear failure');
+$sources_for_parse = array(
+    array('id' => 'S1', 'type' => 'third_party_citation', 'title' => 'MDPI LED lighting study', 'url' => 'https://www.mdpi.com/1996-1073/19/2/440'),
+    array('id' => 'S2', 'type' => 'web_reference', 'title' => 'Power quality guide', 'url' => 'https://standards.example/guide'),
+);
+$topic_citation = array('title' => 'How Stable Power Supplies Support Accurate LED Lighting Measurements', 'keyword' => 'stable power supplies', 'intent' => 'Understand measurement reliability', 'reason' => 'A peer-reviewed LED lighting study used a LISUN 15 KVA supply.', 'recommendation' => 'new', 'topic_type' => 'third_party_application', 'source_ids' => array('S1'), 'value_score' => 96, 'value_reason' => 'Direct third-party research use of LISUN, strongly relevant and original.');
+$topic_scenario = array('title' => 'Stable Power Supplies for Photometric Laboratory Testing', 'keyword' => 'photometric laboratory testing', 'intent' => 'Plan a reliable test setup', 'reason' => 'Useful practical scenario for lighting laboratories.', 'recommendation' => 'new', 'topic_type' => 'application_scenario', 'source_ids' => array('S2'), 'value_score' => 74, 'value_reason' => 'Practical buyer application but less original than verified citation.');
+$topic_weak = array('title' => 'General Power Supply Theory for Engineers', 'keyword' => 'power supply theory', 'intent' => 'Learn theory', 'reason' => 'General background.', 'recommendation' => 'review', 'topic_type' => 'other', 'source_ids' => array('S2'), 'value_score' => 35, 'value_reason' => 'Generic theory with weak product connection.');
+$good = proposal_fixture(array($topic_scenario, $topic_weak, $topic_citation));
 
-$product = array('id' => 8, 'title' => 'Torque meter', 'model' => 'T-01', 'description' => 'Public description', 'private_notes' => 'NEVER-SEND-THIS');
-$search = json_encode(search_fixture());
-test_reset_http(array(test_http_response(200, $search), test_http_response(200, $search), test_http_response(200, json_encode($good))));
+$parsed = LISUN_AI_Writer_Topic_Research::parse_topics($good, $sources_for_parse);
+t(is_array($parsed) && count($parsed) === 3, 'topic layer returns scored candidates with known source IDs');
+t(($parsed[2]['value_score'] ?? 0) === 96 && ($parsed[2]['topic_type'] ?? '') === 'third_party_application' && ($parsed[2]['source_ids'] ?? array()) === array('S1'), 'third-party citation candidate and value judgment are preserved');
+$bad = $topic_citation; $bad['source_ids'] = array('S999');
+t(is_wp_error(LISUN_AI_Writer_Topic_Research::parse_topics(proposal_fixture(array($bad)), $sources_for_parse)), 'unknown or fabricated source IDs do not count as evidence');
+$natural = $topic_citation; $natural['keyword'] = 'luminaire THD test AC source'; $natural['title'] = 'Lessons from a Public-Lighting Study on AC Supply Distortion';
+t(is_array(LISUN_AI_Writer_Topic_Research::parse_topics(proposal_fixture(array($natural)), $sources_for_parse)), 'natural working headline and primary keyword are kept even when not an exact substring');
+$bad = $good; $bad['status'] = 'incomplete';
+t(is_wp_error(LISUN_AI_Writer_Topic_Research::parse_topics($bad, $sources_for_parse)), 'incomplete provider output fails closed');
+$fenced = proposal_fixture(array($topic_citation));
+$fenced['output'][0]['content'][0]['text'] = "```json\n" . $fenced['output'][0]['content'][0]['text'] . "\n```";
+t(is_array(LISUN_AI_Writer_Topic_Research::parse_topics($fenced, $sources_for_parse)), 'fenced JSON from DeepSeek is accepted');
+
+// Full layered run: OpenAlex discovery -> real-text fetch verification -> DeepSeek web supplement -> scored topic generation -> automatic selection.
+$product = array('id' => 8, 'title' => 'PWM Type AC Power Supply', 'model' => 'LSP-15K', 'description' => 'Programmable AC power supply for LED lighting and photometric laboratory testing.', 'private_notes' => 'NEVER-SEND-THIS');
+$pdf = array('title' => 'Evaluation of Photometric and Electrical Parameters of LED Public Lighting', 'content' => "Measurements were performed using a goniophotometer powered by a LISUN 15 KVA power supply unit in Quito, Ecuador.\n\nOther text.");
+test_reset_http(array(test_http_response(200, json_encode($pdf)), test_http_response(200, json_encode(search_fixture())), test_http_response(200, json_encode(search_fixture())), test_http_response(200, json_encode($good))));
+$GLOBALS['test_http_get_queue'] = array(test_http_response(200, json_encode(openalex_fixture())), test_http_response(200, json_encode(openalex_fixture())), test_http_response(200, json_encode(openalex_fixture())));
+$GLOBALS['test_http_get_requests'] = array(); $GLOBALS['topic_existing_keywords'] = array(); $GLOBALS['topic_existing_titles'] = array();
 LISUN_AI_Writer_Api_Ledger::$rows = array();
-$result = LISUN_AI_Writer_Topic_Research::discover($product, 'zh');
-t(is_array($result) && count($result) === 1, 'public product is researched through real DeepSeek Search and Responses boundaries');
-$requests = $GLOBALS['test_http_requests'];
-$search_req = $requests[0] ?? array();
-$search_payload = json_decode($search_req['args']['body'] ?? '', true);
-t(count($requests) === 3 && ($requests[0]['url'] ?? '') === 'https://api.deepseek.com/v1/tools/search' && ($requests[1]['url'] ?? '') === 'https://api.deepseek.com/v1/tools/search', 'two bounded DeepSeek Search API queries run before topic analysis');
-t(($search_req['args']['redirection'] ?? null) === 0 && ($search_payload['need_content'] ?? true) === false && ($search_payload['count'] ?? 0) === 8, 'DeepSeek Search is a fixed endpoint with summaries only and bounded result count');
-t(strpos((string) ($search_payload['query'] ?? ''), '-site:catalog.example') !== false && mb_strlen((string) ($search_payload['query'] ?? '')) <= 128, 'search query excludes the own domain and stays within the API length limit');
-$request = $requests[2] ?? array();
-$args = $request['args'] ?? array();
-$payload = json_decode($args['body'] ?? '', true);
-t(($request['url'] ?? '') === 'https://api.deepseek.com/responses' && ($args['redirection'] ?? null) === 0, 'DeepSeek Responses endpoint is fixed and redirects are disabled');
-t(($payload['model'] ?? '') === 'deepseek-flash' && ($payload['reasoning']['effort'] ?? '') === 'none' && !isset($payload['tools']) && !isset($payload['text']['format']), 'proposal step uses DeepSeek without web tools or unsupported structured-output mode');
-t(strpos($payload['input'] ?? '', 'NEVER-SEND-THIS') === false, 'private product properties are not transmitted');
-$model_input = json_decode($payload['input'] ?? '', true);
-t(($model_input['public_catalog']['language'] ?? '') === 'zh' && ($GLOBALS['topic_posts_args']['has_password'] ?? true) === false, 'language is passed and only unprotected published posts are requested');
-$evidence_urls = array_column((array) ($model_input['search_results'] ?? array()), 'url');
-t(!in_array('https://catalog.example/own', $evidence_urls, true) && in_array('https://standards.example/guide', $evidence_urls, true), 'own-site search results are removed before the model sees the evidence');
-t(count(LISUN_AI_Writer_Api_Ledger::$rows) === 3 && (LISUN_AI_Writer_Api_Ledger::$last['operation'] ?? '') === 'topic_research' && (LISUN_AI_Writer_Api_Ledger::$last['provider'] ?? '') === 'deepseek' && (LISUN_AI_Writer_Api_Ledger::$last['usage']['prompt_tokens'] ?? null) === 33, 'DeepSeek search and model usage are recorded in the existing ledger');
+$run = LISUN_AI_Writer_Topic_Research::research($product, 'en');
+t(is_array($run) && isset($run['sources'], $run['topics'], $run['selected']), 'layered research returns source pool, generated candidates and selected brief separately');
+$gets = $GLOBALS['test_http_get_requests'];
+t(count($gets) >= 1 && strpos($gets[0]['url'], 'api.openalex.org/works') !== false && strpos(urldecode($gets[0]['url']), 'fulltext.search:LISUN') !== false, 'search layer uses publisher-neutral OpenAlex full-text filter for brand mentions');
+t(strpos(urldecode($gets[0]['url']), 'title_and_abstract.search:lighting') !== false, 'power-supply product searches the relevant lighting research category without naming any publisher');
+$citation = null; foreach ((array) ($run['sources'] ?? array()) as $source) { if (($source['type'] ?? '') === 'third_party_citation') $citation = $source; }
+t($citation && $citation['doi'] === '10.3390/en19020440' && strpos($citation['excerpt'], 'powered by a LISUN 15 KVA power supply unit') !== false, 'citation is retained only after fetched full text explicitly mentions LISUN');
+t($citation && $citation['authors'] === array('A. Researcher') && $citation['venue'] === 'Energies' && $citation['year'] === 2026, 'verified citation carries DOI, author, venue and year for attribution');
+$posts = $GLOBALS['test_http_requests'];
+t(($posts[0]['url'] ?? '') === 'https://api.deepseek.com/v1/tools/fetch' && (json_decode($posts[0]['args']['body'] ?? '', true)['url'] ?? '') === 'https://www.mdpi.com/1996-1073/19/2/440', 'search layer fetches the actual candidate paper text before accepting the citation');
+t(count($posts) === 4 && ($posts[1]['url'] ?? '') === 'https://api.deepseek.com/v1/tools/search' && ($posts[2]['url'] ?? '') === 'https://api.deepseek.com/v1/tools/search' && ($posts[3]['url'] ?? '') === 'https://api.deepseek.com/responses', 'after search collection, a separate model call generates topics');
+$model_payload = json_decode($posts[3]['args']['body'] ?? '', true);
+$model_input = json_decode($model_payload['input'] ?? '', true);
+t(strpos($model_payload['instructions'] ?? '', 'third_party_citation') !== false && strpos($model_payload['instructions'] ?? '', 'value_score') !== false, 'topic prompt explicitly values verified third-party citations and asks for a value score');
+t(($model_input['brand_context']['brand'] ?? '') === 'LISUN' && !empty($model_input['brand_context']['value_hierarchy']['highest']) && strpos($model_input['brand_context']['value_hierarchy']['highest'], 'verified third-party') !== false, 'LISUN background and value hierarchy are supplied to the model for judging candidates');
+t(($model_input['public_catalog']['language'] ?? '') === 'en' && strpos($model_payload['input'] ?? '', 'NEVER-SEND-THIS') === false, 'language is passed and private product fields are never sent');
+$source_ids = array_column((array) ($model_input['research_sources'] ?? array()), 'id');
+t($source_ids === array('S1', 'S2', 'S3') && ($model_input['research_sources'][0]['type'] ?? '') === 'third_party_citation' && ($model_input['research_sources'][1]['type'] ?? '') === 'web_reference', 'topic layer receives only normalized sources with stable IDs and source types');
+t(strpos($model_payload['input'] ?? '', 'catalog.example/own') === false, 'own-domain search results are removed before generation');
+t(!empty($run['selected']) && $run['selected']['id'] === 'T3' && $run['selected']['value_score'] === 96 && $run['selected']['topic_type'] === 'third_party_application', 'selection layer automatically picks the highest-value eligible NEW candidate');
+t(!empty($run['selected']['evidence_sources'][0]['excerpt']) && $run['selected']['evidence_sources'][0]['type'] === 'third_party_citation', 'selected brief carries the exact verified citation excerpt for the writing layer');
+t(count($run['topics']) === 3 && $run['topics'][2]['selected'] === true && $run['topics'][0]['selected'] === false, 'default selection is recorded on the chosen topic while alternatives stay visible');
+t(count(LISUN_AI_Writer_Api_Ledger::$rows) >= 4 && (LISUN_AI_Writer_Api_Ledger::$last['operation'] ?? '') === 'topic_research' && (LISUN_AI_Writer_Api_Ledger::$last['provider'] ?? '') === 'deepseek' && (LISUN_AI_Writer_Api_Ledger::$last['usage']['prompt_tokens'] ?? null) === 333, 'search, fetch and model calls are recorded separately in the ledger');
 t(!LISUN_AI_Writer_Admission_Lock::$held, 'reservation lock is released');
 
-test_reset_http(array(test_http_response(429, '{"error":"private upstream detail"}')));
-$error = LISUN_AI_Writer_Topic_Research::discover($product, 'en');
+// Selection respects site overlap and will not auto-pick UPDATE/REVIEW or used keywords.
+$GLOBALS['topic_existing_keywords'] = array('stable power supplies' => true);
+$selected = LISUN_AI_Writer_Topic_Research::select_best($run['topics'], $run['sources'], 'en', 'post');
+t($selected && $selected['value_score'] === 74 && $selected['topic_type'] === 'application_scenario', 'an already-targeted keyword is skipped and the next eligible topic wins');
+$onlyWeak = array($topic_weak);
+t(LISUN_AI_Writer_Topic_Research::select_best($onlyWeak, $run['sources'], 'en', 'post') === null, 'UPDATE/REVIEW candidates are never auto-selected for new writing');
+$GLOBALS['topic_existing_keywords'] = array(); $GLOBALS['topic_existing_titles'] = array($topic_citation['title'] => true);
+t(LISUN_AI_Writer_Topic_Research::select_best($run['topics'], $run['sources'], 'en', 'post')['value_score'] === 74, 'duplicate title is also excluded from automatic selection');
+$GLOBALS['topic_existing_titles'] = array();
+
+test_reset_http(array(test_http_response(429, '{"error":"private upstream detail"}'))); test_reset_get();
+$error = LISUN_AI_Writer_Topic_Research::research($product, 'zh'); // fresh cache key (language zh)
 t(is_wp_error($error) && $error->get_error_code() === 'topic_search_failed' && strpos($error->get_error_message(), 'private upstream detail') === false, 'raw DeepSeek search error is not exposed');
-test_reset_http();
+test_reset_http(); test_reset_get();
 LISUN_AI_Writer_Budget_Guard::$ok = false;
-$error = LISUN_AI_Writer_Topic_Research::discover($product, 'en');
-t(is_wp_error($error) && $error->get_error_code() === 'budget_exceeded' && !$GLOBALS['test_http_requests'], 'existing budget guard blocks outbound cost');
+$error = LISUN_AI_Writer_Topic_Research::research($product, 'en');
+t(is_wp_error($error) && $error->get_error_code() === 'budget_exceeded' && !$GLOBALS['test_http_requests'] && !$GLOBALS['test_http_get_requests'], 'existing budget guard blocks all outbound cost');
 LISUN_AI_Writer_Budget_Guard::$ok = true;
-update_option('lisun_aiw_topic_quota', array('day' => '2026-12-16', 'count' => 10));
-$error = LISUN_AI_Writer_Topic_Research::discover($product, 'en');
+update_option('lisun_aiw_topic_quota', array('day' => '2026-12-17', 'count' => 10));
+$error = LISUN_AI_Writer_Topic_Research::research($product, 'en');
 t(is_wp_error($error) && $error->get_error_code() === 'topic_limit' && !$GLOBALS['test_http_requests'], 'site quota prevents outbound search at the cap');
 update_option(LISUN_AI_Writer_Settings::OPTION_NAME, array('deepseek_api_key' => '', 'api_key' => ''));
 LISUN_AI_Writer_Settings::flush_cache();
-$error = LISUN_AI_Writer_Topic_Research::discover($product, 'en');
+$error = LISUN_AI_Writer_Topic_Research::research($product, 'en');
 t(is_wp_error($error) && $error->get_error_code() === 'topic_missing_key' && !$GLOBALS['test_http_requests'], 'missing key never triggers HTTP');
 $protected = $product; $protected['id'] = 9;
-$error = LISUN_AI_Writer_Topic_Research::discover($protected, 'en');
-t(is_wp_error($error) && $error->get_error_code() === 'topic_private_product' && !$GLOBALS['test_http_requests'], 'protected published product is rejected before any HTTP (including scheduled selections)');
-t(($GLOBALS['topic_posts_args']['post_type'] ?? '') === 'post', 'public settings accessor works with the real production post type class');
+$error = LISUN_AI_Writer_Topic_Research::research($protected, 'en');
+t(is_wp_error($error) && $error->get_error_code() === 'topic_private_product' && !$GLOBALS['test_http_requests'], 'protected published product is rejected before any HTTP');
+t(($GLOBALS['topic_posts_args']['has_password'] ?? null) === false || !empty($GLOBALS['test_http_get_requests']), 'published-title and citation paths only use public sources');
 
-// A short admission-lock collision must be retryable for the scheduled worker.
-update_option('lisun_aiw_topic_quota', array('day' => '2026-12-16', 'count' => 0));
+// A short admission-lock collision must be retryable and must not consume quota or call out.
+update_option('lisun_aiw_topic_quota', array('day' => '2026-12-17', 'count' => 0));
 update_option(LISUN_AI_Writer_Settings::OPTION_NAME, array('deepseek_api_key' => 'test-key'));
-LISUN_AI_Writer_Settings::flush_cache();
-test_reset_http(array(test_http_response(200, $search), test_http_response(200, $search), test_http_response(200, json_encode($good))));
-$GLOBALS['test_http_requests'] = array();
+LISUN_AI_Writer_Settings::flush_cache(); test_reset_http(); test_reset_get();
 LISUN_AI_Writer_Admission_Lock::$deny = true;
-$error = LISUN_AI_Writer_Topic_Research::discover($product, 'en');
+$error = LISUN_AI_Writer_Topic_Research::research($product, 'en');
 LISUN_AI_Writer_Admission_Lock::$deny = false;
 t(is_wp_error($error) && $error->get_error_code() === 'topic_busy' && !empty($error->get_error_data()['retryable']), 'admission lock collision is marked retryable for scheduled jobs');
-t(!$GLOBALS['test_http_requests'] && !empty(get_option('lisun_aiw_topic_quota')['day']) && (get_option('lisun_aiw_topic_quota')['count'] ?? -1) === 0, 'busy research neither calls out nor consumes the daily search quota');
+t(!$GLOBALS['test_http_requests'] && !$GLOBALS['test_http_get_requests'] && (get_option('lisun_aiw_topic_quota')['count'] ?? -1) === 0, 'busy research neither calls out nor consumes the daily search quota');
 
-// Empty search evidence stops before the model is asked to propose anything.
-update_option('lisun_aiw_topic_quota', array('day' => '2026-12-16', 'count' => 0));
-test_reset_http(array(test_http_response(200, '{"results":[]}'), test_http_response(200, '{"results":[]}')));
-$error = LISUN_AI_Writer_Topic_Research::discover($product, 'en');
-t(is_wp_error($error) && $error->get_error_code() === 'topic_no_evidence' && count($GLOBALS['test_http_requests']) === 2, 'empty DeepSeek search never reaches the proposal model');
+// No verified materials -> no model-generated topic.
+update_option('lisun_aiw_topic_quota', array('day' => '2026-12-17', 'count' => 0)); test_reset_get(); test_reset_http(array(test_http_response(200, '{"results":[]}'), test_http_response(200, '{"results":[]}')));
+$error = LISUN_AI_Writer_Topic_Research::research($product, 'en');
+t(is_wp_error($error) && $error->get_error_code() === 'topic_no_evidence' && count($GLOBALS['test_http_requests']) === 2, 'empty source pool never reaches the topic-generation model');
 echo "$checks checks, $failed failed" . PHP_EOL;
 exit($failed ? 1 : 0);

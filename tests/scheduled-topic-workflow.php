@@ -58,6 +58,10 @@ class LISUN_AI_Writer_Post_Type {
 }
 class LISUN_AI_Writer_Topic_Research {
     public static function discover($product, $language) { $GLOBALS['research_calls']++; return $GLOBALS['topics']; }
+    public static function research($product, $language) {
+        $GLOBALS['research_calls']++;
+        return array('sources'=>array(), 'topics'=>$GLOBALS['topics'], 'selected'=>null);
+    }
 }
 class LISUN_AI_Writer_Logger {
     public static function error($s, $ctx = array()) {}

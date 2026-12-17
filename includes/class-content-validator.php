@@ -227,7 +227,8 @@ class LISUN_AI_Writer_Content_Validator {
 
         $keyword = isset($context['target_keyword']) ? trim((string) $context['target_keyword']) : '';
         if ($keyword !== '') {
-            if (mb_stripos($title, $keyword) === false) {
+            $require_keyword_in_title = !array_key_exists('require_keyword_in_title', $context) || $context['require_keyword_in_title'];
+            if ($require_keyword_in_title && mb_stripos($title, $keyword) === false) {
                 return new WP_Error('keyword_missing_title', __('标题没有包含目标任务关键词。', 'lisun-ai-writer'));
             }
             if (mb_stripos(wp_strip_all_tags($clean_html), $keyword) === false) {

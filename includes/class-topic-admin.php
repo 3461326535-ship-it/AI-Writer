@@ -130,13 +130,44 @@ final class LISUN_AI_Writer_Topic_Admin {
     }
 
     private static function results(array $result) {
+        $topics = isset($result['topics']) && is_array($result['topics']) ? $result['topics'] : $result;
+        $sources = isset($result['sources']) && is_array($result['sources']) ? $result['sources'] : array();
+        $selected = $result['selected'] ?? null;
+        if ($sources) {
+            $citations = count(array_filter($sources, function ($source) { return ($source['type'] ?? '') === 'third_party_citation'; }));
+            echo '<div class="notice notice-info inline"><p><strong>' . esc_html__('搜索层资料池：', 'lisun-ai-writer') . '</strong>'
+                . esc_html(sprintf(__('共 %1$d 条；第三方论文引用 %2$d 条，其他网页资料 %3$d 条。', 'lisun-ai-writer'), count($sources), $citations, count($sources) - $citations))
+                . '</p><p>' . ($selected
+                    ? esc_html(sprintf(__('默认自动选择：%1$s（价值评分 %2$d）', 'lisun-ai-writer'), $selected['title'], (int) ($selected['value_score'] ?? 0)))
+                    : esc_html__('本次没有可自动选用的 NEW 选题；下方候选仅供查看，不会自动写稿。', 'lisun-ai-writer'))
+                . '</p></div>';
+        }
         $labels = array('new' => __('拟新建', 'lisun-ai-writer'), 'update' => __('优先更新旧文', 'lisun-ai-writer'), 'review' => __('先核对站内重叠', 'lisun-ai-writer'));
+        $type_labels = array(
+            'third_party_application' => __('第三方实际使用／引用', 'lisun-ai-writer'),
+            'application_scenario' => __('应用场景', 'lisun-ai-writer'),
+            'standards_method' => __('标准与测试方法', 'lisun-ai-writer'),
+            'selection_guide' => __('选型对比', 'lisun-ai-writer'),
+            'maintenance_troubleshooting' => __('维护／故障排查', 'lisun-ai-writer'),
+            'other' => __('其他', 'lisun-ai-writer'),
+        );
+        usort($topics, function ($a, $b) {
+            if (!empty($a['selected']) !== !empty($b['selected'])) return !empty($a['selected']) ? -1 : 1;
+            return (int) ($b['value_score'] ?? 0) <=> (int) ($a['value_score'] ?? 0);
+        });
         echo '<h2>' . esc_html__('候选选题', 'lisun-ai-writer') . '</h2><ol>';
-        foreach ($result as $row) {
-            echo '<li><h3>' . esc_html($row['title']) . '</h3><p><strong>' . esc_html__('主关键词：', 'lisun-ai-writer') . '</strong>' . esc_html($row['keyword']) . '</p>';
+        foreach ($topics as $row) {
+            echo '<li><h3>' . esc_html($row['title']) . (!empty($row['selected']) ? ' <span class="lisun-ai-selected-topic">[' . esc_html__('自动选中', 'lisun-ai-writer') . ']</span>' : '') . '</h3>'
+                . '<p><strong>' . esc_html__('价值评分：', 'lisun-ai-writer') . '</strong>' . (int) ($row['value_score'] ?? 0)
+                . ' · ' . esc_html($type_labels[$row['topic_type'] ?? ''] ?? __('未分类', 'lisun-ai-writer')) . '</p>'
+                . '<p><strong>' . esc_html__('主关键词：', 'lisun-ai-writer') . '</strong>' . esc_html($row['keyword']) . '</p>';
             echo '<p><strong>' . esc_html($labels[$row['recommendation']]) . '</strong> · ' . esc_html($row['intent']) . '</p>';
-            echo '<p>' . esc_html($row['reason']) . '</p><p>' . esc_html__('检索来源：', 'lisun-ai-writer') . ' ';
-            foreach ($row['sources'] as $url => $label) {
+            echo '<p>' . esc_html($row['reason'] ?? '') . '</p>';
+            if (!empty($row['value_reason'])) {
+                echo '<p><strong>' . esc_html__('为什么有价值：', 'lisun-ai-writer') . '</strong>' . esc_html($row['value_reason']) . '</p>';
+            }
+            echo '<p>' . esc_html__('检索来源：', 'lisun-ai-writer') . ' ';
+            foreach ((array) ($row['sources'] ?? array()) as $url => $label) {
                 echo '<a href="' . esc_url($url) . '" target="_blank" rel="noopener noreferrer">' . esc_html($label) . '</a> ';
             }
             echo '</p></li>';

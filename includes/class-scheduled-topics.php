@@ -82,9 +82,12 @@ final class LISUN_AI_Writer_Scheduled_Topics {
         if (!$product) {
             return new WP_Error('product_not_found', __('产品不存在或尚未发布。', 'lisun-ai-writer'));
         }
-        $topics = LISUN_AI_Writer_Topic_Research::discover($product, $job->language);
-        if (is_wp_error($topics)) return $topics;
-        $topic = self::select_new($topics, $job->language, $profile['post_type']);
+        $run = LISUN_AI_Writer_Topic_Research::research($product, $job->language);
+        if (is_wp_error($run)) return $run;
+        $topic = $run['selected'] ?? null;
+        if (!$topic) {
+            $topic = self::select_new((array) ($run['topics'] ?? array()), $job->language, $profile['post_type']);
+        }
         if (!$topic) {
             return new WP_Error('topic_no_new', __('没有证据充分且不重复的新选题，未写稿或发布。', 'lisun-ai-writer'));
         }

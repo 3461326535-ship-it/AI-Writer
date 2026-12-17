@@ -67,6 +67,9 @@ assert_same('unsafe_html', LISUN_AI_Writer_Content_Validator::validate_draft($ba
 $bad_keyword = $parsed;
 $bad_keyword['title'] = 'A Practical Guide to Testing';
 assert_same('keyword_missing_title', LISUN_AI_Writer_Content_Validator::validate_draft($bad_keyword, $context)->get_error_code(), 'missing title keyword rejected');
+$research_context = $context;
+$research_context['require_keyword_in_title'] = false;
+assert_true(!is_wp_error(LISUN_AI_Writer_Content_Validator::validate_draft($bad_keyword, $research_context)), 'research brief may use a natural editorial headline while the primary keyword remains required in the body');
 
 $bad_evidence = $parsed;
 $bad_evidence['claims'][0]['evidence_ids'] = array('E999');
