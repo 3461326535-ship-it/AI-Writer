@@ -257,8 +257,12 @@ smoke_check($second_product_jobs === 0, 'over-limit second product never gets a 
 // Duplicate manual click is idempotent while active; completed target requires explicit force.
 $manual = LISUN_AI_Writer_Job_Service::enqueue_manual($product_id, 'en');
 smoke_check(is_wp_error($manual) && $manual->get_error_code() === 'already_generated', 'ordinary manual generation refuses silent duplicate');
-$manual_force = LISUN_AI_Writer_Job_Service::enqueue_manual($product_id, 'en', array('force' => true));
+$original_keywords = get_post_meta($product_id, '_lisun_ai_keywords', true);
+$manual_force = LISUN_AI_Writer_Job_Service::enqueue_manual($product_id, 'en', array('force' => true, 'keyword' => 'One-time test'));
 smoke_check(is_array($manual_force) && !empty($manual_force['job_id']), 'explicit forced regeneration enqueues a new draft');
+$manual_job = LISUN_AI_Writer_Job_Repository::get($manual_force['job_id']);
+smoke_check(json_decode($manual_job->config_snapshot, true)['target_keyword'] === 'One-time test'
+    && get_post_meta($product_id, '_lisun_ai_keywords', true) === $original_keywords, 'one-time keyword only changes the manual job');
 $again = LISUN_AI_Writer_Job_Service::enqueue_manual($product_id, 'en', array('force' => true));
 smoke_check(is_array($again) && !empty($again['existing']) && (int) $again['job_id'] === (int) $manual_force['job_id'], 'double click returns same active job instead of duplicating');
 LISUN_AI_Writer_Job_Service::cancel_job($manual_force['job_id']);
@@ -508,6 +512,11 @@ $group_a_success = LISUN_AI_Writer_Job_Repository::enqueue(array(
 ));
 $wpdb->update($jobs_table, array('status' => 'succeeded', 'active_key' => null, 'attempt' => 1), array('id' => (int) $group_a_success));
 $shared_fetcher = new LISUN_AI_Writer_Product_Fetcher();
+$filtered = $shared_fetcher->get_products(1, 1, array('product_ids' => array($shared_product)));
+smoke_check((int) $filtered['total'] === 1 && (int) $filtered['products'][0]['id'] === (int) $shared_product,
+    'group filter is applied before pagination');
+$empty_group = $shared_fetcher->get_products(1, 1, array('product_ids' => array()));
+smoke_check(!$empty_group['products'] && !$empty_group['total'], 'an empty group does not show all products');
 $next_for_a = $shared_fetcher->get_next_unprocessed_product_in_group($shared_group_a, 'en', 2);
 smoke_check($next_for_a === null, 'group A cycle 2 does not pick its already succeeded shared product again');
 $next_for_b = $shared_fetcher->get_next_unprocessed_product_in_group($shared_group_b, 'en', 2);
@@ -533,7 +542,16 @@ unset($GLOBALS['post']);
 $video = do_shortcode('[lisun_ai_video platform="youtube" id="abcDEF12345"]');
 smoke_check(strpos($video, 'class="lisun-ai-video"') !== false && strpos($video, '<iframe') !== false && strpos($video, 'youtube.com/embed/abcDEF12345?autoplay=0') !== false, 'legacy unwrapped YouTube content keeps its direct iframe fallback on generic themes');
 smoke_check(strpos($video, '<script') === false && strpos($video, 'loading="lazy"') !== false, 'legacy iframe remains lazy and contains no script');
-$GLOBALS['post'] = new WP_Post((object) array('ID' => 987654, 'post_type' => 'news', 'filter' => 'raw', 'post_content' => '<div class="lisun-ai-article"><p>Generated body</p></div>'));
+// The shortcode reloads the article by ID, so the fixture must exist in WP.
+if (!post_type_exists('news')) {
+    register_post_type('news', array('public' => true));
+}
+$news_id = wp_insert_post(array(
+    'post_type' => 'news',
+    'post_title' => 'Wrapped video fixture',
+    'post_content' => '<div class="lisun-ai-article"><p>Generated body</p></div>',
+));
+$GLOBALS['post'] = get_post($news_id);
 $news_video = do_shortcode('[lisun_ai_video platform="youtube" id="abcDEF12345"]');
 smoke_check(strpos($news_video, 'class="video"') !== false && strpos($news_video, 'data-url="https://www.youtube.com/embed/abcDEF12345?autoplay=1"') !== false, 'wrapped generated YouTube content renders click-to-play wrapper');
 smoke_check(strpos($news_video, 'https://i.ytimg.com/vi/abcDEF12345/sddefault.jpg') !== false && strpos($news_video, 'width="640" height="480"') !== false, 'wrapped YouTube thumbnail uses legacy article dimensions');

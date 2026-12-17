@@ -417,7 +417,7 @@ class LISUN_AI_Writer_Settings {
     /**
      * 保存设置（从 POST 数据）
      */
-    public function save_from_post($data) {
+    public function save_from_post($data, $section = null) {
         $sanitized = array();
 
         // DeepSeek API Key（支持逗号分隔多 Key）
@@ -581,6 +581,25 @@ class LISUN_AI_Writer_Settings {
             }
         }
 
+        // Only checkboxes in the submitted section can be implicitly unchecked.
+        // Legacy callers that submit the complete form retain their old behavior.
+        if ($section !== null) {
+            $fields = array(
+                'writing' => array('default_language', 'target_post_type', 'default_status', 'article_category_id',
+                    'article_min_words', 'article_max_words', 'seo_metadata_enabled'),
+                'ai' => array('default_provider', 'deepseek_api_key', 'openai_api_key', 'claude_api_key',
+                    'gemini_api_key', 'openrouter_api_key', 'default_temperature', 'default_top_p', 'default_max_tokens'),
+                'products' => array('product_source_mode', 'product_source_category_id', 'product_model_source', 'internal_link_mode'),
+                'prompt' => array('custom_prompt_template', 'reference_notes'),
+                'budget' => array('daily_budget_cny', 'monthly_budget_cny', 'daily_job_limit', 'monthly_job_limit',
+                    'auto_restart_after_complete', 'pricing_deepseek', 'pricing_openai', 'pricing_claude', 'pricing_gemini', 'pricing_openrouter'),
+                'advanced' => array('external_cron_token', 'external_cron_token_hash', 'worker_enabled', 'enable_logging'),
+            );
+            if (!isset($fields[$section])) {
+                return false;
+            }
+            $sanitized = array_intersect_key($sanitized, array_flip($fields[$section]));
+        }
         $result = $this->set_all($sanitized);
 
         // Settings 变更后重置 Logger 缓存（enable_logging 可能已变化）

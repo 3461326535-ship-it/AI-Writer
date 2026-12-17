@@ -507,7 +507,7 @@
 }
 .lisun-products-header h4 span { font-weight: 400; color: var(--lisun-gray-600); font-size: 12px; }
 
-.lisun-product-table-wrap { min-height: 40px; }
+.lisun-product-table-wrap { min-height: 40px; overflow-x: auto; }
 .lisun-product-mini-table {
     width: 100%; border-collapse: collapse; font-size: 13px;
     border: 1px solid var(--lisun-gray-200); border-radius: 6px; overflow: hidden;
@@ -558,80 +558,6 @@
 .lisun-empty-card h3 { margin: 0 0 8px; color: var(--lisun-gray-800); }
 .lisun-empty-card p { margin: 0; font-size: 14px; }
 
-/* ========== 仪表盘（v2.7.0） ========== */
-.lisun-dashboard .lisun-dashboard-stats { margin: 0 0 20px; }
-.lisun-dashboard .lisun-dashboard-stats .lisun-stat-card {
-    cursor: default; transition: transform .15s, box-shadow .15s; flex: 1; min-width: 130px;
-}
-.lisun-dashboard .lisun-dashboard-stats .lisun-stat-card:hover {
-    transform: translateY(-2px); box-shadow: 0 4px 16px rgba(0,0,0,.1);
-}
-
-.lisun-dashboard-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 16px;
-    margin-bottom: 16px;
-}
-@media screen and (max-width: 900px) {
-    .lisun-dashboard-grid { grid-template-columns: 1fr; }
-}
-
-.lisun-dashboard-config, .lisun-dashboard-groups, .lisun-dashboard-activity {
-    margin-bottom: 0;
-}
-.lisun-config-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 13px;
-}
-.lisun-config-table td {
-    padding: 8px 14px;
-    border-bottom: 1px solid var(--lisun-gray-100);
-}
-.lisun-config-table td:first-child {
-    color: var(--lisun-gray-600);
-    width: 120px;
-}
-.lisun-config-table tr:last-child td { border-bottom: none; }
-
-.lisun-dashboard-groups-table {
-    width: 100%; border-collapse: collapse; font-size: 13px;
-    margin: 0;
-}
-.lisun-dashboard-groups-table thead tr {
-    background: var(--lisun-gray-50);
-}
-.lisun-dashboard-groups-table th {
-    text-align: left; padding: 8px 14px;
-    font-size: 11px; font-weight: 700; color: var(--lisun-gray-600);
-    text-transform: uppercase; letter-spacing: .04em;
-    border-bottom: 2px solid var(--lisun-gray-200);
-}
-.lisun-dashboard-groups-table td {
-    padding: 8px 14px; border-bottom: 1px solid var(--lisun-gray-100);
-    vertical-align: middle;
-}
-.lisun-dashboard-groups-table tbody tr:hover td { background: var(--lisun-brand-light); }
-.lisun-dashboard-groups-table tbody tr:last-child td { border-bottom: none; }
-
-.lisun-dashboard-logs-table {
-    width: 100%; border-collapse: collapse; font-size: 13px; margin: 0;
-}
-.lisun-dashboard-logs-table thead tr { background: var(--lisun-gray-50); }
-.lisun-dashboard-logs-table th {
-    text-align: left; padding: 8px 14px;
-    font-size: 11px; font-weight: 700; color: var(--lisun-gray-600);
-    text-transform: uppercase; letter-spacing: .04em;
-    border-bottom: 2px solid var(--lisun-gray-200);
-}
-.lisun-dashboard-logs-table td {
-    padding: 7px 14px; border-bottom: 1px solid var(--lisun-gray-100);
-    vertical-align: middle; font-size: 12px;
-}
-.lisun-dashboard-logs-table tbody tr:hover td { background: #f8f9ff; }
-.lisun-dashboard-logs-table tbody tr:last-child td { border-bottom: none; }
-
 /* ========== 响应式 ========== */
 @media screen and (max-width: 782px) {
     .lisun-toolbar { flex-direction: column; align-items: stretch; }
@@ -641,4 +567,133 @@
     .lisun-product-table td:nth-child(3) { display: none; }
     .lisun-stats-row { flex-direction: column; }
     .lisun-stat-card { text-align: left; }
+}
+
+/* 工作台与各页共用布局 */
+body:has(.lisun-ai-writer-wrap) { background: #f5f7fb; }
+.wrap.lisun-ai-writer-wrap {
+    --lisun-brand: #345de4;
+    --lisun-radius-lg: 14px;
+    --lisun-shadow: 0 3px 8px #20386505;
+    --lisun-gray-200: #e3e9f2;
+    --lisun-gray-600: #607089;
+    --lisun-gray-800: #17253e;
+    max-width: 1340px;
+    margin: 26px auto 48px;
+    padding-inline: clamp(12px, 3vw, 48px);
+    color: var(--lisun-gray-800);
+    font-size: 14px;
+    line-height: 1.6;
+}
+.lisun-ai-writer-wrap h1 { margin: 0 0 22px; padding: 0; font-size: 25px; }
+.lisun-ai-writer-wrap h1::before {
+    content: "\f464";
+    font: 23px/39px dashicons;
+    background: var(--lisun-brand);
+    border-radius: 10px;
+    color: white;
+    width: 39px;
+    text-align: center;
+}
+.lisun-ai-writer-wrap h1 small { font-size: 14px; font-weight: 400; color: var(--lisun-gray-600); }
+.lisun-ai-writer-wrap :is(input[type=text],input[type=number],input[type=password],input[type=search],select,textarea) {
+    border-radius: 7px;
+    border-color: #cbd5e3;
+    max-width: 100%;
+    min-height: 36px;
+}
+.lisun-ai-writer-wrap .button { border-radius: 7px; color: #2f4ac2; border-color: #cbd5e3; background: white; }
+.lisun-ai-writer-wrap .button:hover { background: #edf2ff; border-color: var(--lisun-brand); }
+.lisun-ai-writer-wrap .button.button-primary { background: var(--lisun-brand); color: white; border-color: transparent; }
+.lisun-ai-writer-wrap .button.button-primary:hover { background: #224acc; }
+.aiw-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 20px; }
+.aiw-tabs a { padding: 9px 15px; border-radius: 8px; color: #52617b; text-decoration: none; }
+.aiw-tabs a:hover, .aiw-tabs a[aria-current] { background: #e5edff; color: #284fc8; }
+.aiw-tabs a[aria-current] { font-weight: 600; }
+.aiw-panel, .aiw-topics form, .aiw-catalog a, .aiw-topics ol > li {
+    background: white;
+    border: 1px solid var(--lisun-gray-200);
+    box-shadow: var(--lisun-shadow);
+    padding: 24px;
+    border-radius: var(--lisun-radius-lg);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.aiw-panel h2 { font-size: 18px; margin: 0 0 10px; line-height: 1.5; }
+.aiw-panel p, .aiw-topics p { font-size: 14px; line-height: 1.75; color: #52617b; }
+.aiw-columns .aiw-panel + .aiw-panel { margin-top: 20px; }
+.aiw-columns, .aiw-metrics { display: grid; gap: 20px; grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); }
+.aiw-columns > aside { align-self: start; }
+.aiw-home a:not(.button), .aiw-panel a { color: #3058d3; text-decoration: none; }
+.aiw-home a:not(.button):hover, .aiw-panel a:hover { text-decoration: underline; }
+.aiw-more { float: right; }
+.aiw-hero {
+    background: url(writing.svg) right 5% center / 42% 100% no-repeat, linear-gradient(105deg,#eff4ff,#e0eaff);
+    border: 1px solid #d9e5ff;
+    padding: 32px;
+    border-radius: 14px;
+}
+.aiw-hero h2 { margin: 0; font-size: 28px; line-height: 1.5; }
+.aiw-hero p { font-size: 15px; margin: 6px 0 21px; color: #516789; }
+.aiw-hero .button, .aiw-panel .submit .button { font-size: 14px; padding: 5px 16px; margin-right: 6px; }
+.aiw-hero .dashicons { vertical-align: middle; margin-right: 5px; }
+.aiw-metrics { grid-template-columns: repeat(4,minmax(0,1fr)); margin: 20px 0; }
+.aiw-metrics .aiw-panel { padding: 20px; color: var(--lisun-gray-600); margin: 0; }
+.aiw-metrics strong { display: block; font-size: 28px; color: #17253e; }
+.aiw-metrics .dashicons { float: right; padding: 10px; border-radius: 11px; background: #edf2ff; color: var(--lisun-brand); }
+.aiw-metrics section:nth-child(2) .dashicons { background: #e1f7f0; color: #119b77; }
+.aiw-metrics section:nth-child(3) .dashicons { background: #f0edff; color: #8260e5; }
+.aiw-metrics section:nth-child(4) .dashicons { background: #fff3e2; color: #cf781a; }
+.aiw-line { display: flex; align-items: center; justify-content: space-between; padding: 14px 0; gap: 12px; }
+.aiw-line + .aiw-line { border-top: 1px solid #edf0f6; }
+.aiw-line:last-child { padding-bottom: 0; }
+.aiw-line small { display: block; font-size: 13px; color: var(--lisun-gray-600); }
+.lisun-job-status { background: #edf2ff; color: #264fac; border-radius: 6px; padding: 5px 9px; white-space: nowrap; font-size: 12px; }
+.lisun-job-succeeded { color: #107358; background: #e9f8f2; }
+.lisun-job-failed, .lisun-job-retry_wait { color: #95500b; background: #fff2df; }
+.lisun-job-cancelled { color: #546479; background: #edf0f6; }
+.aiw-panel .form-table > tbody > tr + tr { border-top: 1px solid #edf0f6; }
+.aiw-panel .form-table > tbody > tr > th { width: 145px; }
+.aiw-panel .form-table td { overflow-wrap: anywhere; }
+.aiw-panel .submit { margin: 0; padding-bottom: 0; }
+.aiw-panel .submit .button { margin-bottom: 4px; }
+.aiw-hint, .aiw-workflow { background: #edf3ff; border-radius: 10px; padding: 14px 18px; }
+.aiw-workflow select { margin: 0 8px; }
+.aiw-confirm { display: block; padding-top: 10px; color: #993d16; }
+.lisun-group-card { scroll-margin-top: 50px; }
+.lisun-group-card:target { border-color: var(--lisun-brand); }
+.aiw-catalog { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.aiw-catalog li { display: flex; margin: 0; }
+.aiw-catalog a { display: flex; flex: 1; justify-content: space-between; align-items: center; padding: 15px 18px; text-decoration: none; color: #233754; }
+.aiw-catalog a:hover { border-color: var(--lisun-brand); color: var(--lisun-brand); }
+.aiw-catalog span { color: var(--lisun-brand); margin-left: 12px; }
+.aiw-topics ol { list-style: none; margin: 0; }
+.aiw-topics ol h3 { margin-top: 0; }
+.aiw-topics .lisun-ai-selected-topic { color: #107358; }
+.lisun-ai-writer-wrap input.aiw-keyword { width: 132px; min-height: 32px; font-size: 13px; }
+.lisun-ai-writer-wrap .widefat { border-color: var(--lisun-gray-200); box-shadow: none; }
+.lisun-ai-writer-wrap .widefat th { font-weight: 600; color: #52617b; background: #f8faff; }
+.lisun-ai-writer-wrap .widefat td { vertical-align: middle; padding-block: 13px; }
+@media (max-width: 1100px) {
+    .aiw-columns { grid-template-columns: minmax(0,1fr); }
+    .aiw-metrics .dashicons { display: none; }
+    .aiw-hero { background-size: 35% 100%, cover; }
+}
+@media (max-width: 782px) {
+    .wrap.lisun-ai-writer-wrap { padding: 0; margin-right: 10px; }
+    .aiw-hero { background-image: linear-gradient(105deg,#eff4ff,#e0eaff); background-size: cover; }
+    .aiw-hero h2, .lisun-ai-writer-wrap h1 { font-size: 21px; }
+    .aiw-hero, .aiw-panel, .aiw-topics form, .aiw-metrics .aiw-panel { padding: 16px; }
+    .aiw-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+    .aiw-metrics strong { font-size: 22px; }
+    .aiw-catalog { grid-template-columns: minmax(0,1fr); }
+    .aiw-workflow select { margin: 6px 0; }
+    .aiw-tabs a { padding: 7px 9px; }
+    .lisun-ai-writer-wrap { overflow-x: auto; }
+    .lisun-product-table thead { display: none; }
+    .lisun-product-table tbody tr[id^="product-row-"] { display: block; padding: 10px; border-bottom: 1px solid #d8dfeb; }
+    .lisun-product-table tbody tr[id^="product-row-"] td { display: block; padding: 5px; border: 0; }
+    .lisun-product-table tbody tr[id^="product-row-"] td:first-child { display: none; }
+    .lisun-product-table .row-actions { opacity: 1; }
+    .aiw-panel .form-table > tbody > tr > th { width: auto; }
 }

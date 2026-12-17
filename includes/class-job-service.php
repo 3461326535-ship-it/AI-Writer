@@ -158,7 +158,9 @@ class LISUN_AI_Writer_Job_Service {
         if (is_wp_error($config)) {
             return $config;
         }
-        $keyword = self::keyword_helper()->select_target_keyword((int) $product_id, array(
+        // This override belongs only to the job snapshot, never product metadata.
+        $override = trim((string) ($args['keyword'] ?? ''));
+        $keyword = $override !== '' ? $override : self::keyword_helper()->select_target_keyword((int) $product_id, array(
             'language' => $language,
             'cycle_no' => $cycle_no,
         ));

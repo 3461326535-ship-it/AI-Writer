@@ -110,6 +110,10 @@ class LISUN_AI_Writer_Product_Fetcher {
             }
         }
 
+        // Filter before pagination. An empty post__in would match every product.
+        if (isset($filters['product_ids'])) {
+            $args['post__in'] = $filters['product_ids'] ?: array(0);
+        }
         if (!empty($filters['public_only'])) {
             $args['has_password'] = false;
         }
