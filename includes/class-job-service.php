@@ -68,17 +68,12 @@ class LISUN_AI_Writer_Job_Service {
             ? (float) $group['ai_temperature'] : (float) $settings->get('default_temperature', 0.8);
         $top_p = (isset($group['ai_top_p']) && $group['ai_top_p'] !== '' && $group['ai_top_p'] !== null)
             ? (float) $group['ai_top_p'] : (float) $settings->get('default_top_p', 1.0);
-        $max_tokens = (isset($group['ai_max_tokens']) && $group['ai_max_tokens'] !== '' && $group['ai_max_tokens'] !== null)
-            ? (int) $group['ai_max_tokens'] : (int) $settings->get('default_max_tokens', 4096);
 
         if ($temperature < 0 || $temperature > 2) {
             return new WP_Error('invalid_temperature', __('temperature 必须在 0–2 之间。', 'lisun-ai-writer'));
         }
         if ($top_p < 0 || $top_p > 1) {
             return new WP_Error('invalid_top_p', __('top_p 必须在 0–1 之间。', 'lisun-ai-writer'));
-        }
-        if ($max_tokens < 256 || $max_tokens > 100000) {
-            return new WP_Error('invalid_max_tokens', __('max_tokens 超出允许范围。', 'lisun-ai-writer'));
         }
 
         return array(
@@ -87,7 +82,6 @@ class LISUN_AI_Writer_Job_Service {
             'model'        => $pm['model'],
             'temperature'  => $temperature,
             'top_p'        => $top_p,
-            'max_tokens'   => $max_tokens,
             'cycle_no'     => max(1, (int) $cycle_no),
         );
     }
