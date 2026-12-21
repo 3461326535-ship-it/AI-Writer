@@ -176,6 +176,12 @@ if (!function_exists('absint')) {
 if (!function_exists('wp_get_attachment_url')) {
     function wp_get_attachment_url($id) { return $GLOBALS['test_media_urls'][(int) $id] ?? false; }
 }
+if (!function_exists('wp_get_attachment_image')) {
+    function wp_get_attachment_image($id, $size = 'medium', $icon = false, $attr = array()) {
+        $alt = isset($attr['alt']) ? (string) $attr['alt'] : '';
+        return '<img src="https://example.test/' . (int) $id . '.jpg" class="' . esc_attr($attr['class'] ?? '') . '" alt="' . esc_attr($alt) . '" loading="lazy" decoding="async">';
+    }
+}
 if (!function_exists('wp_attachment_is_image')) {
     function wp_attachment_is_image($id) { return !empty($GLOBALS['test_media_is_image'][(int) $id]); }
 }

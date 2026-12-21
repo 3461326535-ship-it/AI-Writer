@@ -297,7 +297,7 @@ class LISUN_AI_Writer_Article_Generator {
             }
         }
 
-        $rendered = $this->render_media($validated['html'], $product, $keyword);
+        $rendered = $this->render_media($validated['html'], $product, $keyword, $language);
         if (is_wp_error($rendered)) {
             return $rendered;
         }
@@ -570,9 +570,9 @@ class LISUN_AI_Writer_Article_Generator {
      *
      * @return string|WP_Error
      */
-    private function render_media($html, $product, $keyword = '') {
-        $image_html = LISUN_AI_Writer_Media::product_image_html($product, $keyword)
-            . LISUN_AI_Writer_Media::supporting_images_html($product, $keyword);
+    private function render_media($html, $product, $keyword = '', $language = 'en') {
+        $image_html = LISUN_AI_Writer_Media::product_image_html($product, $keyword, $language)
+            . LISUN_AI_Writer_Media::supporting_images_html($product, $keyword, $language);
         if ($image_html !== '') {
             if (strpos($html, LISUN_AI_Writer_Prompt_Builder::IMAGE_PLACEHOLDER) !== false) {
                 $html = str_replace(LISUN_AI_Writer_Prompt_Builder::IMAGE_PLACEHOLDER, $image_html, $html);

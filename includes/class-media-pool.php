@@ -306,7 +306,7 @@ final class LISUN_AI_Writer_Media_Pool {
         if ($alt === '') {
             $alt = $title !== '' ? $title : $model;
         }
-        if ($caption === '') {
+        if ($caption === '' || !self::is_clean_caption($caption)) {
             $caption = $alt;
         }
         return array(
@@ -331,6 +331,17 @@ final class LISUN_AI_Writer_Media_Pool {
             $score++;
         }
         return $score;
+    }
+
+    private static function is_clean_caption($caption) {
+        $caption = trim(wp_strip_all_tags((string) $caption));
+        if ($caption === '' || mb_strlen($caption) > 160) {
+            return false;
+        }
+        if (substr_count($caption, ',') + substr_count($caption, '，') >= 5) {
+            return false;
+        }
+        return count(preg_split('/\s+/u', $caption, -1, PREG_SPLIT_NO_EMPTY)) <= 22;
     }
 
     private static function select_video($group, $product, $configured_playlist, $fallback) {

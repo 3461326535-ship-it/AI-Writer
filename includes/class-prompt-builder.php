@@ -134,15 +134,15 @@ class LISUN_AI_Writer_Prompt_Builder {
 3. 不得编造引用、链接、认证、市场份额或测试结果。准确、一致地使用目标关键词和真实专业术语；不要在全文用模糊近义词替代，也不要堆砌关键词。
 
 写作要求：
-- 按 LISUN 的学术小论文体例写紧凑的工程技术论文，不写博客或营销软文。顶层结构依次是：Abstract（首个 H2，独立概括目的、方法/依据、结果与意义）、Introduction、至少两个有实质内容的正文大节（如原理/机制、实验配置/材料方法、结果与讨论、工程应用）、Conclusion。资料中包含第三方引用时，最后必须有 References，逐条用纯文本列出实际引用的作者、题名、期刊/来源、年份；不得输出 DOI、URL、Markdown 链接或任何站外超链接（LISUN 站内产品链接除外）。章节名称描述具体内容，不要用“The measurement problem”这类阅读笔记式标题。
-- 不允许裸标题标签：每个 h2/h3 必须带 lisun-ai-heading 类，例如 <h2 class="lisun-ai-heading">Abstract</h2><h2 class="lisun-ai-heading">1. Introduction</h2>。h3 只能作为 h2 的真正子节；正文不用 h1，也不用标题标签做装饰性提示。
+- 按 LISUN 的学术小论文体例写紧凑的中文工程技术论文，不写博客或营销软文。**全文和所有标题必须使用中文**；只有产品型号、标准号、专有名词和单位可以保留原文，不要把 App、Guide、Abstract、Introduction、Conclusion 等英文说明性词句混进中文正文、标题或图片说明。顶层结构依次是：摘要（首个 H2，独立概括目的、方法/依据、结果与意义）、引言、至少两个有实质内容的正文大节（如原理/机制、实验配置/材料方法、结果与讨论、工程应用）、结论。资料中包含第三方引用时，最后必须有参考文献，逐条用纯文本列出实际引用的作者、题名、期刊/来源、年份；不得输出 DOI、URL、Markdown 链接或任何站外超链接（LISUN 站内产品链接除外）。章节名称描述具体内容，不要用“The measurement problem”这类阅读笔记式标题。
+- 不允许裸标题标签：每个 h2/h3 必须带 lisun-ai-heading 类，例如 <h2 class="lisun-ai-heading">摘要</h2><h2 class="lisun-ai-heading">1. 引言</h2>。h3 只能作为 h2 的真正子节；正文不用 h1，也不用标题标签做装饰性提示。
 - 语气克制、学术、可核验，避免广告口吻。只写真正有证据支撑的表格；没有足够数据就不做对比表。
 - HTML 中不要出现 h1，文章标题只放在 title 字段。不要输出 script、style、iframe、form、事件属性或 javascript: URL。
 - 目标关键词应出现在 title 和正文中，但不要加粗关键词或堆砌。
 - 每个正文段落保持易读：尽量 2–4 句、不超过约 90 个英文词；换一个意思就另起一段，不要把多个主题塞进一大段。服务器只会在句子边界拆分超长段落。
 
 只输出一个合法 JSON 对象，不要 markdown 代码围栏，不要额外解释。必须使用以下字段：
-{"title":"文章标题","html":"<h2 class=\"lisun-ai-heading\">Abstract</h2>...","claims":[{"text":"事实主张","evidence_ids":["E1"]}],"used_evidence_ids":["E1"]}
+{"title":"文章标题","html":"<h2 class=\"lisun-ai-heading\">摘要</h2>...","claims":[{"text":"事实主张","evidence_ids":["E1"]}],"used_evidence_ids":["E1"]}
 PROMPT;
     }
 

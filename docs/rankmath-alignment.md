@@ -24,6 +24,12 @@ This is an editorial quality pass, not a synthetic score write. The plugin never
    - A deterministic post-pass splits only paragraphs over 105 words at sentence boundaries, leaving wording unchanged. It refuses a split if a single sentence still exceeds 120 words rather than cutting through a sentence/tag. In the verification copy, max paragraph word count changed from 235 to 104.
 6. **Table of contents: leave it to the existing plugin**
    - The site already runs Easy Table of Contents, which owns the TOC, its anchors and styling. This alignment pass does not generate a TOC, assign heading ids, add TOC CSS or inject any second TOC markup.
+7. **Chinese articles stay Chinese**
+   - The Chinese writer prompt requires Chinese structural headings (摘要 / 引言 / 结论 / 参考文献) and forbids English explanatory boilerplate in Chinese prose or image captions; product models, standards and proper nouns may remain as-is.
+   - A deterministic Chinese localization pass changes only leaked standard labels such as `Abstract`, `1. Introduction`, `Conclusion`, and `References`.
+   - Mixed Chinese/Latin keywords keep only their real ASCII model/standard fragment in the slug (`GDJS-015B选型` → `gdjs-015b`). A pure-Chinese keyword can take the model fragment from the article title; if no ASCII fragment exists at all, the new article uses `article-{ID}` instead of a Chinese or percent-encoded slug.
+   - Chinese hero/supporting image alt and visible captions use Chinese model labels (for example `GDJS-015B 设备图` / `GDJS-015B 设备细节图 1`) rather than English attachment title/excerpt metadata. Keyword-stuffed comma-list captions are rejected globally at selection/rendering.
+   - Verification article 28198 was repaired in place: slug `gdjs-015b`, headings 摘要 / 1. 引言 / … / 结论, Chinese alt/captions, no custom TOC; the Chinese prose itself was not rewritten.
 
 ## Measured result of the new-output rules (verification copy based on 28196)
 

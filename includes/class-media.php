@@ -115,7 +115,7 @@ class LISUN_AI_Writer_Media {
     /**
      * Build the product image without relying on the model to write img HTML.
      */
-    public static function product_image_html($product, $focus_keyword = '') {
+    public static function product_image_html($product, $focus_keyword = '', $language = 'en') {
         if (!empty($product['suppress_product_image'])) {
             return '';
         }
@@ -143,7 +143,18 @@ class LISUN_AI_Writer_Media {
             $alt = $selected_alt !== '' ? $selected_alt : $generated_alt;
             $caption = $selected_caption !== '' ? $selected_caption : $alt;
         }
-        $alt = LISUN_AI_Writer_RankMath_Aligner::alt_with_keyword($alt, $focus_keyword);
+        $is_zh = (bool) preg_match('/^zh(?:[-_]|$)/i', (string) $language);
+        if ($is_zh) {
+            $localized_label = ($model !== '' ? $model : '产品');
+            $line = $localized_label . ' 设备图';
+            $alt = $focus_keyword !== '' ? $focus_keyword : $line;
+            $caption = $line;
+        } else {
+            if (!self::caption_is_clean($caption)) {
+                $caption = $generated_alt;
+            }
+            $alt = LISUN_AI_Writer_RankMath_Aligner::alt_with_keyword($alt, $focus_keyword);
+        }
         if ($attachment_id) {
             $img_html = wp_get_attachment_image($attachment_id, 'medium', false, array(
                 'alt'      => $alt,
@@ -184,14 +195,16 @@ class LISUN_AI_Writer_Media {
      * snapshot. These are real, same-model assets from the curated folder;
      * missing extras are simply omitted and never trigger a legacy fallback.
      */
-    public static function supporting_images_html($product, $focus_keyword = '') {
+    public static function supporting_images_html($product, $focus_keyword = '', $language = 'en') {
         $images = isset($product['selected_supporting_images']) && is_array($product['selected_supporting_images'])
             ? $product['selected_supporting_images'] : array();
         if (empty($images)) {
             return '';
         }
         $figures = '';
-        foreach (array_slice($images, 0, 2) as $image) {
+        $is_zh = (bool) preg_match('/^zh(?:[-_]|$)/i', (string) $language);
+        $model = trim((string) ($product['model'] ?? ''));
+        foreach (array_slice($images, 0, 2) as $index => $image) {
             $id = !empty($image['attachment_id']) ? absint($image['attachment_id']) : 0;
             if (!$id) {
                 continue;
@@ -204,7 +217,16 @@ class LISUN_AI_Writer_Media {
             if ($caption === '') {
                 $caption = $alt;
             }
-            $alt = LISUN_AI_Writer_RankMath_Aligner::alt_with_keyword($alt, $focus_keyword);
+            if ($is_zh) {
+                $label = ($model !== '' ? $model : '产品') . ' 设备细节图 ' . ((int) $index + 1);
+                $caption = $label;
+                $alt = $focus_keyword !== '' ? $focus_keyword . ' — ' . $label : $label;
+            } else {
+                if (!self::caption_is_clean($caption)) {
+                    $caption = $alt;
+                }
+                $alt = LISUN_AI_Writer_RankMath_Aligner::alt_with_keyword($alt, $focus_keyword);
+            }
             $img = wp_get_attachment_image($id, 'medium', false, array(
                 'alt'      => $alt,
                 'loading'  => 'lazy',
@@ -218,5 +240,16 @@ class LISUN_AI_Writer_Media {
                 . '<figcaption>' . esc_html($caption) . '</figcaption></figure>';
         }
         return $figures !== '' ? '<div class="lisun-ai-supporting-gallery">' . $figures . '</div>' : '';
+    }
+
+    private static function caption_is_clean($caption) {
+        $caption = trim(wp_strip_all_tags((string) $caption));
+        if ($caption === '' || mb_strlen($caption) > 160) {
+            return false;
+        }
+        if (substr_count($caption, ',') + substr_count($caption, '，') >= 5) {
+            return false;
+        }
+        return count(preg_split('/\s+/u', $caption, -1, PREG_SPLIT_NO_EMPTY)) <= 22;
     }
 }

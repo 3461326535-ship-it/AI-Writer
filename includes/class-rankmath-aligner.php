@@ -17,13 +17,28 @@ final class LISUN_AI_Writer_RankMath_Aligner {
      * Build a concise post slug from a Latin-script focus keyword.
      * Non-Latin keywords keep WordPress's normal title-derived slug.
      */
-    public static function slug_from_keyword($keyword) {
+    public static function slug_from_keyword($keyword, $fallback_title = '') {
         $keyword = trim(wp_strip_all_tags((string) $keyword));
-        if ($keyword === '' || !preg_match('/[A-Za-z]/', $keyword)) {
-            return '';
+        foreach (array($keyword, wp_strip_all_tags((string) $fallback_title)) as $source) {
+            if ($source === '') {
+                continue;
+            }
+            $ascii = html_entity_decode((string) $source, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $ascii = remove_accents($ascii);
+            // Non-Latin text (for example Chinese) must never end up in a
+            // public slug, either raw or percent-encoded. Keep only the real
+            // ASCII model/standard fragments that were already in the title.
+            $ascii = preg_replace('/[^\x20-\x7E]+/', ' ', $ascii);
+            $slug = sanitize_title($ascii);
+            if (preg_match('/[a-z]/i', $slug)) {
+                if (strlen($slug) > 80) {
+                    $cut = substr($slug, 0, 80);
+                    $slug = rtrim(substr($cut, 0, (int) strrpos($cut, '-')), '-');
+                }
+                return $slug;
+            }
         }
-        $slug = sanitize_title($keyword);
-        return preg_match('/[a-z]/i', $slug) ? $slug : '';
+        return '';
     }
 
     /**
@@ -245,7 +260,35 @@ final class LISUN_AI_Writer_RankMath_Aligner {
     public static function enhance_body($html, $keyword = '', $language = 'en') {
         // Table of contents belongs to the site's existing Easy Table of
         // Contents plugin. Never generate or inject a second TOC here.
-        return self::split_long_paragraphs((string) $html);
+        $html = (string) $html;
+        if (preg_match('/^zh(?:[-_]|$)/i', (string) $language)) {
+            $html = self::localize_zh_headings($html);
+        }
+        return self::split_long_paragraphs($html);
+    }
+
+    /**
+     * The Chinese house style must read as Chinese. The old prompt leaked
+     * English structural labels into otherwise Chinese articles; normalize
+     * only those standard section labels, preserving wording and numbering.
+     */
+    public static function localize_zh_headings($html) {
+        $labels = array(
+            'abstract' => '摘要',
+            'introduction' => '引言',
+            'conclusion' => '结论',
+            'conclusions' => '结论',
+            'references' => '参考文献',
+            'reference' => '参考文献',
+        );
+        return preg_replace_callback('/<(h[23])([^>]*)>([\s\S]*?)<\/\1>/i', function ($match) use ($labels) {
+            $text = trim((string) html_entity_decode(wp_strip_all_tags($match[3]), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            if (!preg_match('/^(\d+[.、]\s*)?(abstract|introduction|conclusions?|references?)$/i', $text, $label)) {
+                return $match[0];
+            }
+            $prefix = !empty($label[1]) ? $label[1] : '';
+            return '<' . $match[1] . $match[2] . '>' . $prefix . $labels[strtolower($label[2])] . '</' . $match[1] . '>';
+        }, (string) $html);
     }
 
     public static function split_long_paragraphs($html, $max_words = self::PARAGRAPH_SOFT_MAX) {

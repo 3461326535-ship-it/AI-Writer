@@ -382,6 +382,18 @@ assert_true(($missing_with_fallback['image_url'] ?? '') === 'https://example.tes
 // ---------- Rank Math alignment: metadata invariants and structural readability ----------
 assert_same('needle-flame-test-ignition-duration', LISUN_AI_Writer_RankMath_Aligner::slug_from_keyword('Needle Flame Test Ignition Duration'), 'a Latin primary keyword becomes a concise permalink slug');
 assert_same('', LISUN_AI_Writer_RankMath_Aligner::slug_from_keyword('针焰试验点火持续时间'), 'non-Latin keywords do not get a mangled ASCII-only slug');
+assert_same('gdjs-015b', LISUN_AI_Writer_RankMath_Aligner::slug_from_keyword('GDJS-015B选型'), 'mixed Chinese/Latin keywords keep only the real ASCII model fragment in the public slug');
+assert_same('gdjs-015b', LISUN_AI_Writer_RankMath_Aligner::slug_from_keyword('高低温试验箱', 'GDJS-015B 高低温湿热试验箱'), 'pure-Chinese keywords can take a real ASCII model fragment from the article title');
+$zh_headings = '<h2 class="lisun-ai-heading">Abstract</h2><p>中文摘要。</p><h2 class="lisun-ai-heading">1. Introduction</h2><p>中文引言。</p><h3 class="lisun-ai-heading">英文 model 名称不属于结构标签</h3><p>正文。</p><h2 class="lisun-ai-heading">Conclusion</h2><p>中文结论。</p>';
+$zh_body = LISUN_AI_Writer_RankMath_Aligner::enhance_body($zh_headings, 'GDJS-015B选型', 'zh');
+assert_true(strpos($zh_body, '>摘要</h2>') !== false && strpos($zh_body, '>1. 引言</h2>') !== false && strpos($zh_body, '>结论</h2>') !== false && strpos($zh_body, 'Abstract') === false && strpos($zh_body, 'Introduction') === false && strpos($zh_body, 'Conclusion') === false, 'Chinese articles localize only the leaked English structural labels and preserve genuine technical model names');
+assert_same($zh_headings, LISUN_AI_Writer_RankMath_Aligner::enhance_body($zh_headings, 'GDJS-015B选型', 'en'), 'English articles do not get Chinese heading localization');
+$zh_image_product = array('title' => 'GDJS-015B 高低温湿热试验箱', 'model' => 'GDJS-015B', 'id' => 0, 'selected_image_id' => 6226, 'selected_image_alt' => 'environmental chamber GDJS-015', 'selected_image_caption' => 'lab temperature chamber,environmental chamber,thermal chamber,heat chamber,temperature chamber,temperature chambers,walk in environmental chamber price');
+$zh_image_html = LISUN_AI_Writer_Media::product_image_html($zh_image_product, 'GDJS-015B选型', 'zh');
+assert_true(strpos($zh_image_html, 'alt="GDJS-015B选型"') !== false && strpos($zh_image_html, 'GDJS-015B 设备图') !== false && strpos($zh_image_html, 'environmental chamber') === false && strpos($zh_image_html, 'lab temperature chamber') === false, 'Chinese hero images use a Chinese keyword alt and a clean Chinese model caption instead of English attachment SEO spam');
+$zh_image_product['selected_supporting_images'] = array(array('attachment_id' => 6227, 'alt' => 'GDJS_AL11', 'caption' => 'GDJS_AL11'));
+$zh_gallery = LISUN_AI_Writer_Media::supporting_images_html($zh_image_product, 'GDJS-015B选型', 'zh');
+assert_true(strpos($zh_gallery, 'GDJS-015B选型 — GDJS-015B 设备细节图 1') !== false && strpos($zh_gallery, '<figcaption>GDJS-015B 设备细节图 1</figcaption>') !== false && strpos($zh_gallery, 'GDJS_AL11') === false, 'Chinese supporting figures use localized model detail labels rather than English filename captions');
 $primary_kw = 'needle flame test ignition duration';
 $seo_raw = array('meta_title' => 'Needle Flame Test Ignition Duration Explained', 'meta_description' => 'Learn what the needle flame test detects: ignition, afterflame duration and flame spread in insulation materials, and how to read each measurement channel correctly.', 'focus_keyword' => 'changed-by-model');
 $orig_article_title = 'Needle Flame Test Ignition Duration Explained';
@@ -419,7 +431,9 @@ assert_same($existing_toc, LISUN_AI_Writer_RankMath_Aligner::enhance_body($exist
 $aligner_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-rankmath-aligner.php');
 $seo_generator_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-seo-generator.php');
 assert_true(strpos($aligner_src, 'function add_toc') === false && strpos($aligner_src, 'wp-block-rank-math-toc-block') === false && strpos($aligner_src, 'PARAGRAPH_SOFT_MAX = 105') !== false && strpos($seo_generator_src, 'normalize_metadata(') !== false && strpos($seo_generator_src, 'rank_math_focus_keyword') !== false, 'the generation path stores normalized metadata and Rank Math-specific keywords but never generates a competing TOC');
-assert_true(strpos($generator_src, 'product_image_html($product, $keyword)') !== false && strpos($generator_src, 'supporting_images_html($product, $keyword)') !== false && strpos($media_php, 'alt_with_keyword') !== false, 'rendered hero and supplementary images are keyword-aware and use the frozen image choices');
+assert_true(strpos($generator_src, 'product_image_html($product, $keyword, $language)') !== false && strpos($generator_src, 'supporting_images_html($product, $keyword, $language)') !== false && strpos($media_php, 'alt_with_keyword') !== false, 'rendered hero and supplementary images receive language alongside the keyword and use the frozen image choices');
+$prompt_builder_php = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-prompt-builder.php');
+assert_true(strpos($prompt_builder_php, '<h2 class="lisun-ai-heading">摘要</h2>') !== false && strpos($prompt_builder_php, '<h2 class="lisun-ai-heading">1. 引言</h2>') !== false && strpos($prompt_builder_php, '不要把 App、Guide、Abstract、Introduction、Conclusion 等英文说明性词句混进中文正文') !== false, 'the Chinese writer prompt requires Chinese structural headings and forbids English explanatory boilerplate in Chinese output');
 assert_true(strpos($post_type, '::enhance_body($content, $focus_keyword, $language)') !== false && strpos($post_type, "['post_name'] = \$seo_slug") !== false, 'new articles receive the concise slug and the readable TOC-enhanced body before persistence');
 
 echo "\n{$tests} checks, {$failed} failed\n";
