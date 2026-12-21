@@ -264,8 +264,13 @@ chk(($r['error_code'] ?? '')==='topic_workflow_changed' && !$research_calls && !
 prep(); $enabled=false;
 $cfg=json_decode($GLOBALS['job']->config_snapshot,true); $cfg['manual_run_once']=true; $GLOBALS['job']->config_snapshot=json_encode($cfg);
 $r=LISUN_AI_Writer_Job_Service::run_next(new TestWriter());
-chk($r['status']==='succeeded' && $r['post_status']==='draft' && $research_calls===1 && $writer_calls===1 && !$publication_calls,
-    'explicit run-once on a paused group may research and write, but still keeps the article draft without live schedule authorization');
+chk($r['status']==='succeeded' && $r['post_status']==='publish' && $research_calls===1 && $writer_calls===1 && $publication_calls===1,
+    'explicit run-once uses the saved authorized full-auto workflow even while the recurring schedule is paused');
+prep(); $enabled=false; $permissions=false;
+$cfg=json_decode($GLOBALS['job']->config_snapshot,true); $cfg['manual_run_once']=true; $GLOBALS['job']->config_snapshot=json_encode($cfg);
+$r=LISUN_AI_Writer_Job_Service::run_next(new TestWriter());
+chk($r['status']==='succeeded' && $r['post_status']==='draft' && $publication_calls===0,
+    'explicit run-once still keeps a draft when the operator publication permission is no longer valid');
 prep(); $wp_publish_ok=false;
 $r=LISUN_AI_Writer_Job_Service::run_next(new TestWriter());
 chk(($r['error_code'] ?? '')==='publish_failed' && get_post_status(3)==='draft', 'WordPress rejection does not report a successful publication');

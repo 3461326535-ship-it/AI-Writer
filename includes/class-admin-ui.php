@@ -181,7 +181,7 @@ class LISUN_AI_Writer_Admin_UI {
                 'job_missing'      => __('缺少任务 ID。', 'lisun-ai-writer'),
                 'confirm_cancel_job' => __('确定取消这个任务吗？', 'lisun-ai-writer'),
                 'confirm_restart_cycle' => __('确定开始这个分组的下一轮吗？', 'lisun-ai-writer'),
-                'confirm_run_group_now' => __('立即为该分组入队运行一次下一个产品吗？会消耗 AI 额度，不改变定时开关、频率或运行周期；暂停的分组仍遵循当前流程的发布限制。', 'lisun-ai-writer'),
+                'confirm_run_group_now' => __('立即为该分组入队运行一次下一个产品吗？会消耗 AI 额度，不改变定时开关、频率或运行周期；若本组已保存全自动流程并授权自动发布，这次明确手动运行也会在通过校验后直接公开发布。', 'lisun-ai-writer'),
                 'running'          => __('正在入队…', 'lisun-ai-writer'),
                 'confirm_delete'   => __('确认删除？此操作不可恢复。', 'lisun-ai-writer'),
                 'view_article'     => __('查看', 'lisun-ai-writer'),

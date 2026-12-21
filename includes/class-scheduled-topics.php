@@ -63,7 +63,7 @@ final class LISUN_AI_Writer_Scheduled_Topics {
             && (user_can($user_id, LISUN_AI_Writer_Capabilities::MANAGE) || user_can($user_id, 'manage_options'));
     }
 
-    private static function is_current($group_id, array $profile, $fresh_authorization = false, $active_post_type = null, $allow_paused_research = false) {
+    private static function is_current($group_id, array $profile, $fresh_authorization = false, $active_post_type = null, $allow_paused = false) {
         if ($fresh_authorization) {
             // Workflow changes happen in another request under this same lock.
             // Drop this request's option cache so a revoked/changed mode cannot
@@ -74,7 +74,7 @@ final class LISUN_AI_Writer_Scheduled_Topics {
         }
         $group = LISUN_AI_Writer_Product_Group::get($group_id);
         $active_post_type = $active_post_type === null ? LISUN_AI_Writer_Settings::get_active_post_type() : $active_post_type;
-        return $group && ($allow_paused_research || !empty($group->cron_enabled)) && !empty($profile['revision'])
+        return $group && ($allow_paused || !empty($group->cron_enabled)) && !empty($profile['revision'])
             && $profile === self::get($group_id)
             && ($profile['post_type'] ?? '') === $active_post_type;
     }
@@ -170,7 +170,12 @@ final class LISUN_AI_Writer_Scheduled_Topics {
             $publisher = (int) ($profile['publisher'] ?? 0);
             $post = get_post($post_id);
             $product = get_post((int) $job->product_id);
-            if (!$worker_enabled || !self::is_current((int) $job->group_id, $profile, true, $active_post_type)
+            // An explicit "run once now" is an operator-initiated execution of
+            // the saved full-auto workflow. Its manual_run_once marker permits
+            // that one frozen job to publish while the recurring schedule is
+            // paused. Ordinary queued/scheduled jobs still require an enabled
+            // group, so pausing the plan keeps those drafts unpublished.
+            if (!$worker_enabled || !self::is_current((int) $job->group_id, $profile, true, $active_post_type, !empty($config['manual_run_once']))
                 || !self::can_publish($publisher, $active_post_type) || !user_can($publisher, 'edit_post', $post_id)
                 || !$product || $product->post_status !== 'publish' || $product->post_password !== ''
                 || !$post || $post->post_type !== $active_post_type || $post->post_status !== 'draft'
