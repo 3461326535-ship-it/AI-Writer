@@ -325,6 +325,14 @@ class LISUN_AI_Writer_Article_Generator {
         if ($researched_topic) {
             $extra_meta['_lisun_topic_research'] = wp_slash(wp_json_encode($researched_topic));
         }
+        $cover_image_id = null;
+        if (!empty($options['media_selection']) && is_array($options['media_selection'])) {
+            if (!empty($product['selected_image_id'])) {
+                $cover_image_id = (int) $product['selected_image_id'];
+            } elseif (($options['media_selection']['image']['source'] ?? '') === 'none') {
+                $cover_image_id = 0;
+            }
+        }
         $post_id = LISUN_AI_Writer_Post_Type::create_article(
             $validated['title'],
             $rendered,
@@ -334,7 +342,7 @@ class LISUN_AI_Writer_Article_Generator {
             $generated_by,
             $usage,
             null,
-            null,
+            $cover_image_id,
             $keyword,
             isset($options['job_id']) ? (int) $options['job_id'] : 0,
             isset($options['group_id']) ? (int) $options['group_id'] : 0,

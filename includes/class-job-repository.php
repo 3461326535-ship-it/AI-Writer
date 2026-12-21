@@ -533,6 +533,27 @@ class LISUN_AI_Writer_Job_Repository {
     }
 
     /**
+     * Return the unresolved jobs that already reserve a group's products.
+     * Used for precise operator feedback instead of guessing that a limit
+     * was reached when an active job is the real reason for no new queue row.
+     */
+    public static function active_jobs_for_group($group_id, $language = '') {
+        global $wpdb;
+        $table = self::table();
+        $gp_table = LISUN_AI_Writer_DB::table(LISUN_AI_Writer_DB::TABLE_GROUP_PRODUCTS);
+        $sql = "SELECT j.id, j.status, j.product_id FROM {$table} j
+                INNER JOIN {$gp_table} gp ON gp.product_id = j.product_id
+                WHERE gp.group_id = %d AND j.active_key IS NOT NULL";
+        $args = array((int) $group_id);
+        if ($language !== '') {
+            $sql .= " AND j.language = %s";
+            $args[] = $language;
+        }
+        $sql .= " ORDER BY j.id DESC";
+        return (array) $wpdb->get_results($wpdb->prepare($sql, $args), ARRAY_A);
+    }
+
+    /**
      * Active jobs for this group that do not yet have a group-attributed post.
      * These reserve slots against cron_max_posts while queued/running/retrying
      * or failed-awaiting-operator.

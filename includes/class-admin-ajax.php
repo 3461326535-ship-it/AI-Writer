@@ -743,6 +743,10 @@ class LISUN_AI_Writer_Admin_Ajax {
         $gid = (int) ($_POST['group_id'] ?? 0);
         $result = LISUN_AI_Writer_Job_Service::run_group_once($gid, get_current_user_id());
         if (is_wp_error($result)) {
+            if ($result->get_error_code() === 'group_job_active') {
+                $data = $result->get_error_data();
+                wp_send_json_success(array('message' => $result->get_error_message(), 'existing' => true, 'jobs' => is_array($data) ? ($data['jobs'] ?? array()) : array()));
+            }
             wp_send_json_error(array('message' => $result->get_error_message(), 'code' => $result->get_error_code()), 400);
         }
         wp_send_json_success($result);

@@ -409,8 +409,11 @@ class LISUN_AI_Writer_Post_Type {
         }
 
         // 5. 封面图
-        $image_id = $cover_image_id;
-        if (!$image_id) {
+        // Null means "use the product's original image" (legacy/manual path).
+        // Zero is an explicit "no cover" chosen when pool fallback is disabled.
+        $has_explicit_cover = $cover_image_id !== null;
+        $image_id = $has_explicit_cover ? max(0, (int) $cover_image_id) : 0;
+        if (!$has_explicit_cover) {
             $fetcher = new LISUN_AI_Writer_Product_Fetcher();
             $image_id = $fetcher->get_product_image_id($product_id);
         }
@@ -425,7 +428,7 @@ class LISUN_AI_Writer_Post_Type {
             if (!$is_news) {
                 self::update_theme_acf_field('articles-image', (int) $image_id, $post_id);
             }
-        } else {
+        } elseif (!$has_explicit_cover) {
             LISUN_AI_Writer_Logger::warning(
                 "封面图未找到: post_id={$post_id}, product_id={$product_id}，请检查产品 ACF product-image 字段",
                 array('post_id' => $post_id, 'product_id' => $product_id)
