@@ -319,7 +319,7 @@ class LISUN_AI_Writer_Article_Generator {
         );
 
         if (!empty($options['media_selection']) && is_array($options['media_selection'])) {
-            $extra_meta = array_merge($extra_meta, LISUN_AI_Writer_Media_Pool::audit_meta($options['media_selection']));
+            $extra_meta = array_merge($extra_meta, LISUN_AI_Writer_Media_Pool::audit_meta($options['media_selection'], $product));
         }
 
         if ($researched_topic) {
@@ -327,9 +327,11 @@ class LISUN_AI_Writer_Article_Generator {
         }
         $cover_image_id = null;
         if (!empty($options['media_selection']) && is_array($options['media_selection'])) {
+            $resolved_image_source = $product['_lisun_resolved_media']['image']['source']
+                ?? ($options['media_selection']['image']['source'] ?? '');
             if (!empty($product['selected_image_id'])) {
                 $cover_image_id = (int) $product['selected_image_id'];
-            } elseif (($options['media_selection']['image']['source'] ?? '') === 'none') {
+            } elseif ($resolved_image_source === 'none') {
                 $cover_image_id = 0;
             }
         }

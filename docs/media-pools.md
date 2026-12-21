@@ -29,6 +29,7 @@
 
 - 每个分组+型号（图片）或分组+playlist（视频）保存一个 `lisun_ai_writer_media_rotation` 状态：每轮随机打乱全部候选，逐个取用，一轮用完前不重复；删除/移除的候选项下次自动剔除。新周期重新洗牌。
 - 如果存在其他候选，第一轮优先避开产品原来的固定图/视频，并把它放回袋尾；只有一个候选时正常使用它。
-- 选择在 `Job_Service::enqueue_next_for_group()` 内取得同一把 admission lock 后完成并冻结，避免并发重复消费。预算拒绝、worker 关闭、活动任务去重发生在真正入队前；若上游最终未生成文章，已预留的候选不退回，以免失败任务反复占用同一项。
-- 文章写入 `_lisun_media_image_source`、`_lisun_media_image_id`、`_lisun_media_video_source`、`_lisun_media_video_id`、`_lisun_media_playlist_id`、回退原因和选择时间。`wpmf_model` / `youtube_playlist` 表示实际选池成功；`product` 表示池未启用或未配置；`product_fallback` 表示已尝试但池不可用，记录原因后用了旧媒体；`none` 表示回退已关闭且没有可用池媒体。
+- 选择在 `Job_Service::enqueue_next_for_group()` 内取得同一把 admission lock 后完成并冻结，避免并发重复消费。快照除附件 ID、alt/caption 外还冻结当次的 `fallback_allowed`。预算拒绝、worker 关闭、活动任务去重发生在真正入队前；若上游最终未生成文章，已预留的候选不退回，以免失败任务反复占用同一项。
+- 执行或重试时还会检查冻结附件是否仍存在、仍为图片附件；若它在入队后消失，按快照里的 `fallback_allowed` 处理：允许回退则使用原产品图并记为 `product_fallback`（原因 `attachment_unavailable`）；禁止回退则记为 `none`，正文和封面都不出图，不能让原产品图悄悄补上。
+- 文章写入 `_lisun_media_image_source`、`_lisun_media_image_id`、`_lisun_media_video_source`、`_lisun_media_video_id`、`_lisun_media_playlist_id`、回退原因和选择时间。`wpmf_model` / `youtube_playlist` 表示实际选池成功；`product` 表示池未启用或未配置；`product_fallback` 表示已尝试但池不可用，记录原因后用了旧媒体；`none` 表示回退已关闭且没有可用池媒体。审计按执行后的真实结果写：只有实际使用了 `wpmf_model` 附件才写 `_lisun_media_image_id`；冻结附件失效时只把原 ID 写到 `_lisun_media_image_requested_id`，不会继续把已删除附件报成已选图。
 - 图片的 alt 和红色 caption 取自实际选中的附件（alt 优先，其次附件标题；caption 优先附件说明），只有原产品图才使用型号+产品名。选中附件同时作为文章正文图、WordPress 特色图以及 news 主题的 `news-image` 封面，不会出现正文换了新图而列表/页头仍是旧图。图片仍链接产品页；视频仍通过 `[lisun_ai_video]` 渲染。

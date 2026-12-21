@@ -63,22 +63,51 @@ final class LISUN_AI_Writer_Media_Pool {
             return $product;
         }
         $image = isset($selection['image']) && is_array($selection['image']) ? $selection['image'] : array();
+        $resolved_image = array('source' => (string) ($image['source'] ?? 'product'));
         if (($image['source'] ?? '') === 'wpmf_model' && !empty($image['attachment_id'])) {
             $id = absint($image['attachment_id']);
             $url = $id ? wp_get_attachment_url($id) : '';
-            if ($id && $url && wp_attachment_is_image($id)) {
+            $attachment = $id ? get_post($id) : null;
+            if ($id && $url && wp_attachment_is_image($id) && $attachment
+                && $attachment->post_type === 'attachment' && $attachment->post_status === 'inherit') {
                 $product['selected_image_id'] = $id;
                 $product['selected_image_alt'] = sanitize_text_field((string) ($image['alt'] ?? ''));
                 $product['selected_image_caption'] = sanitize_text_field((string) ($image['caption'] ?? ''));
                 $product['image_url'] = (string) $url;
                 unset($product['suppress_product_image']);
+                $resolved_image = array('source' => 'wpmf_model', 'attachment_id' => $id);
+            } else {
+                // The frozen attachment disappeared between enqueue and this
+                // attempt (or before a retry). Honour the fallback policy that
+                // was saved with the selection, not just the current setting.
+                $fallback_allowed = !array_key_exists('fallback_allowed', $image) || !empty($image['fallback_allowed']);
+                $resolved_image['requested_id'] = (int) $image['attachment_id'];
+                $resolved_image['fallback_reason'] = 'attachment_unavailable';
+                if ($fallback_allowed) {
+                    $resolved_image['source'] = 'product_fallback';
+                    unset($product['suppress_product_image']);
+                } else {
+                    $resolved_image['source'] = 'none';
+                    $product['image_url'] = '';
+                    $product['suppress_product_image'] = true;
+                }
             }
         } elseif (($image['source'] ?? '') === 'none') {
             $product['image_url'] = '';
             // Clearing image_url alone is not enough: product_image_html()
             // otherwise resolves the original product attachment again.
             $product['suppress_product_image'] = true;
+            $resolved_image['source'] = 'none';
+            if (!empty($image['fallback_reason'])) {
+                $resolved_image['fallback_reason'] = (string) $image['fallback_reason'];
+            }
+        } elseif (!empty($image['fallback_reason'])) {
+            $resolved_image['fallback_reason'] = (string) $image['fallback_reason'];
         }
+        if (empty($product['selected_image_id'])) {
+            unset($product['selected_image_id'], $product['selected_image_alt'], $product['selected_image_caption']);
+        }
+        $resolved_video = array('source' => (string) ($selection['video']['source'] ?? 'product'));
 
         $video = isset($selection['video']) && is_array($selection['video']) ? $selection['video'] : array();
         if (($video['source'] ?? '') === 'youtube_playlist' && self::is_valid_video_id((string) ($video['video_id'] ?? ''))) {
@@ -88,29 +117,46 @@ final class LISUN_AI_Writer_Media_Pool {
             $product['video_url'] = 'https://www.youtube.com/embed/' . rawurlencode($id) . '?autoplay=0';
             $product['video_thumb'] = 'https://i.ytimg.com/vi/' . rawurlencode($id) . '/sddefault.jpg';
             $product['video_title'] = sanitize_text_field((string) ($video['title'] ?? ''));
+            $resolved_video = array('source' => 'youtube_playlist', 'video_id' => $id, 'playlist_id' => (string) ($video['playlist_id'] ?? ''));
         } elseif (($video['source'] ?? '') === 'none') {
             $product['video_id'] = '';
             $product['video_platform'] = '';
             $product['video_url'] = '';
             $product['video_thumb'] = '';
+            $resolved_video = array('source' => 'none');
+            if (!empty($video['fallback_reason'])) {
+                $resolved_video['fallback_reason'] = (string) $video['fallback_reason'];
+            }
+        } elseif (!empty($video['fallback_reason'])) {
+            $resolved_video['fallback_reason'] = (string) $video['fallback_reason'];
         }
+        $product['_lisun_resolved_media'] = array('image' => $resolved_image, 'video' => $resolved_video);
         return $product;
     }
 
     /**
      * Convert the frozen selection into small audit fields on the article.
      */
-    public static function audit_meta($selection) {
+    public static function audit_meta($selection, $product = array()) {
         if (!is_array($selection)) {
             return array();
         }
         $meta = array();
         $image = isset($selection['image']) && is_array($selection['image']) ? $selection['image'] : array();
         $video = isset($selection['video']) && is_array($selection['video']) ? $selection['video'] : array();
+        if (is_array($product) && isset($product['_lisun_resolved_media']['image']) && is_array($product['_lisun_resolved_media']['image'])) {
+            $image = array_merge($image, $product['_lisun_resolved_media']['image']);
+        }
+        if (is_array($product) && isset($product['_lisun_resolved_media']['video']) && is_array($product['_lisun_resolved_media']['video'])) {
+            $video = array_merge($video, $product['_lisun_resolved_media']['video']);
+        }
         if (!empty($image['source'])) {
             $meta['_lisun_media_image_source'] = sanitize_key((string) $image['source']);
-            if (!empty($image['attachment_id'])) {
+            if (($image['source'] ?? '') === 'wpmf_model' && !empty($image['attachment_id'])) {
                 $meta['_lisun_media_image_id'] = (int) $image['attachment_id'];
+            }
+            if (!empty($image['requested_id'])) {
+                $meta['_lisun_media_image_requested_id'] = (int) $image['requested_id'];
             }
             if (!empty($image['fallback_reason'])) {
                 $meta['_lisun_media_image_fallback_reason'] = sanitize_key((string) $image['fallback_reason']);
@@ -118,7 +164,7 @@ final class LISUN_AI_Writer_Media_Pool {
         }
         if (!empty($video['source'])) {
             $meta['_lisun_media_video_source'] = sanitize_key((string) $video['source']);
-            if (!empty($video['video_id'])) {
+            if (($video['source'] ?? '') === 'youtube_playlist' && !empty($video['video_id'])) {
                 $meta['_lisun_media_video_id'] = sanitize_text_field((string) $video['video_id']);
             }
             if (!empty($video['playlist_id'])) {
@@ -208,6 +254,7 @@ final class LISUN_AI_Writer_Media_Pool {
             'alt' => sanitize_text_field($alt),
             'caption' => sanitize_text_field($caption),
             'model' => $model,
+            'fallback_allowed' => (bool) $fallback,
         );
     }
 
@@ -254,14 +301,15 @@ final class LISUN_AI_Writer_Media_Pool {
             'title' => sanitize_text_field($titles[$chosen]),
             'playlist_id' => $playlist_id,
             'url' => 'https://www.youtube.com/embed/' . rawurlencode($chosen) . '?autoplay=0',
+            'fallback_allowed' => (bool) $fallback,
         );
     }
 
     private static function fallback($kind, $allowed, $reason) {
         if ($kind === 'video') {
-            return array('source' => $allowed ? 'product_fallback' : 'none', 'fallback_reason' => $reason);
+            return array('source' => $allowed ? 'product_fallback' : 'none', 'fallback_reason' => $reason, 'fallback_allowed' => (bool) $allowed);
         }
-        return array('source' => $allowed ? 'product_fallback' : 'none', 'fallback_reason' => $reason);
+        return array('source' => $allowed ? 'product_fallback' : 'none', 'fallback_reason' => $reason, 'fallback_allowed' => (bool) $allowed);
     }
 
     /**
