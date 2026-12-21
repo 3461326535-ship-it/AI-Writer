@@ -305,6 +305,23 @@ final class LISUN_AI_Writer_RankMath_Aligner {
         return (string) preg_replace($pattern, '', (string) $html);
     }
 
+    /**
+     * Enforce the house content skeleton deterministically before server
+     * media/link injection: at most one table; model-written img tags are
+     * discarded because the server supplies exactly one real product image.
+     */
+    public static function enforce_house_structure($html) {
+        $html = (string) preg_replace('/<img\b[^>]*>/i', '', (string) $html);
+        $seen_table = false;
+        return (string) preg_replace_callback('/<table\b[^>]*>[\s\S]*?<\/table>/i', function ($match) use (&$seen_table) {
+            if ($seen_table) {
+                return '';
+            }
+            $seen_table = true;
+            return $match[0];
+        }, $html);
+    }
+
     public static function split_long_paragraphs($html, $max_words = self::PARAGRAPH_SOFT_MAX) {
         return preg_replace_callback('/<p(\s[^>]*)?>([\s\S]*?)<\/p>/i', function ($match) use ($max_words) {
             $attrs = isset($match[1]) ? $match[1] : '';

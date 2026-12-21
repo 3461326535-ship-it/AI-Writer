@@ -253,7 +253,10 @@ final class LISUN_AI_Writer_Media_Pool {
         if (!$choice) {
             return self::fallback('image', $fallback, 'attachment_unavailable');
         }
-        $supporting = self::supporting_images_for_model($model, $id, $original_id);
+        // House structure allows one body image only. Keep the snapshot's
+        // optional array empty for backward compatibility; older snapshots
+        // still render through product_image_html() alone.
+        $supporting = array();
         return array_merge($choice, array('source' => 'wpmf_model', 'model' => $model, 'fallback_allowed' => (bool) $fallback, 'supporting' => $supporting));
     }
 
