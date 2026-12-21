@@ -668,6 +668,10 @@ class LISUN_AI_Writer_Job_Service {
         $group_id = (int) ($job->group_id ?? 0);
         $cycle_no = (int) ($job->cycle_no ?? 0);
         $language = (string) ($job->language ?? '');
+        $snapshot = json_decode((string) ($job->config_snapshot ?? ''), true);
+        if (empty($snapshot['manual_run_once'])) {
+            return;
+        }
         if ($group_id <= 0 || $cycle_no <= 0 || !is_callable(array('LISUN_AI_Writer_Product_Group', 'update'))) {
             return;
         }
@@ -677,6 +681,13 @@ class LISUN_AI_Writer_Job_Service {
             }
             $group = LISUN_AI_Writer_Product_Group::get($group_id);
             if (!$group || (int) ($group->cycle_no ?? 0) !== $cycle_no || !empty($group->cycle_completed_at_utc)) {
+                return;
+            }
+            // Enabled recurring groups go through the scheduler. In particular
+            // auto_restart_after_complete must stay reachable: marking them
+            // completed here would make is_group_due() skip them forever.
+            // This bookkeeping is only for an explicit run on a paused group.
+            if (!empty($group->cron_enabled)) {
                 return;
             }
             $fetcher = new LISUN_AI_Writer_Product_Fetcher();

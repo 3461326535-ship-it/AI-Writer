@@ -71,9 +71,13 @@ final class LISUN_AI_Writer_Media_Pool {
                 $product['selected_image_alt'] = sanitize_text_field((string) ($image['alt'] ?? ''));
                 $product['selected_image_caption'] = sanitize_text_field((string) ($image['caption'] ?? ''));
                 $product['image_url'] = (string) $url;
+                unset($product['suppress_product_image']);
             }
         } elseif (($image['source'] ?? '') === 'none') {
             $product['image_url'] = '';
+            // Clearing image_url alone is not enough: product_image_html()
+            // otherwise resolves the original product attachment again.
+            $product['suppress_product_image'] = true;
         }
 
         $video = isset($selection['video']) && is_array($selection['video']) ? $selection['video'] : array();

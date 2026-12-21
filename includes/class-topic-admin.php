@@ -70,7 +70,14 @@ final class LISUN_AI_Writer_Topic_Admin {
         $field = isset($_POST['workflow_group']) ? 'aiw_flow_' . $group_id : '_wpnonce';
         check_admin_referer('lisun_aiw_save_topic_workflow_' . $group_id, $field);
         $mode = isset($_POST['topic_mode']) && is_string($_POST['topic_mode']) ? sanitize_key(wp_unslash($_POST['topic_mode'])) : '';
-        $saved = LISUN_AI_Writer_Scheduled_Topics::save($group_id, $mode, ($_POST['confirm_publish'] ?? '') === '1');
+        $confirmed = ($_POST['confirm_publish'] ?? '') === '1';
+        // The confirmation checkbox is intentionally hidden once this group
+        // already has a valid full-auto authorization for the active type.
+        // Saving that unchanged mode again must not demand a hidden checkbox.
+        if (!$confirmed && $mode === 'web_publish' && LISUN_AI_Writer_Scheduled_Topics::has_saved_authorization($group_id)) {
+            $confirmed = true;
+        }
+        $saved = LISUN_AI_Writer_Scheduled_Topics::save($group_id, $mode, $confirmed);
         if (is_wp_error($saved)) {
             echo '<div class="notice notice-error"><p>' . esc_html($saved->get_error_message()) . '</p></div>';
         } else {
@@ -81,8 +88,7 @@ final class LISUN_AI_Writer_Topic_Admin {
     public static function workflow_form($group_id) {
         $profile = LISUN_AI_Writer_Scheduled_Topics::get($group_id);
         $mode = $profile['mode'] ?? 'configured';
-        $authorized_publish = $mode === 'web_publish' && !empty($profile['revision'])
-            && !empty($profile['publisher']) && !empty($profile['post_type']);
+        $authorized_publish = LISUN_AI_Writer_Scheduled_Topics::has_saved_authorization($group_id);
         ?>
         <form class="aiw-workflow" method="post" action="<?php echo esc_url(admin_url('admin.php?page=lisun-ai-writer-groups#group-card-' . $group_id)); ?>">
             <?php wp_nonce_field('lisun_aiw_save_topic_workflow_' . $group_id, 'aiw_flow_' . $group_id, false); ?>

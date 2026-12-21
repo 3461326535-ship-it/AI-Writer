@@ -6,6 +6,7 @@
 require __DIR__ . '/bootstrap.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-content-validator.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-media-pool.php';
+require_once LISUN_AI_WRITER_DIR . 'includes/class-media.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-prompt-builder.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-ai-provider.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-post-type.php';
@@ -314,6 +315,9 @@ assert_true(strpos($generator_src, '$cover_image_id = (int) $product[\'selected_
 assert_true(strpos($job_service_src, "'group_job_active'") !== false && strpos($job_service_src, "'group_no_remaining'") !== false && strpos($job_service_src, 'active_jobs_for_group') !== false && strpos($repository_src, 'function active_jobs_for_group') !== false && strpos($job_service_src, '当前没有可运行的产品：请检查组内产品') === false, 'run-once distinguishes an already active job from a real limit/completed cycle and no longer emits the misleading upper-limit hint');
 assert_true(strpos($admin_ajax_src, "get_error_code() === 'group_job_active'") !== false && strpos($admin_ajax_src, "wp_send_json_success(array('message' => \$result->get_error_message(), 'existing' => true") !== false, 'clicking run again while a job is active returns an idempotent informational response rather than an error');
 assert_true(strpos($job_service_src, 'maybe_complete_group_cycle_after_success') !== false && strpos($job_service_src, 'self::maybe_complete_group_cycle_after_success($job)') !== false && strpos($job_service_src, "'cycle_completed_at_utc' => \$now") !== false, 'a successful final paused-group run marks its exhausted cycle complete so the next-round button appears without an extra failed run attempt');
+$scheduled_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-scheduled-topics.php');
+assert_true(strpos($job_service_src, "empty(\$snapshot['manual_run_once'])") !== false && strpos($job_service_src, 'if (!empty($group->cron_enabled))') !== false, 'automatic cycle-completion bookkeeping is limited to explicit run-once jobs on paused groups, leaving enabled auto-restart cycles to the scheduler');
+assert_true(strpos($topic_admin_src, 'has_saved_authorization($group_id)') !== false && strpos($topic_admin_src, '$confirmed = true;') !== false && strpos($scheduled_src, 'function has_saved_authorization') !== false, 'an already authorized full-auto workflow can be saved again without a hidden confirmation checkbox while a changed type still requires confirmation');
 
 // ---------- Per-group media pools ----------
 $pool_all = array(22, 11, 44, 33);
@@ -350,7 +354,7 @@ $video_only = $selection; unset($video_only['image']);
 $applied = LISUN_AI_Writer_Media_Pool::apply_to_product(array('video_id' => '-bnmdo4aySM', 'video_platform' => 'youtube', 'video_url' => 'old', 'video_thumb' => 'old', 'image_url' => 'original'), $video_only);
 assert_true($applied['video_id'] === '-LBp3cQq--0' && strpos($applied['video_url'], '/embed/-LBp3cQq--0?') !== false && $applied['image_url'] === 'original', 'a frozen playlist choice replaces the product video while an unselected image stays original');
 $no_media = LISUN_AI_Writer_Media_Pool::apply_to_product(array('video_id' => 'old', 'video_platform' => 'youtube', 'video_url' => 'old', 'video_thumb' => 'old', 'image_url' => 'old'), array('image' => array('source' => 'none'), 'video' => array('source' => 'none')));
-assert_true($no_media['image_url'] === '' && $no_media['video_id'] === '' && $no_media['video_url'] === '', 'when fallback is explicitly disabled, an unavailable pool emits no image/video placeholder content');
+assert_true($no_media['image_url'] === '' && !empty($no_media['suppress_product_image']) && $no_media['video_id'] === '' && $no_media['video_url'] === '' && LISUN_AI_Writer_Media::product_image_html(array_merge($no_media, array('id' => 1840, 'title' => 'Probe', 'model' => 'ZY-3'))) === '', 'when fallback is explicitly disabled, an unavailable image pool suppresses the original attachment in both cover and body rendering');
 $media_pool_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-media-pool.php');
 assert_true(strpos($job_service_src, "['media_selection']") !== false && strpos($job_service_src, '::select_for_group($group, $product)') !== false && strpos($media_pool_src, 'function select_for_group') !== false, 'group enqueue freezes a media selection in the job config');
 

@@ -18,6 +18,22 @@ final class LISUN_AI_Writer_Scheduled_Topics {
         return is_array($all[$group_id] ?? null) ? $all[$group_id] : array();
     }
 
+    /**
+     * Whether this group already holds a structurally complete full-auto
+     * authorization for the currently active content type. Capability and
+     * revocation checks still run again at save and publication time.
+     */
+    public static function has_saved_authorization($group_id, $post_type = null) {
+        $profile = self::get($group_id);
+        if (($profile['mode'] ?? '') !== 'web_publish' || empty($profile['revision']) || empty($profile['publisher'])) {
+            return false;
+        }
+        if ($post_type === null) {
+            $post_type = LISUN_AI_Writer_Settings::get_active_post_type();
+        }
+        return !empty($profile['post_type']) && (string) $profile['post_type'] === (string) $post_type;
+    }
+
     public static function save($group_id, $mode, $confirmed) {
         if (!LISUN_AI_Writer_Capabilities::can_manage() || !isset(self::modes()[$mode])
             || !LISUN_AI_Writer_Product_Group::get($group_id)) {

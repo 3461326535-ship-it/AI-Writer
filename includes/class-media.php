@@ -116,6 +116,9 @@ class LISUN_AI_Writer_Media {
      * Build the product image without relying on the model to write img HTML.
      */
     public static function product_image_html($product) {
+        if (!empty($product['suppress_product_image'])) {
+            return '';
+        }
         $title = trim((string) ($product['title'] ?? ''));
         $model = trim((string) ($product['model'] ?? ''));
         $name_parts = preg_split('/[|｜]/u', $title);
