@@ -197,6 +197,9 @@ class LISUN_AI_Writer_Product_Group {
             $val = $data['ai_top_p'];
             $update_data['ai_top_p'] = ($val === '' || $val === null) ? null : round((float) $val, 2);
         }
+        if (isset($data['youtube_playlist'])) {
+            $update_data['youtube_playlist'] = substr(sanitize_text_field((string) $data['youtube_playlist']), 0, 500);
+        }
 
         if (empty($update_data)) {
             return false;

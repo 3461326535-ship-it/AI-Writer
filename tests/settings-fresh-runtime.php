@@ -69,24 +69,22 @@ chk(!$request_settings->get('worker_enabled') && $request_settings->get('auto_re
 $defaults = $request_settings->get_all();
 chk(($defaults['image_source_mode'] ?? '') === 'product' && !empty($defaults['image_folder_fallback'])
     && ($defaults['youtube_api_key'] ?? null) === '' && empty($defaults['youtube_rotation_enabled'])
-    && ($defaults['youtube_playlist_map'] ?? null) === '' && !empty($defaults['youtube_video_fallback']),
+    && !array_key_exists('youtube_playlist_map', $defaults) && !empty($defaults['youtube_video_fallback']),
     'media configuration defaults preserve the existing product media until the pool executor is enabled');
 $media_key = 'AIza-test-youtube-key-1234';
 $request_settings->save_from_post(array(
     'image_source_mode' => 'wpmf_model', 'image_folder_fallback' => '1',
     'youtube_api_key' => $media_key, 'youtube_rotation_enabled' => '1',
-    'youtube_playlist_map' => "LSG-1800B=https://www.youtube.com/playlist?list=PLtest\nHM-700=PLother",
+    'youtube_playlist_map' => 'legacy-global-mapping-must-be-ignored',
     'youtube_video_fallback' => '1',
 ), 'media');
 $media = $request_settings->get_all();
 chk($media['image_source_mode'] === 'wpmf_model' && !empty($media['image_folder_fallback'])
     && $media['youtube_api_key'] === $media_key && !empty($media['youtube_rotation_enabled'])
-    && strpos($media['youtube_playlist_map'], 'LSG-1800B=https://www.youtube.com/playlist?list=PLtest') !== false
-    && strpos($media['youtube_playlist_map'], "HM-700=PLother") !== false && !empty($media['youtube_video_fallback']),
-    'media tab persists image mode, folder fallback, API key, rotation switch and per-model playlist map');
+    && !isset($media['youtube_playlist_map']) && !empty($media['youtube_video_fallback']),
+    'media tab persists image mode, folder fallback, API key, rotation master switch and fallback but no global playlist map');
 $request_settings->save_from_post(array(
     'image_source_mode' => 'invalid-mode', 'youtube_api_key' => '',
-    'youtube_playlist_map' => 'HM-700=PLother',
 ), 'media');
 $media_after = $request_settings->get_all();
 chk($media_after['youtube_api_key'] === $media_key, 'saving the media tab with a blank key input preserves the stored YouTube key');

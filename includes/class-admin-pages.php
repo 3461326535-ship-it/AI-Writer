@@ -536,6 +536,16 @@ class LISUN_AI_Writer_Admin_Pages {
                             </div>
                         </div>
 
+                        <div class="lisun-group-youtube-config" style="margin:12px 0 4px">
+                            <label class="lisun-config-label" for="group-youtube-playlist-<?php echo esc_attr($group['id']); ?>"><?php esc_html_e('YouTube playlist（本组）', 'lisun-ai-writer'); ?></label>
+                            <input type="text" class="large-text lisun-group-youtube-playlist" id="group-youtube-playlist-<?php echo esc_attr($group['id']); ?>"
+                                   data-group-id="<?php echo esc_attr($group['id']); ?>"
+                                   value="<?php echo esc_attr($group['youtube_playlist'] ?? ''); ?>"
+                                   placeholder="https://www.youtube.com/playlist?list=...">
+                            <p class="description" style="margin:4px 0 0"><?php esc_html_e('本组专用的 YouTube 播放列表 URL 或 ID；留空则该组继续使用产品自身视频。修改后自动保存。全站总开关和 API Key 在「设置 → 媒体来源」。', 'lisun-ai-writer'); ?></p>
+                            <span class="lisun-youtube-playlist-status" id="youtube-playlist-status-<?php echo esc_attr($group['id']); ?>" style="color:#2271b1"></span>
+                        </div>
+
                         <!-- 产品列表 -->
                         <div class="lisun-group-products-section">
                             <div class="lisun-products-header">
@@ -956,15 +966,8 @@ class LISUN_AI_Writer_Admin_Pages {
                         <th><?php esc_html_e('视频 playlist 轮换', 'lisun-ai-writer'); ?></th>
                         <td>
                             <label><input type="checkbox" name="youtube_rotation_enabled" value="1" <?php checked(!empty($options['youtube_rotation_enabled'])); ?>>
-                                <?php esc_html_e('启用从已配置的 YouTube playlist 轮换选择产品视频', 'lisun-ai-writer'); ?></label>
-                            <p class="description"><?php esc_html_e('同一篇文章创建时固定一个视频，一轮视频用完前不重复；继续使用 poster-only、click-to-play 渲染。', 'lisun-ai-writer'); ?></p>
-                        </td>
-                    </tr>
-                    <tr>
-                        <th><label for="youtube_playlist_map"><?php esc_html_e('型号播放列表', 'lisun-ai-writer'); ?></label></th>
-                        <td>
-                            <textarea id="youtube_playlist_map" name="youtube_playlist_map" rows="5" class="large-text code" placeholder="LSG-1800B=https://www.youtube.com/playlist?list=..."><?php echo esc_textarea($options['youtube_playlist_map'] ?? ''); ?></textarea>
-                            <p class="description"><?php esc_html_e('每行一条：产品型号=YouTube playlist URL 或 ID。只从该型号映射的播放列表取视频；未配置的型号继续使用产品自身视频。', 'lisun-ai-writer'); ?></p>
+                                <?php esc_html_e('启用 YouTube playlist 视频轮换（总开关）', 'lisun-ai-writer'); ?></label>
+                            <p class="description"><?php esc_html_e('开启后，各分组使用自己在「分组与定时」里填写的播放列表；未填写播放列表的分组继续使用产品自身视频。同一篇文章创建时固定一个视频，一轮视频用完前不重复；继续使用 poster-only、click-to-play 渲染。', 'lisun-ai-writer'); ?></p>
                         </td>
                     </tr>
                     <tr>

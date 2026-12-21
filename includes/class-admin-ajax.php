@@ -242,6 +242,17 @@ class LISUN_AI_Writer_Admin_Ajax {
         $max_posts = (int) ($_POST['cron_max_posts'] ?? 0);
         if ($max_posts < 0) wp_send_json_error(array('message' => __('上限不能为负数。', 'lisun-ai-writer')), 400);
 
+        $youtube_playlist = array_key_exists('youtube_playlist', $_POST) && is_scalar($_POST['youtube_playlist'])
+            ? trim(sanitize_text_field(wp_unslash((string) $_POST['youtube_playlist'])))
+            : (string) ($group->youtube_playlist ?? '');
+        if (strlen($youtube_playlist) > 500) {
+            wp_send_json_error(array('message' => __('YouTube playlist URL 或 ID 过长。', 'lisun-ai-writer')), 400);
+        }
+        if ($youtube_playlist !== '' && !preg_match('/^[A-Za-z0-9_-]{10,200}$/', $youtube_playlist)
+            && !filter_var($youtube_playlist, FILTER_VALIDATE_URL)) {
+            wp_send_json_error(array('message' => __('YouTube playlist 必须是有效 URL 或播放列表 ID。', 'lisun-ai-writer')), 400);
+        }
+
         $ai_temp  = isset($_POST['ai_temperature']) && is_scalar($_POST['ai_temperature']) ? trim(wp_unslash($_POST['ai_temperature'])) : '';
         $ai_topp  = isset($_POST['ai_top_p']) && is_scalar($_POST['ai_top_p']) ? trim(wp_unslash($_POST['ai_top_p'])) : '';
         $ai_temp  = $ai_temp === '' ? null : (float) $ai_temp;
@@ -275,6 +286,7 @@ class LISUN_AI_Writer_Admin_Ajax {
             'ai_top_p'        => $ai_topp === null ? null : round($ai_topp, 2),
             'ai_provider'     => $ai_prov,
             'ai_model'        => $ai_model,
+            'youtube_playlist' => $youtube_playlist,
         ));
 
         if (!$ok) {
@@ -547,6 +559,7 @@ class LISUN_AI_Writer_Admin_Ajax {
                 'ai_model'       => $group->ai_model ?? '',
                 'ai_temperature' => $group->ai_temperature,
                 'ai_top_p'       => $group->ai_top_p,
+                'youtube_playlist' => $group->youtube_playlist ?? '',
             ),
             'products' => $products,
         );
@@ -599,6 +612,14 @@ class LISUN_AI_Writer_Admin_Ajax {
                 if ($value < 0 || $value > $max) wp_send_json_error(array('message' => __('JSON 中的 AI 参数超出允许范围。', 'lisun-ai-writer')), 400);
                 $update_data[$field] = $value;
             }
+        }
+
+        if (isset($group_data['youtube_playlist']) && is_scalar($group_data['youtube_playlist'])) {
+            $playlist = trim(sanitize_text_field((string) $group_data['youtube_playlist']));
+            if (strlen($playlist) > 500) {
+                wp_send_json_error(array('message' => __('JSON 中的 YouTube playlist URL 或 ID 过长。', 'lisun-ai-writer')), 400);
+            }
+            $update_data['youtube_playlist'] = $playlist;
         }
 
         // 创建分组

@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS `{prefix}lisun_ai_writer_groups` (
     `ai_temperature` DECIMAL(3,2) DEFAULT NULL,
     `ai_top_p` DECIMAL(3,2) DEFAULT NULL,
     `ai_max_tokens` INT DEFAULT NULL,
+    `youtube_playlist` VARCHAR(500) NOT NULL DEFAULT '',
     `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (`id`),

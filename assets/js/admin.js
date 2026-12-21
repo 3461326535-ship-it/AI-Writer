@@ -554,6 +554,10 @@ jQuery(document).ready(function ($) {
         autoSaveSchedule($(this).data('group-id'));
     });
 
+    $(document).on('change', '.lisun-group-youtube-playlist', function() {
+        autoSaveSchedule($(this).data('group-id'));
+    });
+
     $(document).on('click', '.lisun-save-schedule', function() {
         saveSchedule($(this).data('group-id'), true);
     });
@@ -624,7 +628,9 @@ jQuery(document).ready(function ($) {
         var aiTopP   = $section.find('.lisun-ai-topp').val();
         var aiModel  = $('.lisun-ai-model[data-group-id="' + gid + '"]').val() || '';
         var aiProvider = $('.lisun-ai-provider[data-group-id="' + gid + '"]').val() || '';
+        var youtubePlaylist = $('.lisun-group-youtube-playlist[data-group-id="' + gid + '"]').val() || '';
         var $status  = $('#schedule-status-' + gid);
+        var $youtubeStatus = $('#youtube-playlist-status-' + gid);
         var $btn     = $section.find('.lisun-save-schedule');
 
         $btn.prop('disabled', true).text(i18n.saving || '保存中...');
@@ -643,12 +649,14 @@ jQuery(document).ready(function ($) {
                 ai_temperature: aiTemp || '',
                 ai_top_p: aiTopP || '',
                 ai_model: aiModel,
-                ai_provider: aiProvider
+                ai_provider: aiProvider,
+                youtube_playlist: youtubePlaylist
             },
             success: function(resp) {
                 if (resp.success) {
                     $btn.prop('disabled', false).text('💾 ' + (i18n.save_schedule || '保存调度'));
                     $status.css('color', '#40c057');
+                    if ($youtubeStatus.length) $youtubeStatus.text(i18n.saved || 'Saved');
                     if (enabled) {
                         $status.text('✅ ' + (i18n.saved || '已保存') + (resp.data && resp.data.msg ? ' — ' + resp.data.msg : ''));
                     } else {
