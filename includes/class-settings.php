@@ -62,6 +62,13 @@ class LISUN_AI_Writer_Settings {
         'monthly_job_limit'          => 0,
         'article_category_id'        => 0,
         'reference_notes'            => '',
+        // Media source configuration (used by the media-pool rollout).
+        'image_source_mode'          => 'product', // product | wpmf_model
+        'image_folder_fallback'      => true,
+        'youtube_api_key'            => '',
+        'youtube_rotation_enabled'   => false,
+        'youtube_playlist_map'       => '',
+        'youtube_video_fallback'     => true,
     );
 
     /**
@@ -514,6 +521,23 @@ class LISUN_AI_Writer_Settings {
             $sanitized['default_top_p'] = max(0, min(1, (float) $data['default_top_p']));
         }
 
+        // Media source configuration. Default to the existing product media;
+        // the rotation executor will opt in only after explicit configuration.
+        if (isset($data['image_source_mode']) && in_array($data['image_source_mode'], array('product', 'wpmf_model'), true)) {
+            $sanitized['image_source_mode'] = $data['image_source_mode'];
+        }
+        $sanitized['image_folder_fallback'] = !empty($data['image_folder_fallback']);
+        if (isset($data['youtube_api_key']) && trim((string) $data['youtube_api_key']) !== '') {
+            $sanitized['youtube_api_key'] = sanitize_text_field(trim((string) $data['youtube_api_key']));
+        } else {
+            $sanitized['youtube_api_key'] = $this->get('youtube_api_key', '');
+        }
+        $sanitized['youtube_rotation_enabled'] = !empty($data['youtube_rotation_enabled']);
+        $sanitized['youtube_video_fallback'] = !empty($data['youtube_video_fallback']);
+        if (isset($data['youtube_playlist_map'])) {
+            $sanitized['youtube_playlist_map'] = sanitize_textarea_field((string) $data['youtube_playlist_map']);
+        }
+
         // External Cron Token: store only a one-way hash, never render it back.
         $sanitized['external_cron_token'] = '';
         if (!empty($data['external_cron_token_clear'])) {
@@ -586,6 +610,8 @@ class LISUN_AI_Writer_Settings {
                 'ai' => array('default_provider', 'deepseek_api_key', 'openai_api_key', 'claude_api_key',
                     'gemini_api_key', 'openrouter_api_key', 'default_temperature', 'default_top_p'),
                 'products' => array('product_source_mode', 'product_source_category_id', 'product_model_source', 'internal_link_mode'),
+                'media' => array('image_source_mode', 'image_folder_fallback', 'youtube_api_key',
+                    'youtube_rotation_enabled', 'youtube_playlist_map', 'youtube_video_fallback'),
                 'prompt' => array('custom_prompt_template', 'reference_notes'),
                 'budget' => array('daily_budget_cny', 'monthly_budget_cny', 'daily_job_limit', 'monthly_job_limit',
                     'auto_restart_after_complete', 'pricing_deepseek', 'pricing_openai', 'pricing_claude', 'pricing_gemini', 'pricing_openrouter'),

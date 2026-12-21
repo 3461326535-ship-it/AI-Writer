@@ -745,6 +745,7 @@ class LISUN_AI_Writer_Admin_Pages {
         $sections = array(
             'writing' => __('写作与发布', 'lisun-ai-writer'),
             'ai' => __('AI 服务', 'lisun-ai-writer'),
+            'media' => __('媒体来源', 'lisun-ai-writer'),
             'products' => __('产品与内链', 'lisun-ai-writer'),
             'prompt' => __('提示词与资料', 'lisun-ai-writer'),
             'budget' => __('预算与任务', 'lisun-ai-writer'),
@@ -920,6 +921,57 @@ class LISUN_AI_Writer_Admin_Pages {
                                        min="0" max="1" step="0.1" style="width:70px">
                             </label>
                             <p class="description"><?php esc_html_e('Temperature 越高越随机，Top P 控制采样范围。可在各分组内覆盖。输出长度预算按文章字数范围自动计算，不需手动设置。', 'lisun-ai-writer'); ?></p>
+                        </td>
+                    </tr>
+                    <?php elseif ($section === 'media'): ?>
+                    <tr>
+                        <th><?php esc_html_e('媒体池配置', 'lisun-ai-writer'); ?></th>
+                        <td><p class="description"><?php esc_html_e('这里先保存图片来源与 YouTube 配置，供下一阶段接入轮换使用；启用前，文章生成仍使用原有产品图片和产品视频。', 'lisun-ai-writer'); ?></p></td>
+                    </tr>
+                    <tr>
+                        <th><label for="image_source_mode"><?php esc_html_e('图片取图方式', 'lisun-ai-writer'); ?></label></th>
+                        <td>
+                            <select id="image_source_mode" name="image_source_mode">
+                                <option value="product" <?php selected($options['image_source_mode'] ?? 'product', 'product'); ?>><?php esc_html_e('产品自身图片（现行）', 'lisun-ai-writer'); ?></option>
+                                <option value="wpmf_model" <?php selected($options['image_source_mode'] ?? 'product', 'wpmf_model'); ?>><?php esc_html_e('WP Media Folder：按产品型号文件夹轮换', 'lisun-ai-writer'); ?></option>
+                            </select>
+                            <p class="description"><?php esc_html_e('使用 WP Media Folder 的 wpmf-category 文件夹，按产品型号匹配同名文件夹，只从该型号目录的图片池取图。需安装并启用 WP Media Folder。', 'lisun-ai-writer'); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th><?php esc_html_e('图片池回退', 'lisun-ai-writer'); ?></th>
+                        <td>
+                            <label><input type="checkbox" name="image_folder_fallback" value="1" <?php checked(!empty($options['image_folder_fallback'])); ?>>
+                                <?php esc_html_e('型号文件夹为空或读取失败时，回退使用产品自身图片', 'lisun-ai-writer'); ?></label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th><label for="youtube_api_key"><?php esc_html_e('YouTube Data API Key', 'lisun-ai-writer'); ?></label></th>
+                        <td>
+                            <?php $this->render_secret_input('youtube_api_key', $options['youtube_api_key'] ?? '', 'AIza...'); ?>
+                            <p class="description"><?php esc_html_e('用于读取 YouTube 播放列表的视频条目。保存后不在页面上回显完整 Key；留空保存表示保持已有 Key 不变。', 'lisun-ai-writer'); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th><?php esc_html_e('视频 playlist 轮换', 'lisun-ai-writer'); ?></th>
+                        <td>
+                            <label><input type="checkbox" name="youtube_rotation_enabled" value="1" <?php checked(!empty($options['youtube_rotation_enabled'])); ?>>
+                                <?php esc_html_e('启用从已配置的 YouTube playlist 轮换选择产品视频', 'lisun-ai-writer'); ?></label>
+                            <p class="description"><?php esc_html_e('同一篇文章创建时固定一个视频，一轮视频用完前不重复；继续使用 poster-only、click-to-play 渲染。', 'lisun-ai-writer'); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th><label for="youtube_playlist_map"><?php esc_html_e('型号播放列表', 'lisun-ai-writer'); ?></label></th>
+                        <td>
+                            <textarea id="youtube_playlist_map" name="youtube_playlist_map" rows="5" class="large-text code" placeholder="LSG-1800B=https://www.youtube.com/playlist?list=..."><?php echo esc_textarea($options['youtube_playlist_map'] ?? ''); ?></textarea>
+                            <p class="description"><?php esc_html_e('每行一条：产品型号=YouTube playlist URL 或 ID。只从该型号映射的播放列表取视频；未配置的型号继续使用产品自身视频。', 'lisun-ai-writer'); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th><?php esc_html_e('视频池回退', 'lisun-ai-writer'); ?></th>
+                        <td>
+                            <label><input type="checkbox" name="youtube_video_fallback" value="1" <?php checked(!empty($options['youtube_video_fallback'])); ?>>
+                                <?php esc_html_e('API 未配置、调用失败或播放列表为空时，回退使用产品自身视频', 'lisun-ai-writer'); ?></label>
                         </td>
                     </tr>
                     <?php elseif ($section === 'products'): ?>

@@ -7,6 +7,9 @@ $GLOBALS['persistent_options'] = array(
 $GLOBALS['request_options_cache'] = array();
 function add_action($hook, $callback) {}
 function wp_parse_args($args, $defaults) { return array_merge($defaults, is_array($args) ? $args : array()); }
+function wp_unslash($value) { return is_string($value) ? stripslashes($value) : $value; }
+function sanitize_text_field($value) { return trim(strip_tags((string) $value)); }
+function sanitize_textarea_field($value) { return trim(strip_tags((string) $value)); }
 function get_option($key, $default = false) {
     if (array_key_exists($key, $GLOBALS['request_options_cache'])) return $GLOBALS['request_options_cache'][$key];
     if (!array_key_exists($key, $GLOBALS['persistent_options'])) return $default;
@@ -63,5 +66,34 @@ chk(!$values['seo_metadata_enabled'] && $values['default_language'] === 'en',
 $request_settings->save_from_post(array('enable_logging' => '1'), 'advanced');
 chk(!$request_settings->get('worker_enabled') && $request_settings->get('auto_restart_after_complete'),
     'pausing the worker does not turn off group cycling');
+$defaults = $request_settings->get_all();
+chk(($defaults['image_source_mode'] ?? '') === 'product' && !empty($defaults['image_folder_fallback'])
+    && ($defaults['youtube_api_key'] ?? null) === '' && empty($defaults['youtube_rotation_enabled'])
+    && ($defaults['youtube_playlist_map'] ?? null) === '' && !empty($defaults['youtube_video_fallback']),
+    'media configuration defaults preserve the existing product media until the pool executor is enabled');
+$media_key = 'AIza-test-youtube-key-1234';
+$request_settings->save_from_post(array(
+    'image_source_mode' => 'wpmf_model', 'image_folder_fallback' => '1',
+    'youtube_api_key' => $media_key, 'youtube_rotation_enabled' => '1',
+    'youtube_playlist_map' => "LSG-1800B=https://www.youtube.com/playlist?list=PLtest\nHM-700=PLother",
+    'youtube_video_fallback' => '1',
+), 'media');
+$media = $request_settings->get_all();
+chk($media['image_source_mode'] === 'wpmf_model' && !empty($media['image_folder_fallback'])
+    && $media['youtube_api_key'] === $media_key && !empty($media['youtube_rotation_enabled'])
+    && strpos($media['youtube_playlist_map'], 'LSG-1800B=https://www.youtube.com/playlist?list=PLtest') !== false
+    && strpos($media['youtube_playlist_map'], "HM-700=PLother") !== false && !empty($media['youtube_video_fallback']),
+    'media tab persists image mode, folder fallback, API key, rotation switch and per-model playlist map');
+$request_settings->save_from_post(array(
+    'image_source_mode' => 'invalid-mode', 'youtube_api_key' => '',
+    'youtube_playlist_map' => 'HM-700=PLother',
+), 'media');
+$media_after = $request_settings->get_all();
+chk($media_after['youtube_api_key'] === $media_key, 'saving the media tab with a blank key input preserves the stored YouTube key');
+chk($media_after['image_source_mode'] === 'wpmf_model', 'invalid image mode cannot overwrite the saved media mode');
+chk(empty($media_after['image_folder_fallback']) && empty($media_after['youtube_rotation_enabled']) && empty($media_after['youtube_video_fallback']),
+    'omitted media checkboxes are saved as disabled');
+$request_settings->save_from_post(array('youtube_api_key' => 'AIza-replacement-key-9999'), 'media');
+chk($request_settings->get('youtube_api_key') === 'AIza-replacement-key-9999', 'entering a new key replaces the stored YouTube key');
 echo "$checks checks, $failed failed" . PHP_EOL;
 exit($failed ? 1 : 0);
