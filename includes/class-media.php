@@ -128,9 +128,18 @@ class LISUN_AI_Writer_Media {
         }
 
         $img_html = '';
-        $attachment_id = !empty($product['id'])
+        $generated_alt = $alt;
+        $selected_id = !empty($product['selected_image_id']) ? absint($product['selected_image_id']) : 0;
+        $attachment_id = $selected_id ?: (!empty($product['id'])
             ? (new LISUN_AI_Writer_Product_Fetcher())->get_product_image_id((int) $product['id'])
-            : 0;
+            : 0);
+        $caption = $alt;
+        if ($selected_id) {
+            $selected_alt = trim((string) ($product['selected_image_alt'] ?? ''));
+            $selected_caption = trim((string) ($product['selected_image_caption'] ?? ''));
+            $alt = $selected_alt !== '' ? $selected_alt : $generated_alt;
+            $caption = $selected_caption !== '' ? $selected_caption : $alt;
+        }
         if ($attachment_id) {
             $img_html = wp_get_attachment_image($attachment_id, 'medium', false, array(
                 'alt'      => $alt,
@@ -159,10 +168,10 @@ class LISUN_AI_Writer_Media {
             $image_html = $product_url ? '<a href="' . esc_url($product_url) . '">' . $img_html . '</a>' : $img_html;
             return '<div class="wp-caption aligncenter" id="attachment_' . (int) $attachment_id . '" style="width: 410px">'
                 . $image_html
-                . '<p class="wp-caption-text"><span style="color: #ff0000;">' . esc_html($alt) . '</span></p></div>';
+                . '<p class="wp-caption-text"><span style="color: #ff0000;">' . esc_html($caption) . '</span></p></div>';
         }
 
         return '<figure class="lisun-ai-product-figure">' . $img_html
-            . '<figcaption>' . esc_html($alt) . '</figcaption></figure>';
+            . '<figcaption>' . esc_html($caption) . '</figcaption></figure>';
     }
 }

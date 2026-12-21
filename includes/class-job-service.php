@@ -295,6 +295,25 @@ class LISUN_AI_Writer_Job_Service {
             // live schedule and authorization independently in finish().
             $config['manual_run_once'] = true;
         }
+        try {
+            $config['media_selection'] = LISUN_AI_Writer_Media_Pool::select_for_group($group, $product);
+            LISUN_AI_Writer_Logger::info('Group media pool selection frozen for job.', array(
+                'group_id' => $group_id,
+                'product_id' => (int) $product['id'],
+                'image_source' => $config['media_selection']['image']['source'] ?? 'product',
+                'image_fallback_reason' => $config['media_selection']['image']['fallback_reason'] ?? '',
+                'video_source' => $config['media_selection']['video']['source'] ?? 'product',
+                'video_fallback_reason' => $config['media_selection']['video']['fallback_reason'] ?? '',
+            ));
+        } catch (Throwable $media_error) {
+            // Media selection must never block article generation. Without a
+            // snapshot the generator keeps the product's existing media.
+            LISUN_AI_Writer_Logger::warning('Group media pool selection failed; product media kept.', array(
+                'group_id' => $group_id,
+                'product_id' => (int) $product['id'],
+                'error' => get_class($media_error),
+            ));
+        }
 
         $result = LISUN_AI_Writer_Job_Repository::enqueue(array(
             'group_id'     => $group_id,

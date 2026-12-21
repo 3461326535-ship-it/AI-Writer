@@ -989,7 +989,7 @@ class LISUN_AI_Writer_Admin_Pages {
                     <?php elseif ($section === 'media'): ?>
                     <tr>
                         <th><?php esc_html_e('媒体池配置', 'lisun-ai-writer'); ?></th>
-                        <td><p class="description"><?php esc_html_e('这里保存全站共用的 YouTube API Key、轮换总开关和回退策略；图片来源和每个组的 YouTube playlist 都在「分组与定时」的各组卡片中单独配置。媒体池执行逻辑尚未接入，当前生成仍使用原有产品媒体。', 'lisun-ai-writer'); ?></p></td>
+                        <td><p class="description"><?php esc_html_e('这里保存全站共用的 YouTube API Key、轮换总开关和回退策略；图片来源和每个组的 YouTube playlist 都在「分组与定时」的各组卡片中单独配置。保存后对之后入队的分组任务生效；已生成的文章和队列里的旧任务不会回溯改媒体。', 'lisun-ai-writer'); ?></p></td>
                     </tr>
                     <tr>
                         <th><label for="youtube_api_key"><?php esc_html_e('YouTube Data API Key', 'lisun-ai-writer'); ?></label></th>

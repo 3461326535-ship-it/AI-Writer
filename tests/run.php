@@ -5,6 +5,7 @@
 
 require __DIR__ . '/bootstrap.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-content-validator.php';
+require_once LISUN_AI_WRITER_DIR . 'includes/class-media-pool.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-prompt-builder.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-ai-provider.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-post-type.php';
@@ -307,6 +308,45 @@ assert_true(strpos($post_type, "metadata_exists('post', \$post->ID, \$meta_key)"
 assert_true(strpos($media_php, '$theme_handles_video') !== false && strpos($media_php, 'preserve their working iframe') !== false, 'unwrapped legacy articles keep direct iframe fallback on themes without the LISUN handler');
 assert_true(strpos($post_type, 'function resolve_product_url') !== false && strpos($post_type, "get_post_meta(\$product_id, '_lisun_external_link', true)") !== false, 'product destination resolution honors external-link mode with local fallback');
 assert_true(strpos($media_php, 'LISUN_AI_Writer_Post_Type::resolve_product_url') !== false && strpos($media_php, '? LISUN_AI_Writer_Post_Type::resolve_product_url') !== false, 'theme image caption link uses the shared product destination resolver');
+
+// ---------- Per-group media pools ----------
+$pool_all = array(22, 11, 44, 33);
+$pick = LISUN_AI_Writer_Media_Pool::rotate_pick(array(), $pool_all, 22);
+assert_true(!empty($pick['new_cycle']) && (int) $pick['chosen'] !== 22 && count($pick['remaining']) === 3, 'a new media cycle shuffles the full pool and avoids the original product image first when an alternative exists');
+$seen = array((int) $pick['chosen'] => true); $remaining = $pick['remaining'];
+while (!empty($remaining)) {
+    $pick = LISUN_AI_Writer_Media_Pool::rotate_pick($remaining, $pool_all, 22);
+    $seen[(int) $pick['chosen']] = true;
+    $remaining = $pick['remaining'];
+}
+ksort($seen);
+assert_same(array(11, 22, 33, 44), array_keys($seen), 'one complete rotation uses every eligible image exactly once before reshuffling');
+$next_cycle = LISUN_AI_Writer_Media_Pool::rotate_pick(array(), $pool_all, null);
+assert_true(!empty($next_cycle['new_cycle']) && count($next_cycle['remaining']) === 3, 'an exhausted media bag starts a fresh shuffled cycle');
+$pruned = LISUN_AI_Writer_Media_Pool::rotate_pick(array(77, 22), array(11, 22, 33), null);
+assert_true(empty($pruned['new_cycle']) && (int) $pruned['chosen'] === 22 && $pruned['remaining'] === array(), 'removed/ineligible media is pruned from the saved rotation state');
+assert_true(!LISUN_AI_Writer_Media_Pool::attachment_text_matches_model('Needle Flame Test Device ZY-3S', 'ZY-3'), 'a directly suffixed sibling model image is excluded from the ZY-3 image pool');
+assert_true(LISUN_AI_Writer_Media_Pool::attachment_text_matches_model('needle_flame_tester_ZY-3_AL.jpg', 'ZY-3') && LISUN_AI_Writer_Media_Pool::attachment_text_matches_model('ZY 3 reset button', 'ZY-3'), 'punctuation/spacing variants of the exact model remain eligible');
+assert_true(LISUN_AI_Writer_Media_Pool::attachment_text_matches_model('Reset button detail', 'ZY-3'), 'model-agnostic detail images in the curated model folder remain eligible');
+$yt_source_url = 'https://youtube.com/playlist?list=PLD4AosKyqIr3YW03WPCf11luXjWoNl3nY&si=tracking-token';
+assert_same('PLD4AosKyqIr3YW03WPCf11luXjWoNl3nY', LISUN_AI_Writer_Media_Pool::playlist_id_from_value($yt_source_url), 'playlist URL is reduced to the API list id and ignores the sharing token');
+assert_same('PLD4AosKyqIr3YW03WPCf11luXjWoNl3nY', LISUN_AI_Writer_Media_Pool::playlist_id_from_value('PLD4AosKyqIr3YW03WPCf11luXjWoNl3nY'), 'a raw playlist id remains supported');
+$selection = array(
+    'image' => array('source' => 'wpmf_model', 'attachment_id' => 6226),
+    'video' => array('source' => 'youtube_playlist', 'video_id' => '-LBp3cQq--0', 'playlist_id' => 'PLD4AosKyqIr3YW03WPCf11luXjWoNl3nY'),
+    'selected_at_utc' => '2026-12-21 03:30:00',
+);
+$audit = LISUN_AI_Writer_Media_Pool::audit_meta($selection);
+assert_true(($audit['_lisun_media_image_source'] ?? '') === 'wpmf_model' && (int) ($audit['_lisun_media_image_id'] ?? 0) === 6226
+    && ($audit['_lisun_media_video_source'] ?? '') === 'youtube_playlist' && ($audit['_lisun_media_video_id'] ?? '') === '-LBp3cQq--0'
+    && ($audit['_lisun_media_playlist_id'] ?? '') === 'PLD4AosKyqIr3YW03WPCf11luXjWoNl3nY', 'chosen media ids, sources and playlist are auditable on the article');
+$video_only = $selection; unset($video_only['image']);
+$applied = LISUN_AI_Writer_Media_Pool::apply_to_product(array('video_id' => '-bnmdo4aySM', 'video_platform' => 'youtube', 'video_url' => 'old', 'video_thumb' => 'old', 'image_url' => 'original'), $video_only);
+assert_true($applied['video_id'] === '-LBp3cQq--0' && strpos($applied['video_url'], '/embed/-LBp3cQq--0?') !== false && $applied['image_url'] === 'original', 'a frozen playlist choice replaces the product video while an unselected image stays original');
+$no_media = LISUN_AI_Writer_Media_Pool::apply_to_product(array('video_id' => 'old', 'video_platform' => 'youtube', 'video_url' => 'old', 'video_thumb' => 'old', 'image_url' => 'old'), array('image' => array('source' => 'none'), 'video' => array('source' => 'none')));
+assert_true($no_media['image_url'] === '' && $no_media['video_id'] === '' && $no_media['video_url'] === '', 'when fallback is explicitly disabled, an unavailable pool emits no image/video placeholder content');
+$media_pool_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-media-pool.php');
+assert_true(strpos($job_service_src, "['media_selection']") !== false && strpos($job_service_src, '::select_for_group($group, $product)') !== false && strpos($media_pool_src, 'function select_for_group') !== false, 'group enqueue freezes a media selection in the job config');
 
 echo "\n{$tests} checks, {$failed} failed\n";
 exit($failed ? 1 : 0);
