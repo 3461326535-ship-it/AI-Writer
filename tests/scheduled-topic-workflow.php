@@ -261,6 +261,11 @@ chk($r['post_status']==='draft' && !$publication_calls, 'duplicate final title i
 prep(); $enabled=false;
 $r=LISUN_AI_Writer_Job_Service::run_next(new TestWriter());
 chk(($r['error_code'] ?? '')==='topic_workflow_changed' && !$research_calls && !$publication_calls, 'disabling the group cancels unpublished queued research');
+prep(); $enabled=false;
+$cfg=json_decode($GLOBALS['job']->config_snapshot,true); $cfg['manual_run_once']=true; $GLOBALS['job']->config_snapshot=json_encode($cfg);
+$r=LISUN_AI_Writer_Job_Service::run_next(new TestWriter());
+chk($r['status']==='succeeded' && $r['post_status']==='draft' && $research_calls===1 && $writer_calls===1 && !$publication_calls,
+    'explicit run-once on a paused group may research and write, but still keeps the article draft without live schedule authorization');
 prep(); $wp_publish_ok=false;
 $r=LISUN_AI_Writer_Job_Service::run_next(new TestWriter());
 chk(($r['error_code'] ?? '')==='publish_failed' && get_post_status(3)==='draft', 'WordPress rejection does not report a successful publication');

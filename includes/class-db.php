@@ -15,7 +15,7 @@ class LISUN_AI_Writer_DB {
     const TABLE_JOBS           = 'lisun_ai_writer_jobs';
     const TABLE_API_CALLS      = 'lisun_ai_writer_api_calls';
 
-    const DB_VERSION = '2.9.0';
+    const DB_VERSION = '2.10.0';
 
     public static function table($name) {
         global $wpdb;
@@ -33,7 +33,8 @@ class LISUN_AI_Writer_DB {
                     'id', 'name', 'slug', 'description', 'keywords', 'sort_order',
                     'cron_enabled', 'cron_interval', 'cron_max_posts', 'cron_last_run',
                     'cycle_no', 'cycle_completed_at_utc', 'last_scheduled_at_utc',
-                    'ai_provider', 'ai_model', 'ai_temperature', 'ai_top_p', 'ai_max_tokens', 'youtube_playlist',
+                    'ai_provider', 'ai_model', 'ai_temperature', 'ai_top_p', 'ai_max_tokens',
+                    'image_source_mode', 'image_folder_fallback', 'youtube_playlist',
                     'created_at', 'updated_at',
                 ),
                 'indexes' => array('PRIMARY', 'slug'),
@@ -103,6 +104,8 @@ class LISUN_AI_Writer_DB {
             ai_temperature DECIMAL(3,2) DEFAULT NULL,
             ai_top_p DECIMAL(3,2) DEFAULT NULL,
             ai_max_tokens INT DEFAULT NULL,
+            image_source_mode VARCHAR(20) NOT NULL DEFAULT 'product',
+            image_folder_fallback TINYINT(1) NOT NULL DEFAULT 1,
             youtube_playlist VARCHAR(500) NOT NULL DEFAULT '',
             created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
             updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -376,6 +379,26 @@ class LISUN_AI_Writer_DB {
             }
 
             self::backfill_group_meta();
+        }
+
+        if (version_compare($from_version, '2.10.0', '<')) {
+            // Move the former global image-pool choice onto each existing group
+            // once, preserving what the operator had already selected.
+            $options = get_option('lisun_ai_writer_settings', array());
+            if (!is_array($options)) {
+                $options = array();
+            }
+            $mode = isset($options['image_source_mode']) && in_array($options['image_source_mode'], array('product', 'wpmf_model'), true)
+                ? $options['image_source_mode'] : 'product';
+            $fallback = array_key_exists('image_folder_fallback', $options) ? (!empty($options['image_folder_fallback']) ? 1 : 0) : 1;
+            $groups_table = $wpdb->prefix . self::TABLE_GROUPS;
+            $wpdb->query($wpdb->prepare(
+                "UPDATE `{$groups_table}` SET image_source_mode = %s, image_folder_fallback = %d",
+                $mode,
+                $fallback
+            ));
+            unset($options['image_source_mode'], $options['image_folder_fallback']);
+            update_option('lisun_ai_writer_settings', $options);
         }
     }
 

@@ -268,6 +268,24 @@ class LISUN_AI_Writer_Admin_Pages {
                 $groups = LISUN_AI_Writer_Product_Group::get_all();
             }
 
+            if ($action === 'update' && !empty($_POST['group_id'])) {
+                $gid = (int) $_POST['group_id'];
+                $name = isset($_POST['group_name']) && is_scalar($_POST['group_name']) ? trim(sanitize_text_field(wp_unslash((string) $_POST['group_name']))) : '';
+                if ($gid <= 0 || $name === '') {
+                    echo '<div class="notice notice-error"><p>' . esc_html__('分组名称不能为空。', 'lisun-ai-writer') . '</p></div>';
+                } else {
+                    $updated = LISUN_AI_Writer_Product_Group::update($gid, array(
+                        'name'        => $name,
+                        'description' => isset($_POST['group_description']) && is_scalar($_POST['group_description']) ? sanitize_textarea_field(wp_unslash((string) $_POST['group_description'])) : '',
+                        'keywords'    => isset($_POST['group_keywords']) && is_scalar($_POST['group_keywords']) ? sanitize_textarea_field(wp_unslash((string) $_POST['group_keywords'])) : '',
+                    ));
+                    echo $updated
+                        ? '<div class="notice notice-success"><p>' . esc_html__('分组资料已更新，定时状态和运行周期保持不变。', 'lisun-ai-writer') . '</p></div>'
+                        : '<div class="notice notice-error"><p>' . esc_html__('分组资料未更新，请检查后重试。', 'lisun-ai-writer') . '</p></div>';
+                    $groups = LISUN_AI_Writer_Product_Group::get_all();
+                }
+            }
+
             if ($action === 'add_product' && !empty($_POST['group_id']) && !empty($_POST['product_ids'])) {
                 $ids = array_map('intval', explode(',', $_POST['product_ids']));
                 $count = LISUN_AI_Writer_Product_Group::add_products((int) $_POST['group_id'], $ids);
@@ -405,6 +423,10 @@ class LISUN_AI_Writer_Admin_Pages {
                                     ⏱️ <?php echo $has_schedule ? esc_html($next_run) : esc_html__('即将执行', 'lisun-ai-writer'); ?>
                                 </span>
                             <?php endif; ?>
+                            <button type="button" class="button button-small lisun-run-group-now" data-group-id="<?php echo esc_attr($group['id']); ?>"
+                                    title="<?php esc_attr_e('立即为该分组入队一次下一个产品；不改变定时开关和周期', 'lisun-ai-writer'); ?>">
+                                ▶ <?php esc_html_e('立即运行一次', 'lisun-ai-writer'); ?>
+                            </button>
                             <?php if ($cycle_completed): ?>
                                 <button type="button" class="button button-small lisun-restart-cycle" data-group-id="<?php echo esc_attr($group['id']); ?>" title="<?php esc_attr_e('开始下一轮（不会自动重复已完成轮次）', 'lisun-ai-writer'); ?>">
                                     🔁 <?php esc_html_e('开始下一轮', 'lisun-ai-writer'); ?>
@@ -421,6 +443,29 @@ class LISUN_AI_Writer_Admin_Pages {
                     <!-- 可展开配置区 -->
                     <div class="lisun-group-body">
                         <?php LISUN_AI_Writer_Topic_Admin::workflow_form((int) $group['id']); ?>
+                        <details class="lisun-edit-group-details" id="lisun-edit-group-<?php echo esc_attr($group['id']); ?>" style="margin:10px 0 12px">
+                            <summary style="cursor:pointer;font-weight:600">✏️ <?php esc_html_e('编辑分组资料', 'lisun-ai-writer'); ?></summary>
+                            <form method="post" class="lisun-edit-group-form" style="margin-top:10px">
+                                <?php wp_nonce_field('lisun_group_action'); ?>
+                                <input type="hidden" name="lisun_group_action" value="update">
+                                <input type="hidden" name="group_id" value="<?php echo esc_attr($group['id']); ?>">
+                                <div class="lisun-create-grid">
+                                    <div class="lisun-create-field">
+                                        <label><?php esc_html_e('分组名称 *', 'lisun-ai-writer'); ?></label>
+                                        <input type="text" name="group_name" value="<?php echo esc_attr($group['name']); ?>" required>
+                                    </div>
+                                    <div class="lisun-create-field">
+                                        <label><?php esc_html_e('描述（可选）', 'lisun-ai-writer'); ?></label>
+                                        <input type="text" name="group_description" value="<?php echo esc_attr($group['description'] ?? ''); ?>" placeholder="<?php esc_attr_e('简短说明此分组的用途', 'lisun-ai-writer'); ?>">
+                                    </div>
+                                    <div class="lisun-create-field lisun-create-field-full">
+                                        <label><?php esc_html_e('SEO 关键词', 'lisun-ai-writer'); ?></label>
+                                        <input type="text" name="group_keywords" value="<?php echo esc_attr($group['keywords'] ?? ''); ?>" placeholder="<?php esc_attr_e('逗号分隔，如：EMC tester, EMI receiver', 'lisun-ai-writer'); ?>">
+                                    </div>
+                                </div>
+                                <p><button type="submit" class="button button-primary">💾 <?php esc_html_e('保存分组资料', 'lisun-ai-writer'); ?></button></p>
+                            </form>
+                        </details>
                         <!-- 关键词 + 调度 双栏 -->
                         <div class="lisun-group-config">
                             <div class="lisun-group-config-left">
@@ -537,6 +582,14 @@ class LISUN_AI_Writer_Admin_Pages {
                         </div>
 
                         <div class="lisun-group-youtube-config" style="margin:12px 0 4px">
+                            <label class="lisun-config-label" for="group-image-source-<?php echo esc_attr($group['id']); ?>"><?php esc_html_e('图片取图方式（本组）', 'lisun-ai-writer'); ?></label>
+                            <select class="lisun-group-image-mode" id="group-image-source-<?php echo esc_attr($group['id']); ?>" data-group-id="<?php echo esc_attr($group['id']); ?>">
+                                <option value="product" <?php selected($group['image_source_mode'] ?? 'product', 'product'); ?>><?php esc_html_e('产品自身图片（现行）', 'lisun-ai-writer'); ?></option>
+                                <option value="wpmf_model" <?php selected($group['image_source_mode'] ?? 'product', 'wpmf_model'); ?>><?php esc_html_e('WP Media Folder：按产品型号文件夹轮换', 'lisun-ai-writer'); ?></option>
+                            </select>
+                            <label style="display:inline-block;margin-left:16px"><input type="checkbox" class="lisun-group-image-fallback" data-group-id="<?php echo esc_attr($group['id']); ?>" <?php checked(!isset($group['image_folder_fallback']) || !empty($group['image_folder_fallback'])); ?>>
+                                <?php esc_html_e('型号文件夹为空或读取失败时回退产品自身图片', 'lisun-ai-writer'); ?></label>
+                            <p class="description" style="margin:4px 0 10px"><?php esc_html_e('按本组产品的型号匹配 WP Media Folder 的同名 wpmf-category 文件夹；每组独立选择取图方式，修改后自动保存。', 'lisun-ai-writer'); ?></p>
                             <label class="lisun-config-label" for="group-youtube-playlist-<?php echo esc_attr($group['id']); ?>"><?php esc_html_e('YouTube playlist（本组）', 'lisun-ai-writer'); ?></label>
                             <input type="text" class="large-text lisun-group-youtube-playlist" id="group-youtube-playlist-<?php echo esc_attr($group['id']); ?>"
                                    data-group-id="<?php echo esc_attr($group['id']); ?>"
@@ -936,24 +989,7 @@ class LISUN_AI_Writer_Admin_Pages {
                     <?php elseif ($section === 'media'): ?>
                     <tr>
                         <th><?php esc_html_e('媒体池配置', 'lisun-ai-writer'); ?></th>
-                        <td><p class="description"><?php esc_html_e('这里先保存图片来源与 YouTube 配置，供下一阶段接入轮换使用；启用前，文章生成仍使用原有产品图片和产品视频。', 'lisun-ai-writer'); ?></p></td>
-                    </tr>
-                    <tr>
-                        <th><label for="image_source_mode"><?php esc_html_e('图片取图方式', 'lisun-ai-writer'); ?></label></th>
-                        <td>
-                            <select id="image_source_mode" name="image_source_mode">
-                                <option value="product" <?php selected($options['image_source_mode'] ?? 'product', 'product'); ?>><?php esc_html_e('产品自身图片（现行）', 'lisun-ai-writer'); ?></option>
-                                <option value="wpmf_model" <?php selected($options['image_source_mode'] ?? 'product', 'wpmf_model'); ?>><?php esc_html_e('WP Media Folder：按产品型号文件夹轮换', 'lisun-ai-writer'); ?></option>
-                            </select>
-                            <p class="description"><?php esc_html_e('使用 WP Media Folder 的 wpmf-category 文件夹，按产品型号匹配同名文件夹，只从该型号目录的图片池取图。需安装并启用 WP Media Folder。', 'lisun-ai-writer'); ?></p>
-                        </td>
-                    </tr>
-                    <tr>
-                        <th><?php esc_html_e('图片池回退', 'lisun-ai-writer'); ?></th>
-                        <td>
-                            <label><input type="checkbox" name="image_folder_fallback" value="1" <?php checked(!empty($options['image_folder_fallback'])); ?>>
-                                <?php esc_html_e('型号文件夹为空或读取失败时，回退使用产品自身图片', 'lisun-ai-writer'); ?></label>
-                        </td>
+                        <td><p class="description"><?php esc_html_e('这里保存全站共用的 YouTube API Key、轮换总开关和回退策略；图片来源和每个组的 YouTube playlist 都在「分组与定时」的各组卡片中单独配置。媒体池执行逻辑尚未接入，当前生成仍使用原有产品媒体。', 'lisun-ai-writer'); ?></p></td>
                     </tr>
                     <tr>
                         <th><label for="youtube_api_key"><?php esc_html_e('YouTube Data API Key', 'lisun-ai-writer'); ?></label></th>

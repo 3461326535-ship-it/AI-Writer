@@ -253,6 +253,16 @@ class LISUN_AI_Writer_Admin_Ajax {
             wp_send_json_error(array('message' => __('YouTube playlist 必须是有效 URL 或播放列表 ID。', 'lisun-ai-writer')), 400);
         }
 
+        $image_mode = array_key_exists('image_source_mode', $_POST)
+            ? $this->post_text('image_source_mode', 'product')
+            : (string) ($group->image_source_mode ?? 'product');
+        if (!in_array($image_mode, array('product', 'wpmf_model'), true)) {
+            wp_send_json_error(array('message' => __('无效的图片取图方式。', 'lisun-ai-writer')), 400);
+        }
+        $image_fallback = array_key_exists('image_folder_fallback', $_POST)
+            ? (!empty($_POST['image_folder_fallback']) ? 1 : 0)
+            : (int) ($group->image_folder_fallback ?? 1);
+
         $ai_temp  = isset($_POST['ai_temperature']) && is_scalar($_POST['ai_temperature']) ? trim(wp_unslash($_POST['ai_temperature'])) : '';
         $ai_topp  = isset($_POST['ai_top_p']) && is_scalar($_POST['ai_top_p']) ? trim(wp_unslash($_POST['ai_top_p'])) : '';
         $ai_temp  = $ai_temp === '' ? null : (float) $ai_temp;
@@ -287,6 +297,8 @@ class LISUN_AI_Writer_Admin_Ajax {
             'ai_provider'     => $ai_prov,
             'ai_model'        => $ai_model,
             'youtube_playlist' => $youtube_playlist,
+            'image_source_mode' => $image_mode,
+            'image_folder_fallback' => $image_fallback,
         ));
 
         if (!$ok) {
@@ -560,6 +572,8 @@ class LISUN_AI_Writer_Admin_Ajax {
                 'ai_temperature' => $group->ai_temperature,
                 'ai_top_p'       => $group->ai_top_p,
                 'youtube_playlist' => $group->youtube_playlist ?? '',
+                'image_source_mode' => $group->image_source_mode ?? 'product',
+                'image_folder_fallback' => isset($group->image_folder_fallback) ? (int) $group->image_folder_fallback : 1,
             ),
             'products' => $products,
         );
@@ -620,6 +634,16 @@ class LISUN_AI_Writer_Admin_Ajax {
                 wp_send_json_error(array('message' => __('JSON 中的 YouTube playlist URL 或 ID 过长。', 'lisun-ai-writer')), 400);
             }
             $update_data['youtube_playlist'] = $playlist;
+        }
+        if (isset($group_data['image_source_mode'])) {
+            $mode = sanitize_key((string) $group_data['image_source_mode']);
+            if (!in_array($mode, array('product', 'wpmf_model'), true)) {
+                wp_send_json_error(array('message' => __('JSON 中的图片取图方式无效。', 'lisun-ai-writer')), 400);
+            }
+            $update_data['image_source_mode'] = $mode;
+        }
+        if (array_key_exists('image_folder_fallback', $group_data)) {
+            $update_data['image_folder_fallback'] = empty($group_data['image_folder_fallback']) ? 0 : 1;
         }
 
         // 创建分组
@@ -709,6 +733,17 @@ class LISUN_AI_Writer_Admin_Ajax {
             $data = $result->get_error_data();
             $cycle_no = is_array($data) ? (int) ($data['cycle_no'] ?? 0) : 0;
             wp_send_json_error(array('message' => $result->get_error_message(), 'code' => $result->get_error_code(), 'cycle_no' => $cycle_no), 400);
+        }
+        wp_send_json_success($result);
+    }
+
+    public function ajax_run_group_now() {
+        $this->require_manage();
+        $this->require_tables();
+        $gid = (int) ($_POST['group_id'] ?? 0);
+        $result = LISUN_AI_Writer_Job_Service::run_group_once($gid, get_current_user_id());
+        if (is_wp_error($result)) {
+            wp_send_json_error(array('message' => $result->get_error_message(), 'code' => $result->get_error_code()), 400);
         }
         wp_send_json_success($result);
     }

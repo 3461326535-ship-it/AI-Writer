@@ -67,10 +67,10 @@ $request_settings->save_from_post(array('enable_logging' => '1'), 'advanced');
 chk(!$request_settings->get('worker_enabled') && $request_settings->get('auto_restart_after_complete'),
     'pausing the worker does not turn off group cycling');
 $defaults = $request_settings->get_all();
-chk(($defaults['image_source_mode'] ?? '') === 'product' && !empty($defaults['image_folder_fallback'])
+chk(!array_key_exists('image_source_mode', $defaults) && !array_key_exists('image_folder_fallback', $defaults)
     && ($defaults['youtube_api_key'] ?? null) === '' && empty($defaults['youtube_rotation_enabled'])
     && !array_key_exists('youtube_playlist_map', $defaults) && !empty($defaults['youtube_video_fallback']),
-    'media configuration defaults preserve the existing product media until the pool executor is enabled');
+    'global media settings hold only shared YouTube credentials/switches; image pools are per group');
 $media_key = 'AIza-test-youtube-key-1234';
 $request_settings->save_from_post(array(
     'image_source_mode' => 'wpmf_model', 'image_folder_fallback' => '1',
@@ -79,18 +79,17 @@ $request_settings->save_from_post(array(
     'youtube_video_fallback' => '1',
 ), 'media');
 $media = $request_settings->get_all();
-chk($media['image_source_mode'] === 'wpmf_model' && !empty($media['image_folder_fallback'])
-    && $media['youtube_api_key'] === $media_key && !empty($media['youtube_rotation_enabled'])
+chk($media['youtube_api_key'] === $media_key && !empty($media['youtube_rotation_enabled'])
+    && !isset($media['image_source_mode']) && !isset($media['image_folder_fallback'])
     && !isset($media['youtube_playlist_map']) && !empty($media['youtube_video_fallback']),
-    'media tab persists image mode, folder fallback, API key, rotation master switch and fallback but no global playlist map');
+    'media tab persists only shared YouTube settings and ignores legacy global image/playlist fields');
 $request_settings->save_from_post(array(
     'image_source_mode' => 'invalid-mode', 'youtube_api_key' => '',
 ), 'media');
 $media_after = $request_settings->get_all();
 chk($media_after['youtube_api_key'] === $media_key, 'saving the media tab with a blank key input preserves the stored YouTube key');
-chk($media_after['image_source_mode'] === 'wpmf_model', 'invalid image mode cannot overwrite the saved media mode');
-chk(empty($media_after['image_folder_fallback']) && empty($media_after['youtube_rotation_enabled']) && empty($media_after['youtube_video_fallback']),
-    'omitted media checkboxes are saved as disabled');
+chk(!isset($media_after['image_source_mode']) && empty($media_after['youtube_rotation_enabled']) && empty($media_after['youtube_video_fallback']),
+    'legacy global image mode stays ignored and omitted YouTube checkboxes are saved as disabled');
 $request_settings->save_from_post(array('youtube_api_key' => 'AIza-replacement-key-9999'), 'media');
 chk($request_settings->get('youtube_api_key') === 'AIza-replacement-key-9999', 'entering a new key replaces the stored YouTube key');
 echo "$checks checks, $failed failed" . PHP_EOL;

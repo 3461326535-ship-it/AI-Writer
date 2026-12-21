@@ -191,7 +191,7 @@ class LISUN_AI_Writer_Job_Service {
      *
      * @return array|WP_Error|null Null means no job is currently available.
      */
-    public static function enqueue_next_for_group($group, $language = '', $requested_by = 0) {
+    public static function enqueue_next_for_group($group, $language = '', $requested_by = 0, $ignore_schedule = false) {
         $settings = new LISUN_AI_Writer_Settings();
         if (!$settings->get('worker_enabled', true)) {
             return new WP_Error('worker_disabled', __('生成 worker 已暂停。', 'lisun-ai-writer'));
@@ -214,11 +214,17 @@ class LISUN_AI_Writer_Job_Service {
         $group = (array) $fresh_group;
         $language = sanitize_key($language ?: $settings->get_default_language());
         $cycle_no = max(1, (int) ($group['cycle_no'] ?? 1));
-        if (!empty($group['cycle_completed_at_utc'])) {
-            return null;
-        }
         $scheduler = new LISUN_AI_Writer_Group_Scheduler();
-        if (!$scheduler->is_group_due($group)) {
+        if (!empty($group['cycle_completed_at_utc'])) {
+            return $ignore_schedule
+                ? new WP_Error('group_cycle_completed', __('本组已完成当前轮次，请先点击「开始下一轮」再立即运行。', 'lisun-ai-writer'))
+                : null;
+        }
+        if ($ignore_schedule) {
+            if ($scheduler->is_max_posts_reached($group)) {
+                return new WP_Error('group_max_posts', __('本组已达到篇数上限，未入队。', 'lisun-ai-writer'));
+            }
+        } elseif (!$scheduler->is_group_due($group)) {
             return null;
         }
 
@@ -283,6 +289,12 @@ class LISUN_AI_Writer_Job_Service {
             ));
         }
         $config['group_id'] = $group_id;
+        if ($ignore_schedule) {
+            // Explicit run-now may prepare a saved research workflow even when
+            // the recurring schedule is paused. Publication still checks the
+            // live schedule and authorization independently in finish().
+            $config['manual_run_once'] = true;
+        }
 
         $result = LISUN_AI_Writer_Job_Repository::enqueue(array(
             'group_id'     => $group_id,
@@ -318,6 +330,38 @@ class LISUN_AI_Writer_Job_Service {
         } finally {
             LISUN_AI_Writer_Admission_Lock::release();
         }
+    }
+
+    /**
+     * Explicit operator action: enqueue the next eligible product for one
+     * group even when its schedule is paused or its interval is not due yet.
+     * This does not enable or change the schedule and still respects the
+     * worker kill switch, budgets, group limits, and the saved workflow's
+     * publishing safeguards.
+     *
+     * @return array|WP_Error
+     */
+    public static function run_group_once($group_id, $requested_by = 0) {
+        $group = LISUN_AI_Writer_Product_Group::get((int) $group_id);
+        if (!$group) {
+            return new WP_Error('invalid_group', __('分组不存在。', 'lisun-ai-writer'));
+        }
+        $result = self::enqueue_next_for_group($group, '', $requested_by, true);
+        if (is_wp_error($result)) {
+            return $result;
+        }
+        if (!is_array($result) || empty($result['job_id'])) {
+            return new WP_Error('group_run_unavailable', __('当前没有可运行的产品：请检查组内产品、已完成状态和篇数上限。', 'lisun-ai-writer'));
+        }
+        $job_id = (int) $result['job_id'];
+        if (!empty($result['existing'])) {
+            $result['message'] = sprintf(__('该组已有进行中的任务 #%d，未重复入队。', 'lisun-ai-writer'), $job_id);
+        } else {
+            $product_id = (int) ($result['product_id'] ?? 0);
+            $result['message'] = sprintf(__('已为「%1$s」入队一次立即运行：产品「%2$s」，任务 #%3$d。稍后可在任务队列查看状态。', 'lisun-ai-writer'), $group->name, get_the_title($product_id), $job_id);
+        }
+        $result['run_once'] = true;
+        return $result;
     }
 
     /**

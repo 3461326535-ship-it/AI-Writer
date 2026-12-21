@@ -63,7 +63,7 @@ final class LISUN_AI_Writer_Scheduled_Topics {
             && (user_can($user_id, LISUN_AI_Writer_Capabilities::MANAGE) || user_can($user_id, 'manage_options'));
     }
 
-    private static function is_current($group_id, array $profile, $fresh_authorization = false, $active_post_type = null) {
+    private static function is_current($group_id, array $profile, $fresh_authorization = false, $active_post_type = null, $allow_paused_research = false) {
         if ($fresh_authorization) {
             // Workflow changes happen in another request under this same lock.
             // Drop this request's option cache so a revoked/changed mode cannot
@@ -74,7 +74,7 @@ final class LISUN_AI_Writer_Scheduled_Topics {
         }
         $group = LISUN_AI_Writer_Product_Group::get($group_id);
         $active_post_type = $active_post_type === null ? LISUN_AI_Writer_Settings::get_active_post_type() : $active_post_type;
-        return $group && !empty($group->cron_enabled) && !empty($profile['revision'])
+        return $group && ($allow_paused_research || !empty($group->cron_enabled)) && !empty($profile['revision'])
             && $profile === self::get($group_id)
             && ($profile['post_type'] ?? '') === $active_post_type;
     }
@@ -84,7 +84,7 @@ final class LISUN_AI_Writer_Scheduled_Topics {
         $profile = $config['topic_workflow'] ?? array();
         if ($job->trigger_type !== 'schedule' || !$profile) return $config;
         if (!empty($config['researched_topic'])) return $config; // durable input for retries
-        if (!self::is_current((int) $job->group_id, $profile)) {
+        if (!self::is_current((int) $job->group_id, $profile, false, null, !empty($config['manual_run_once']))) {
             return new WP_Error('topic_workflow_changed', __('分组定时模式已更改，未执行网页选题。', 'lisun-ai-writer'));
         }
         $product = (new LISUN_AI_Writer_Product_Fetcher())->get_product((int) $job->product_id);
