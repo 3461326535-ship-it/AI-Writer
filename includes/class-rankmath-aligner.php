@@ -11,7 +11,6 @@ if (!defined('ABSPATH')) {
 final class LISUN_AI_Writer_RankMath_Aligner {
 
     const DESCRIPTION_MAX = 160;
-    const TOC_CLASS = 'wp-block-rank-math-toc-block';
     const PARAGRAPH_SOFT_MAX = 105;
 
     /**
@@ -196,15 +195,9 @@ final class LISUN_AI_Writer_RankMath_Aligner {
      * headings stable anchors, and add a genuine navigable table of contents.
      */
     public static function enhance_body($html, $keyword = '', $language = 'en') {
-        $html = (string) $html;
-        if ($html === '') {
-            return $html;
-        }
-        if (strpos($html, self::TOC_CLASS) !== false) {
-            return $html;
-        }
-        $html = self::split_long_paragraphs($html);
-        return self::add_toc($html, $language);
+        // Table of contents belongs to the site's existing Easy Table of
+        // Contents plugin. Never generate or inject a second TOC here.
+        return self::split_long_paragraphs((string) $html);
     }
 
     public static function split_long_paragraphs($html, $max_words = self::PARAGRAPH_SOFT_MAX) {
@@ -251,102 +244,6 @@ final class LISUN_AI_Writer_RankMath_Aligner {
         }, (string) $html);
     }
 
-    private static function add_toc($html, $language = 'en') {
-        $headings = array();
-        $used = array();
-        $updated = preg_replace_callback('/<(h[23])(\s[^>]*)?>(.*?)<\/\1>/is', function ($match) use (&$headings, &$used) {
-            $tag = strtolower($match[1]);
-            $attrs = isset($match[2]) ? $match[2] : '';
-            $inner = isset($match[3]) ? $match[3] : '';
-            $text = trim((string) html_entity_decode(wp_strip_all_tags($inner), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
-            if ($text === '') {
-                return $match[0];
-            }
-            $id = '';
-            if (preg_match('/\bid\s*=\s*(["\'])(.*?)\1/is', $attrs, $id_match)) {
-                $id = trim($id_match[2]);
-            }
-            $existing_id = $id !== '';
-            if (!$existing_id) {
-                $base = 'lisun-ai-section-' . sanitize_title($text);
-                $id = $base;
-                $suffix = 2;
-                while (isset($used[$id])) {
-                    $id = $base . '-' . $suffix++;
-                }
-                $used[$id] = true;
-            }
-            $headings[] = array('level' => (int) substr($tag, 1), 'id' => $id, 'text' => $text);
-            if ($existing_id) {
-                return $match[0];
-            }
-            return '<' . $tag . ' id="' . esc_attr($id) . '"' . $attrs . '>' . $inner . '</' . $tag . '>';
-        }, (string) $html);
-        if (count($headings) < 3) {
-            return $updated;
-        }
-
-        // Insert after the Introduction section when present, otherwise after
-        // the first paragraph. The TOC itself deliberately does not add an H2,
-        // so the academic heading order remains unchanged.
-        $insert_at = null;
-        if (preg_match_all('/<h2(?:\s[^>]*)?>/i', $updated, $h2_matches, PREG_OFFSET_CAPTURE)) {
-            $h2_ordinal = -1;
-            $intro_ordinal = -1;
-            foreach ($headings as $heading) {
-                if ($heading['level'] !== 2) {
-                    continue;
-                }
-                $h2_ordinal++;
-                if ($intro_ordinal < 0 && stripos($heading['text'], 'introduction') !== false) {
-                    $intro_ordinal = $h2_ordinal;
-                }
-            }
-            if ($intro_ordinal >= 0 && isset($h2_matches[0][$intro_ordinal + 1])) {
-                $insert_at = (int) $h2_matches[0][$intro_ordinal + 1][1];
-            }
-        }
-        if ($insert_at === null) {
-            $end = stripos($updated, '</p>');
-            if ($end !== false) {
-                $insert_at = $end + 4;
-            } else {
-                return $updated;
-            }
-        }
-
-        $title = $language === 'zh' ? '目录' : 'Contents';
-        $toc = '<div class="' . self::TOC_CLASS . ' lisun-ai-toc" id="rank-math-toc"><p class="lisun-ai-toc-title"><strong>' . esc_html($title) . '</strong></p><nav aria-label="' . esc_attr($title) . '"><ul>';
-        $open_child = false;
-        $open_parent = false;
-        foreach ($headings as $heading) {
-            if ($heading['level'] === 2) {
-                if ($open_child) {
-                    $toc .= '</ul>';
-                    $open_child = false;
-                }
-                if ($open_parent) {
-                    $toc .= '</li>';
-                }
-                $toc .= '<li><a href="#' . esc_attr($heading['id']) . '">' . esc_html($heading['text']) . '</a>';
-                $open_parent = true;
-            } elseif ($open_parent) {
-                if (!$open_child) {
-                    $toc .= '<ul>';
-                    $open_child = true;
-                }
-                $toc .= '<li><a href="#' . esc_attr($heading['id']) . '">' . esc_html($heading['text']) . '</a></li>';
-            }
-        }
-        if ($open_child) {
-            $toc .= '</ul>';
-        }
-        if ($open_parent) {
-            $toc .= '</li>';
-        }
-        $toc .= '</ul></nav></div>';
-        return substr($updated, 0, $insert_at) . $toc . substr($updated, $insert_at);
-    }
     private static function contains_keyword($text, $keyword) {
         $text = mb_strtolower(html_entity_decode(wp_strip_all_tags((string) $text), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
         $keyword = mb_strtolower(html_entity_decode(wp_strip_all_tags((string) $keyword), ENT_QUOTES | ENT_HTML5, 'UTF-8'));

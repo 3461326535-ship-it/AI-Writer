@@ -407,15 +407,13 @@ foreach ($split_matches[1] as $part) {
 }
 assert_true($split_ok && LISUN_AI_Writer_RankMath_Aligner::plain_text($split) === LISUN_AI_Writer_RankMath_Aligner::plain_text($long_para), 'a paragraph over 120 words is split only at sentence boundaries with its wording unchanged');
 $toc_input = '<h2 class="lisun-ai-heading">Abstract</h2><p>Abstract text.</p><h2 class="lisun-ai-heading">1. Introduction</h2><p>Intro text.</p><h3 class="lisun-ai-heading">Background</h3><p>Background text.</p><h2 class="lisun-ai-heading">2. Method</h2><p>Method text.</p><h2 class="lisun-ai-heading">Conclusion</h2><p>End.</p>';
-$toc_html = LISUN_AI_Writer_RankMath_Aligner::enhance_body($toc_input, $primary_kw, 'en');
-assert_true(substr_count($toc_html, 'class="wp-block-rank-math-toc-block lisun-ai-toc"') === 1 && strpos($toc_html, 'href="#lisun-ai-section-1-introduction"') !== false && strpos($toc_html, 'id="lisun-ai-section-1-introduction"') !== false && strpos($toc_html, 'href="#lisun-ai-section-background"') !== false, 'the generated navigable TOC matches real heading anchors and includes subsections');
-assert_true(strpos($toc_html, '<h2 id="lisun-ai-section-1-introduction"') !== false && strpos($toc_html, '<h2 id="lisun-ai-section-2-method"') !== false && strpos($toc_html, '<h2 id="lisun-ai-section-abstract"') !== false, 'the TOC preserves the H2 structure while adding stable ids');
-$toc_pos = strpos($toc_html, 'wp-block-rank-math-toc-block');
-assert_true($toc_pos !== false && $toc_pos > strpos($toc_html, 'Background text.') && $toc_pos < strpos($toc_html, '<h2 id="lisun-ai-section-2-method"'), 'the TOC is inserted after the introduction and before the next top-level section');
-assert_same($toc_html, LISUN_AI_Writer_RankMath_Aligner::enhance_body($toc_html, $primary_kw, 'en'), 'body enhancement is idempotent and never inserts two TOCs');
+$enhanced_headings = LISUN_AI_Writer_RankMath_Aligner::enhance_body($toc_input, $primary_kw, 'en');
+assert_same($toc_input, $enhanced_headings, 'the body pass never injects a second TOC or rewrites headings when no paragraph is overlong');
+$existing_toc = '<div class="ez-toc-container"><nav><ul><li><a href="#intro">Intro</a></li></ul></nav></div><h2>Intro</h2><p>Text.</p>';
+assert_same($existing_toc, LISUN_AI_Writer_RankMath_Aligner::enhance_body($existing_toc, $primary_kw, 'en'), 'the site-owned Easy Table of Contents markup is left untouched');
 $aligner_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-rankmath-aligner.php');
 $seo_generator_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-seo-generator.php');
-assert_true(strpos($aligner_src, 'const TOC_CLASS') !== false && strpos($aligner_src, 'PARAGRAPH_SOFT_MAX = 105') !== false && strpos($seo_generator_src, 'normalize_metadata(') !== false && strpos($seo_generator_src, 'rank_math_focus_keyword') !== false, 'the generation path stores normalized metadata and Rank Math-specific keyword list');
+assert_true(strpos($aligner_src, 'function add_toc') === false && strpos($aligner_src, 'wp-block-rank-math-toc-block') === false && strpos($aligner_src, 'PARAGRAPH_SOFT_MAX = 105') !== false && strpos($seo_generator_src, 'normalize_metadata(') !== false && strpos($seo_generator_src, 'rank_math_focus_keyword') !== false, 'the generation path stores normalized metadata and Rank Math-specific keywords but never generates a competing TOC');
 assert_true(strpos($generator_src, 'product_image_html($product, $keyword)') !== false && strpos($generator_src, 'supporting_images_html($product, $keyword)') !== false && strpos($media_php, 'alt_with_keyword') !== false, 'rendered hero and supplementary images are keyword-aware and use the frozen image choices');
 assert_true(strpos($post_type, '::enhance_body($content, $focus_keyword, $language)') !== false && strpos($post_type, "['post_name'] = \$seo_slug") !== false, 'new articles receive the concise slug and the readable TOC-enhanced body before persistence');
 
