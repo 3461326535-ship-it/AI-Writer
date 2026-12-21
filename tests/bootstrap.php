@@ -39,6 +39,30 @@ if (!function_exists('mb_stripos')) {
         return stripos((string) $haystack, (string) $needle, $offset);
     }
 }
+if (!function_exists('mb_strpos')) {
+    function mb_strpos($haystack, $needle, $offset = 0, $encoding = null) {
+        return strpos((string) $haystack, (string) $needle, $offset);
+    }
+}
+if (!function_exists('mb_strtoupper')) {
+    function mb_strtoupper($string, $encoding = null) {
+        return strtoupper((string) $string);
+    }
+}
+if (!function_exists('mb_strrpos')) {
+    function mb_strrpos($haystack, $needle, $offset = 0, $encoding = null) {
+        $haystack = (string) $haystack;
+        $needle = (string) $needle;
+        if ($needle === '') return false;
+        $last = false;
+        $start = 0;
+        while (($pos = mb_strpos($haystack, $needle, $start)) !== false) {
+            $last = $pos;
+            $start = $pos + 1;
+        }
+        return $last;
+    }
+}
 
 class WP_Error {
     public $code;
@@ -160,6 +184,17 @@ if (!function_exists('get_post_status')) {
 }
 if (!function_exists('get_post')) {
     function get_post($id) { return $GLOBALS['test_media_posts'][(int) $id] ?? null; }
+}
+if (!function_exists('sanitize_title')) {
+    function sanitize_title($title) {
+        $title = strtolower(remove_accents((string) $title));
+        return trim(preg_replace('/[^a-z0-9]+/', '-', $title), '-');
+    }
+}
+if (!function_exists('remove_accents')) {
+    function remove_accents($text) {
+        return strtr((string) $text, array('À'=>'A','Á'=>'A','Â'=>'A','Ã'=>'A','Ä'=>'A','Å'=>'A','à'=>'a','á'=>'a','â'=>'a','ã'=>'a','ä'=>'a','å'=>'a','Ç'=>'C','ç'=>'c','È'=>'E','É'=>'E','Ê'=>'E','Ë'=>'E','è'=>'e','é'=>'e','ê'=>'e','ë'=>'e','Ñ'=>'N','ñ'=>'n','Ö'=>'O','ö'=>'o','Ü'=>'U','ü'=>'u'));
+    }
 }
 
 if (!class_exists('LISUN_AI_Writer_Logger')) {

@@ -115,7 +115,7 @@ class LISUN_AI_Writer_Media {
     /**
      * Build the product image without relying on the model to write img HTML.
      */
-    public static function product_image_html($product) {
+    public static function product_image_html($product, $focus_keyword = '') {
         if (!empty($product['suppress_product_image'])) {
             return '';
         }
@@ -143,6 +143,7 @@ class LISUN_AI_Writer_Media {
             $alt = $selected_alt !== '' ? $selected_alt : $generated_alt;
             $caption = $selected_caption !== '' ? $selected_caption : $alt;
         }
+        $alt = LISUN_AI_Writer_RankMath_Aligner::alt_with_keyword($alt, $focus_keyword);
         if ($attachment_id) {
             $img_html = wp_get_attachment_image($attachment_id, 'medium', false, array(
                 'alt'      => $alt,
@@ -176,5 +177,46 @@ class LISUN_AI_Writer_Media {
 
         return '<figure class="lisun-ai-product-figure">' . $img_html
             . '<figcaption>' . esc_html($caption) . '</figcaption></figure>';
+    }
+
+    /**
+     * Render optional supplementary images already frozen in the group media
+     * snapshot. These are real, same-model assets from the curated folder;
+     * missing extras are simply omitted and never trigger a legacy fallback.
+     */
+    public static function supporting_images_html($product, $focus_keyword = '') {
+        $images = isset($product['selected_supporting_images']) && is_array($product['selected_supporting_images'])
+            ? $product['selected_supporting_images'] : array();
+        if (empty($images)) {
+            return '';
+        }
+        $figures = '';
+        foreach (array_slice($images, 0, 2) as $image) {
+            $id = !empty($image['attachment_id']) ? absint($image['attachment_id']) : 0;
+            if (!$id) {
+                continue;
+            }
+            $alt = trim((string) ($image['alt'] ?? ''));
+            if ($alt === '') {
+                $alt = trim((string) ($image['caption'] ?? ''));
+            }
+            $caption = trim((string) ($image['caption'] ?? ''));
+            if ($caption === '') {
+                $caption = $alt;
+            }
+            $alt = LISUN_AI_Writer_RankMath_Aligner::alt_with_keyword($alt, $focus_keyword);
+            $img = wp_get_attachment_image($id, 'medium', false, array(
+                'alt'      => $alt,
+                'loading'  => 'lazy',
+                'decoding' => 'async',
+                'class'    => 'lisun-ai-supporting-image wp-image-' . $id . ' size-medium',
+            ));
+            if (!$img) {
+                continue;
+            }
+            $figures .= '<figure class="lisun-ai-supporting-figure">' . $img
+                . '<figcaption>' . esc_html($caption) . '</figcaption></figure>';
+        }
+        return $figures !== '' ? '<div class="lisun-ai-supporting-gallery">' . $figures . '</div>' : '';
     }
 }

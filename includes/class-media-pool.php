@@ -64,6 +64,7 @@ final class LISUN_AI_Writer_Media_Pool {
         }
         $image = isset($selection['image']) && is_array($selection['image']) ? $selection['image'] : array();
         $resolved_image = array('source' => (string) ($image['source'] ?? 'product'));
+        unset($product['selected_supporting_images']);
         if (($image['source'] ?? '') === 'wpmf_model' && !empty($image['attachment_id'])) {
             $id = absint($image['attachment_id']);
             $url = $id ? wp_get_attachment_url($id) : '';
@@ -75,6 +76,21 @@ final class LISUN_AI_Writer_Media_Pool {
                 $product['selected_image_caption'] = sanitize_text_field((string) ($image['caption'] ?? ''));
                 $product['image_url'] = (string) $url;
                 unset($product['suppress_product_image']);
+                $supporting = array();
+                foreach ((array) ($image['supporting'] ?? array()) as $extra) {
+                    $extra_id = !empty($extra['attachment_id']) ? absint($extra['attachment_id']) : 0;
+                    $extra_post = $extra_id ? get_post($extra_id) : null;
+                    if (!$extra_id || !$extra_post || $extra_post->post_type !== 'attachment' || $extra_post->post_status !== 'inherit'
+                        || !wp_attachment_is_image($extra_id) || !wp_get_attachment_url($extra_id)) {
+                        continue;
+                    }
+                    $supporting[] = array(
+                        'attachment_id' => $extra_id,
+                        'alt' => sanitize_text_field((string) ($extra['alt'] ?? '')),
+                        'caption' => sanitize_text_field((string) ($extra['caption'] ?? '')),
+                    );
+                }
+                $product['selected_supporting_images'] = $supporting;
                 $resolved_image = array('source' => 'wpmf_model', 'attachment_id' => $id);
             } else {
                 // The frozen attachment disappeared between enqueue and this
@@ -233,14 +249,60 @@ final class LISUN_AI_Writer_Media_Pool {
             return self::fallback('image', $fallback, 'rotation_unavailable');
         }
         $id = (int) $id;
-        $url = (string) wp_get_attachment_url($id);
-        if ($id <= 0 || $url === '') {
+        $choice = self::image_choice($id, $model);
+        if (!$choice) {
             return self::fallback('image', $fallback, 'attachment_unavailable');
         }
-        $alt = trim(wp_strip_all_tags((string) get_post_meta($id, '_wp_attachment_image_alt', true)));
-        $attachment = get_post($id);
-        $title = $attachment ? trim(wp_strip_all_tags((string) $attachment->post_title)) : '';
-        $caption = $attachment ? trim(wp_strip_all_tags((string) $attachment->post_excerpt)) : '';
+        $supporting = self::supporting_images_for_model($model, $id, $original_id);
+        return array_merge($choice, array('source' => 'wpmf_model', 'model' => $model, 'fallback_allowed' => (bool) $fallback, 'supporting' => $supporting));
+    }
+
+    /**
+     * Pick up to two additional distinct same-model images for an article.
+     * Preference goes to attachments with human-readable curation metadata;
+     * the product's old fixed image is not used as a supporting image.
+     */
+    public static function supporting_images_for_model($model, $hero_id, $original_id = 0) {
+        $model = trim((string) $model);
+        $hero_id = (int) $hero_id;
+        $original_id = (int) $original_id;
+        if ($model === '' || $hero_id <= 0) {
+            return array();
+        }
+        $candidates = array();
+        foreach (self::wpmf_image_ids_for_model($model) as $candidate_id) {
+            $candidate_id = (int) $candidate_id;
+            if ($candidate_id === $hero_id || ($original_id && $candidate_id === $original_id)) {
+                continue;
+            }
+            $candidate = self::image_choice($candidate_id, $model);
+            if ($candidate) {
+                $candidates[] = array('choice' => $candidate, 'quality' => self::supporting_quality($candidate_id, $candidate), 'id' => $candidate_id);
+            }
+        }
+        usort($candidates, function ($a, $b) {
+            return $b['quality'] === $a['quality'] ? $a['id'] <=> $b['id'] : $b['quality'] <=> $a['quality'];
+        });
+        $supporting = array();
+        foreach (array_slice($candidates, 0, 2) as $entry) {
+            $supporting[] = $entry['choice'];
+        }
+        return $supporting;
+    }
+
+    private static function image_choice($id, $model) {
+        $id = (int) $id;
+        $url = $id > 0 ? (string) wp_get_attachment_url($id) : '';
+        $attachment = $id > 0 ? get_post($id) : null;
+        if ($id <= 0 || $url === '' || !$attachment) {
+            return null;
+        }
+        $decode = function ($text) {
+            return trim((string) html_entity_decode(wp_strip_all_tags((string) $text), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        };
+        $alt = $decode(get_post_meta($id, '_wp_attachment_image_alt', true));
+        $title = $decode($attachment->post_title);
+        $caption = $decode($attachment->post_excerpt);
         if ($alt === '') {
             $alt = $title !== '' ? $title : $model;
         }
@@ -248,14 +310,27 @@ final class LISUN_AI_Writer_Media_Pool {
             $caption = $alt;
         }
         return array(
-            'source' => 'wpmf_model',
             'attachment_id' => $id,
             'url' => $url,
             'alt' => sanitize_text_field($alt),
             'caption' => sanitize_text_field($caption),
-            'model' => $model,
-            'fallback_allowed' => (bool) $fallback,
         );
+    }
+
+    private static function supporting_quality($id, $choice) {
+        $score = 0;
+        $own_alt = trim((string) get_post_meta($id, '_wp_attachment_image_alt', true));
+        $text = (string) $choice['alt'];
+        if ($own_alt !== '') {
+            $score += 2;
+        }
+        if (!preg_match('/[_]|aspect-ratio|\.(?:jpe?g|png|webp|gif)|\d{3,}\s*[x×]\s*\d{3,}|&#/iu', $text)) {
+            $score += 2;
+        }
+        if (count(preg_split('/\s+/u', $text, -1, PREG_SPLIT_NO_EMPTY)) >= 3) {
+            $score++;
+        }
+        return $score;
     }
 
     private static function select_video($group, $product, $configured_playlist, $fallback) {

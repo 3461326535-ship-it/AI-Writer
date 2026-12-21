@@ -51,14 +51,14 @@ class LISUN_AI_Writer_SEO_Generator {
             ? "You are an SEO specialist. Output a single line of valid JSON — nothing else, no markdown, no explanation.\n"
               . "Format: {\"meta_title\":\"...\",\"meta_description\":\"...\",\"focus_keyword\":\"...\"}\n"
               . "Rules:\n"
-              . "- meta_title: max 60 chars, include the main keyword, compelling for search clicks\n"
-              . "- meta_description: max 160 chars, summarize article value, include keyword, use plain text (no markdown, no double quotes inside)\n"
+              . "- meta_title: 30–60 characters, put the primary keyword verbatim at the beginning, then add a specific accurate benefit. No clickbait or unsupported claims.\n"
+              . "- meta_description: 120–155 characters, use the primary keyword verbatim near the beginning (do not replace it with synonyms), then state the concrete engineering value. Plain text only, no markdown or double quotes.\n"
               . "- focus_keyword: the single most important keyword phrase from the article" . $keyword_instruction
             : "你是一位 SEO 专家。只输出一行合法 JSON，不要加 markdown、不要解释。\n"
               . "格式：{\"meta_title\":\"...\",\"meta_description\":\"...\",\"focus_keyword\":\"...\"}\n"
               . "规则：\n"
-              . "- meta_title：≤60 字符，有吸引力，含核心关键词\n"
-              . "- meta_description：≤160 字符，概括文章价值，含关键词，纯文本（内部不要用双引号）\n"
+              . "- meta_title：30–60 字符，开头原样使用主关键词，再补充具体、准确的收益点；不写标题党或无依据的承诺。\n"
+              . "- meta_description：120–155 字符，开头附近原样包含主关键词（不要换成近义词），再说明文章的具体工程价值；纯文本，不使用 markdown 或双引号。\n"
               . "- focus_keyword：文章最重要的一个关键词短语" . $keyword_instruction;
 
         // 构建用户提示词：提供标题和纯文本内容摘要
@@ -118,6 +118,17 @@ class LISUN_AI_Writer_SEO_Generator {
         // The SEO call may suggest secondary phrasing but must not replace it.
         if ($primary_keyword !== '') {
             $metadata['focus_keyword'] = sanitize_text_field($primary_keyword);
+        }
+        if (class_exists('LISUN_AI_Writer_RankMath_Aligner')) {
+            $product_model = '';
+            $product_id = (int) get_post_meta($post_id, '_lisun_product_id', true);
+            if ($product_id) {
+                $product = (new LISUN_AI_Writer_Product_Fetcher())->get_product($product_id);
+                $product_model = is_array($product) ? trim((string) ($product['model'] ?? '')) : '';
+            }
+            $metadata = LISUN_AI_Writer_RankMath_Aligner::normalize_metadata(
+                $metadata, $primary_keyword, $title, $content, $language, $product_model
+            );
         }
         $metadata['seo_status'] = $used_fallback ? 'fallback' : 'ai';
 
@@ -313,6 +324,7 @@ class LISUN_AI_Writer_SEO_Generator {
         $meta_title       = $metadata['meta_title'] ?? '';
         $meta_description = $metadata['meta_description'] ?? '';
         $focus_keyword    = $metadata['focus_keyword'] ?? '';
+        $rank_math_keywords = $metadata['rank_math_focus_keyword'] ?? $focus_keyword;
 
         if (empty($meta_title) && empty($meta_description) && empty($focus_keyword)) {
             return;
@@ -322,6 +334,7 @@ class LISUN_AI_Writer_SEO_Generator {
         if ($meta_title)       update_post_meta($post_id, '_lisun_meta_title', $meta_title);
         if ($meta_description) update_post_meta($post_id, '_lisun_meta_description', $meta_description);
         if ($focus_keyword)    update_post_meta($post_id, '_lisun_focus_keyword', $focus_keyword);
+        if ($rank_math_keywords) update_post_meta($post_id, '_lisun_rankmath_keywords', $rank_math_keywords);
 
         // 2. Yoast SEO
         if ($meta_title)       update_post_meta($post_id, '_yoast_wpseo_title', $meta_title);
@@ -331,7 +344,7 @@ class LISUN_AI_Writer_SEO_Generator {
         // 3. Rank Math
         if ($meta_title)       update_post_meta($post_id, 'rank_math_title', $meta_title);
         if ($meta_description) update_post_meta($post_id, 'rank_math_description', $meta_description);
-        if ($focus_keyword)    update_post_meta($post_id, 'rank_math_focus_keyword', $focus_keyword);
+        if ($rank_math_keywords) update_post_meta($post_id, 'rank_math_focus_keyword', $rank_math_keywords);
 
         // 4. AIOSEO (All in One SEO)
         if ($meta_title)       update_post_meta($post_id, '_aioseo_title', $meta_title);

@@ -262,6 +262,9 @@ class LISUN_AI_Writer_Post_Type {
         // 根据内链模式选择链接来源：本站链接 或 外站产品映射链接
         $settings_obj = new LISUN_AI_Writer_Settings();
         $product_url = self::resolve_product_url($product_id);
+        if (class_exists('LISUN_AI_Writer_RankMath_Aligner')) {
+            $content = LISUN_AI_Writer_RankMath_Aligner::enhance_body($content, $focus_keyword, $language);
+        }
         if ($focus_keyword && $product_url) {
             $content = self::add_internal_links($content, $focus_keyword, $product_url);
         }
@@ -279,6 +282,12 @@ class LISUN_AI_Writer_Post_Type {
         );
         if (!$is_news) {
             $post_data['post_content'] = $content;
+        }
+        if (class_exists('LISUN_AI_Writer_RankMath_Aligner')) {
+            $seo_slug = LISUN_AI_Writer_RankMath_Aligner::slug_from_keyword($focus_keyword);
+            if ($seo_slug !== '') {
+                $post_data['post_name'] = $seo_slug;
+            }
         }
 
         $tracking = array(

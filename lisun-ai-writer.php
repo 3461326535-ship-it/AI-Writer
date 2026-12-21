@@ -84,6 +84,7 @@ require_once LISUN_AI_WRITER_DIR . 'includes/class-gemini-api.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-openrouter-api.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-prompt-builder.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-content-validator.php';
+require_once LISUN_AI_WRITER_DIR . 'includes/class-rankmath-aligner.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-media-pool.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-media.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-article-generator.php';

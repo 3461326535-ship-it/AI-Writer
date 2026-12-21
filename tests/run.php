@@ -5,6 +5,7 @@
 
 require __DIR__ . '/bootstrap.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-content-validator.php';
+require_once LISUN_AI_WRITER_DIR . 'includes/class-rankmath-aligner.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-media-pool.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-media.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-prompt-builder.php';
@@ -377,6 +378,46 @@ $frozen_fallback = $frozen; $frozen_fallback['image']['fallback_allowed'] = true
 $missing_with_fallback = LISUN_AI_Writer_Media_Pool::apply_to_product(array('id' => 1840, 'image_url' => 'https://example.test/original.jpg', 'video_id' => 'orig'), $frozen_fallback);
 $fallback_audit = LISUN_AI_Writer_Media_Pool::audit_meta($frozen_fallback, $missing_with_fallback);
 assert_true(($missing_with_fallback['image_url'] ?? '') === 'https://example.test/original.jpg' && empty($missing_with_fallback['suppress_product_image']) && ($missing_with_fallback['_lisun_resolved_media']['image']['source'] ?? '') === 'product_fallback' && ($fallback_audit['_lisun_media_image_source'] ?? '') === 'product_fallback' && !isset($fallback_audit['_lisun_media_image_id']) && (int) ($fallback_audit['_lisun_media_image_requested_id'] ?? 0) === 6226, 'a deleted frozen attachment with fallback enabled keeps the original product image and audits the real product_fallback source');
+
+// ---------- Rank Math alignment: metadata invariants and structural readability ----------
+assert_same('needle-flame-test-ignition-duration', LISUN_AI_Writer_RankMath_Aligner::slug_from_keyword('Needle Flame Test Ignition Duration'), 'a Latin primary keyword becomes a concise permalink slug');
+assert_same('', LISUN_AI_Writer_RankMath_Aligner::slug_from_keyword('针焰试验点火持续时间'), 'non-Latin keywords do not get a mangled ASCII-only slug');
+$primary_kw = 'needle flame test ignition duration';
+$seo_raw = array('meta_title' => 'Needle Flame Test Ignition Duration Explained', 'meta_description' => 'Learn what the needle flame test detects: ignition, afterflame duration and flame spread in insulation materials, and how to read each measurement channel correctly.', 'focus_keyword' => 'changed-by-model');
+$seo_fixed = LISUN_AI_Writer_RankMath_Aligner::normalize_metadata($seo_raw, $primary_kw, 'A very long original article title', '<p>Body</p>', 'en', 'ZY-3');
+assert_true($seo_fixed['focus_keyword'] === $primary_kw && mb_strlen($seo_fixed['meta_title']) <= 60 && mb_stripos($seo_fixed['meta_title'], $primary_kw) !== false && mb_strlen($seo_fixed['meta_description']) <= 160 && mb_stripos($seo_fixed['meta_description'], $primary_kw) !== false, 'the primary keyword is preserved and appears verbatim in both SEO title and the <=160-character description');
+assert_true($seo_fixed['rank_math_focus_keyword'] === $primary_kw || strpos($seo_fixed['rank_math_focus_keyword'], $primary_kw . ',') === 0, 'Rank Math keyword list keeps the primary phrase first so title/description checks still target it');
+$generic = LISUN_AI_Writer_RankMath_Aligner::normalize_metadata(array('meta_title' => 'A Complete Practical Test Guide', 'meta_description' => 'A short description.', 'focus_keyword' => 'x'), 'Widget Testing', '', '<p>Widget Testing text.</p>', 'en', '');
+assert_true(strpos($generic['meta_title'], 'Widget Testing') === 0 && strpos($generic['meta_description'], 'Widget Testing:') === 0 && $generic['focus_keyword'] === 'Widget Testing', 'missing keyword in generated title/description is repaired by leading with the exact keyword rather than inventing facts');
+$high_content = '<p>' . str_repeat('technical ', 1000) . str_repeat('Needle flame test ignition duration ', 6) . str_repeat('ZY-3 ', 17) . '</p>';
+$rm_list = LISUN_AI_Writer_RankMath_Aligner::rank_math_keywords($primary_kw, $high_content, 'ZY-3');
+assert_true($rm_list === $primary_kw . ', ZY-3', 'the naturally frequent product model is added as Rank Math secondary keyword to move density into the healthy band');
+$stuffed = '<p>' . str_repeat('technical ', 1000) . str_repeat('Needle flame test ignition duration ', 25) . '</p>';
+assert_same($primary_kw, LISUN_AI_Writer_RankMath_Aligner::rank_math_keywords($primary_kw, $stuffed, 'ZY-3'), 'already-high keyword density is never amplified with additional keywords');
+$alt_fixed = LISUN_AI_Writer_RankMath_Aligner::alt_with_keyword('ZY-3 Needle Flame Test', $primary_kw);
+assert_true(mb_stripos($alt_fixed, $primary_kw) !== false && strpos($alt_fixed, 'ZY-3 Needle Flame Test') !== false, 'image alt includes the primary keyword while retaining the attachment-specific description');
+assert_same('Ground resistance test setup', LISUN_AI_Writer_RankMath_Aligner::alt_with_keyword('Ground resistance test setup', 'ground resistance test'), 'an existing keyword-aware alt is not duplicated');
+$long_sentence = 'This carefully written technical sentence adds a precise explanation for engineers and laboratory teams.';
+$long_para = '<p>' . trim(str_repeat($long_sentence . ' ', 8)) . '</p>';
+$split = LISUN_AI_Writer_RankMath_Aligner::split_long_paragraphs($long_para);
+preg_match_all('/<p\b[^>]*>([\s\S]*?)<\/p>/i', $split, $split_matches);
+$split_ok = count($split_matches[1]) > 1;
+foreach ($split_matches[1] as $part) {
+    if (count(preg_split('/\s+/u', trim(wp_strip_all_tags($part)), -1, PREG_SPLIT_NO_EMPTY)) > 120) $split_ok = false;
+}
+assert_true($split_ok && LISUN_AI_Writer_RankMath_Aligner::plain_text($split) === LISUN_AI_Writer_RankMath_Aligner::plain_text($long_para), 'a paragraph over 120 words is split only at sentence boundaries with its wording unchanged');
+$toc_input = '<h2 class="lisun-ai-heading">Abstract</h2><p>Abstract text.</p><h2 class="lisun-ai-heading">1. Introduction</h2><p>Intro text.</p><h3 class="lisun-ai-heading">Background</h3><p>Background text.</p><h2 class="lisun-ai-heading">2. Method</h2><p>Method text.</p><h2 class="lisun-ai-heading">Conclusion</h2><p>End.</p>';
+$toc_html = LISUN_AI_Writer_RankMath_Aligner::enhance_body($toc_input, $primary_kw, 'en');
+assert_true(substr_count($toc_html, 'class="wp-block-rank-math-toc-block lisun-ai-toc"') === 1 && strpos($toc_html, 'href="#lisun-ai-section-1-introduction"') !== false && strpos($toc_html, 'id="lisun-ai-section-1-introduction"') !== false && strpos($toc_html, 'href="#lisun-ai-section-background"') !== false, 'the generated navigable TOC matches real heading anchors and includes subsections');
+assert_true(strpos($toc_html, '<h2 id="lisun-ai-section-1-introduction"') !== false && strpos($toc_html, '<h2 id="lisun-ai-section-2-method"') !== false && strpos($toc_html, '<h2 id="lisun-ai-section-abstract"') !== false, 'the TOC preserves the H2 structure while adding stable ids');
+$toc_pos = strpos($toc_html, 'wp-block-rank-math-toc-block');
+assert_true($toc_pos !== false && $toc_pos > strpos($toc_html, 'Background text.') && $toc_pos < strpos($toc_html, '<h2 id="lisun-ai-section-2-method"'), 'the TOC is inserted after the introduction and before the next top-level section');
+assert_same($toc_html, LISUN_AI_Writer_RankMath_Aligner::enhance_body($toc_html, $primary_kw, 'en'), 'body enhancement is idempotent and never inserts two TOCs');
+$aligner_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-rankmath-aligner.php');
+$seo_generator_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-seo-generator.php');
+assert_true(strpos($aligner_src, 'const TOC_CLASS') !== false && strpos($aligner_src, 'PARAGRAPH_SOFT_MAX = 105') !== false && strpos($seo_generator_src, 'normalize_metadata(') !== false && strpos($seo_generator_src, 'rank_math_focus_keyword') !== false, 'the generation path stores normalized metadata and Rank Math-specific keyword list');
+assert_true(strpos($generator_src, 'product_image_html($product, $keyword)') !== false && strpos($generator_src, 'supporting_images_html($product, $keyword)') !== false && strpos($media_php, 'alt_with_keyword') !== false, 'rendered hero and supplementary images are keyword-aware and use the frozen image choices');
+assert_true(strpos($post_type, '::enhance_body($content, $focus_keyword, $language)') !== false && strpos($post_type, "['post_name'] = \$seo_slug") !== false, 'new articles receive the concise slug and the readable TOC-enhanced body before persistence');
 
 echo "\n{$tests} checks, {$failed} failed\n";
 exit($failed ? 1 : 0);
