@@ -384,8 +384,13 @@ assert_same('needle-flame-test-ignition-duration', LISUN_AI_Writer_RankMath_Alig
 assert_same('', LISUN_AI_Writer_RankMath_Aligner::slug_from_keyword('针焰试验点火持续时间'), 'non-Latin keywords do not get a mangled ASCII-only slug');
 $primary_kw = 'needle flame test ignition duration';
 $seo_raw = array('meta_title' => 'Needle Flame Test Ignition Duration Explained', 'meta_description' => 'Learn what the needle flame test detects: ignition, afterflame duration and flame spread in insulation materials, and how to read each measurement channel correctly.', 'focus_keyword' => 'changed-by-model');
-$seo_fixed = LISUN_AI_Writer_RankMath_Aligner::normalize_metadata($seo_raw, $primary_kw, 'A very long original article title', '<p>Body</p>', 'en', 'ZY-3');
+$orig_article_title = 'Needle Flame Test Ignition Duration Explained';
+$seo_fixed = LISUN_AI_Writer_RankMath_Aligner::normalize_metadata($seo_raw, $primary_kw, $orig_article_title, '<p>Body</p>', 'en', 'ZY-3');
 assert_true($seo_fixed['focus_keyword'] === $primary_kw && mb_strlen($seo_fixed['meta_title']) <= 60 && mb_stripos($seo_fixed['meta_title'], $primary_kw) !== false && mb_strlen($seo_fixed['meta_description']) <= 160 && mb_stripos($seo_fixed['meta_description'], $primary_kw) !== false, 'the primary keyword is preserved and appears verbatim in both SEO title and the <=160-character description');
+assert_same('Needle Flame Test Ignition Duration: A Clear ZY-3 Guide', $seo_fixed['meta_title'], 'an accurate model-based guide title earns the syntax/sentiment points without clickbait or an invented number');
+$already_good_title = 'Needle Flame Test Ignition Duration: 3 Reliable Checks';
+$kept_title = LISUN_AI_Writer_RankMath_Aligner::normalize_metadata(array('meta_title' => $already_good_title, 'meta_description' => 'Needle Flame Test Ignition Duration explains reliable checks.'), $primary_kw, $orig_article_title, '<p>Body</p>', 'en', 'ZY-3');
+assert_same($already_good_title, $kept_title['meta_title'], 'a concise title that already contains a real number and accurate positive wording is kept as written');
 assert_true($seo_fixed['rank_math_focus_keyword'] === $primary_kw || strpos($seo_fixed['rank_math_focus_keyword'], $primary_kw . ',') === 0, 'Rank Math keyword list keeps the primary phrase first so title/description checks still target it');
 $generic = LISUN_AI_Writer_RankMath_Aligner::normalize_metadata(array('meta_title' => 'A Complete Practical Test Guide', 'meta_description' => 'A short description.', 'focus_keyword' => 'x'), 'Widget Testing', '', '<p>Widget Testing text.</p>', 'en', '');
 assert_true(strpos($generic['meta_title'], 'Widget Testing') === 0 && strpos($generic['meta_description'], 'Widget Testing:') === 0 && $generic['focus_keyword'] === 'Widget Testing', 'missing keyword in generated title/description is repaired by leading with the exact keyword rather than inventing facts');

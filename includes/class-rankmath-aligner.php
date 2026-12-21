@@ -40,6 +40,7 @@ final class LISUN_AI_Writer_RankMath_Aligner {
         $meta_description = trim(sanitize_textarea_field((string) ($metadata['meta_description'] ?? '')));
         if ($primary_keyword !== '') {
             $meta_title = self::title_with_keyword($meta_title, $primary_keyword, (string) $title);
+            $meta_title = self::editorial_title($meta_title, $primary_keyword, (string) $title, (string) $model, (string) $language);
             $meta_description = self::description_with_keyword($meta_description, $primary_keyword, (string) $title);
             $metadata['focus_keyword'] = $primary_keyword;
             $metadata['rank_math_focus_keyword'] = self::rank_math_keywords($primary_keyword, (string) $content, (string) $model);
@@ -71,6 +72,53 @@ final class LISUN_AI_Writer_RankMath_Aligner {
         }
         // The primary phrase itself is useful even when the prior title had no room.
         return $display;
+    }
+
+    /**
+     * Rank Math rewards an accurate number and a positive/negative sentiment
+     * word in the SEO title. For English articles with a real alphanumeric
+     * product model, use a concise guide title that naturally includes both.
+     * Never invent a number, best/top claim or alter an already compliant title.
+     */
+    private static function editorial_title($meta_title, $keyword, $fallback_title, $model, $language) {
+        if (!preg_match('/^en(?:[-_]|$)/i', $language)) {
+            return $meta_title;
+        }
+        $model = trim(sanitize_text_field(html_entity_decode((string) $model, ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+        if ($model === '' || !preg_match('/\d/', $model)) {
+            return $meta_title;
+        }
+        if (preg_match('/\d/', $meta_title) && preg_match('/\b(?:clear|reliable|accurate)\b/i', $meta_title)) {
+            return $meta_title;
+        }
+        $display = self::display_keyword_phrase($keyword, $fallback_title);
+        $candidates = array(
+            $display . ': A Clear ' . $model . ' Guide',
+            $display . ': Clear ' . $model . ' Guide',
+            $display . ': ' . $model . ' Guide',
+        );
+        foreach ($candidates as $candidate) {
+            if (mb_strlen($candidate) <= 60 && self::contains_keyword($candidate, $keyword)) {
+                return $candidate;
+            }
+        }
+        return $meta_title;
+    }
+
+    private static function display_keyword_phrase($keyword, $original_title) {
+        // Reuse the writer's capitalization ("Needle Flame Test") while keeping
+        // the operator's exact keyword spelling and order.
+        if ($original_title !== '') {
+            $position = mb_stripos(html_entity_decode(wp_strip_all_tags($original_title), ENT_QUOTES | ENT_HTML5, 'UTF-8'), $keyword);
+            if ($position !== false) {
+                $visible = html_entity_decode(wp_strip_all_tags($original_title), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                $phrase = mb_substr($visible, (int) $position, mb_strlen($keyword));
+                if (mb_strtolower($phrase) === mb_strtolower($keyword)) {
+                    return $phrase;
+                }
+            }
+        }
+        return self::display_keyword($keyword);
     }
 
     private static function description_with_keyword($description, $keyword, $fallback_title) {
