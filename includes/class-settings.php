@@ -62,6 +62,10 @@ class LISUN_AI_Writer_Settings {
         'monthly_job_limit'          => 0,
         'article_category_id'        => 0,
         'reference_notes'            => '',
+        // Global media credentials/switches. Per-group pools live on the group.
+        'youtube_api_key'            => '',
+        'youtube_rotation_enabled'   => false,
+        'youtube_video_fallback'     => true,
     );
 
     /**
@@ -514,6 +518,15 @@ class LISUN_AI_Writer_Settings {
             $sanitized['default_top_p'] = max(0, min(1, (float) $data['default_top_p']));
         }
 
+        // Global media credentials/switches. Image pools are configured per group.
+        if (isset($data['youtube_api_key']) && trim((string) $data['youtube_api_key']) !== '') {
+            $sanitized['youtube_api_key'] = sanitize_text_field(trim((string) $data['youtube_api_key']));
+        } else {
+            $sanitized['youtube_api_key'] = $this->get('youtube_api_key', '');
+        }
+        $sanitized['youtube_rotation_enabled'] = !empty($data['youtube_rotation_enabled']);
+        $sanitized['youtube_video_fallback'] = !empty($data['youtube_video_fallback']);
+
         // External Cron Token: store only a one-way hash, never render it back.
         $sanitized['external_cron_token'] = '';
         if (!empty($data['external_cron_token_clear'])) {
@@ -586,6 +599,7 @@ class LISUN_AI_Writer_Settings {
                 'ai' => array('default_provider', 'deepseek_api_key', 'openai_api_key', 'claude_api_key',
                     'gemini_api_key', 'openrouter_api_key', 'default_temperature', 'default_top_p'),
                 'products' => array('product_source_mode', 'product_source_category_id', 'product_model_source', 'internal_link_mode'),
+                'media' => array('youtube_api_key', 'youtube_rotation_enabled', 'youtube_video_fallback'),
                 'prompt' => array('custom_prompt_template', 'reference_notes'),
                 'budget' => array('daily_budget_cny', 'monthly_budget_cny', 'daily_job_limit', 'monthly_job_limit',
                     'auto_restart_after_complete', 'pricing_deepseek', 'pricing_openai', 'pricing_claude', 'pricing_gemini', 'pricing_openrouter'),

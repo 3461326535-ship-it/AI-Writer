@@ -61,6 +61,7 @@ class LISUN_AI_Writer_Admin_UI {
         add_action('wp_ajax_lisun_cancel_job',              array($this->ajax, 'ajax_cancel_job'));
         add_action('wp_ajax_lisun_job_status',              array($this->ajax, 'ajax_job_status'));
         add_action('wp_ajax_lisun_restart_group_cycle',     array($this->ajax, 'ajax_restart_group_cycle'));
+        add_action('wp_ajax_lisun_run_group_now',            array($this->ajax, 'ajax_run_group_now'));
 
         add_action('admin_enqueue_scripts', array($this, 'enqueue_assets'));
         add_action('admin_init', array($this, 'ensure_tables'));
@@ -180,6 +181,8 @@ class LISUN_AI_Writer_Admin_UI {
                 'job_missing'      => __('缺少任务 ID。', 'lisun-ai-writer'),
                 'confirm_cancel_job' => __('确定取消这个任务吗？', 'lisun-ai-writer'),
                 'confirm_restart_cycle' => __('确定开始这个分组的下一轮吗？', 'lisun-ai-writer'),
+                'confirm_run_group_now' => __('立即为该分组入队运行一次下一个产品吗？会消耗 AI 额度，不改变定时开关、频率或运行周期；若本组已保存全自动流程并授权自动发布，这次明确手动运行也会在通过校验后直接公开发布。', 'lisun-ai-writer'),
+                'running'          => __('正在入队…', 'lisun-ai-writer'),
                 'confirm_delete'   => __('确认删除？此操作不可恢复。', 'lisun-ai-writer'),
                 'view_article'     => __('查看', 'lisun-ai-writer'),
                 'edit_article'     => __('编辑', 'lisun-ai-writer'),

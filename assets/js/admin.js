@@ -554,6 +554,14 @@ jQuery(document).ready(function ($) {
         autoSaveSchedule($(this).data('group-id'));
     });
 
+    $(document).on('change', '.lisun-group-youtube-playlist', function() {
+        autoSaveSchedule($(this).data('group-id'));
+    });
+
+    $(document).on('change', '.lisun-group-image-mode, .lisun-group-image-fallback', function() {
+        autoSaveSchedule($(this).data('group-id'));
+    });
+
     $(document).on('click', '.lisun-save-schedule', function() {
         saveSchedule($(this).data('group-id'), true);
     });
@@ -624,7 +632,11 @@ jQuery(document).ready(function ($) {
         var aiTopP   = $section.find('.lisun-ai-topp').val();
         var aiModel  = $('.lisun-ai-model[data-group-id="' + gid + '"]').val() || '';
         var aiProvider = $('.lisun-ai-provider[data-group-id="' + gid + '"]').val() || '';
+        var youtubePlaylist = $('.lisun-group-youtube-playlist[data-group-id="' + gid + '"]').val() || '';
+        var imageMode = $('.lisun-group-image-mode[data-group-id="' + gid + '"]').val() || 'product';
+        var imageFallback = $('.lisun-group-image-fallback[data-group-id="' + gid + '"]').is(':checked') ? 1 : 0;
         var $status  = $('#schedule-status-' + gid);
+        var $youtubeStatus = $('#youtube-playlist-status-' + gid);
         var $btn     = $section.find('.lisun-save-schedule');
 
         $btn.prop('disabled', true).text(i18n.saving || '保存中...');
@@ -643,12 +655,16 @@ jQuery(document).ready(function ($) {
                 ai_temperature: aiTemp || '',
                 ai_top_p: aiTopP || '',
                 ai_model: aiModel,
-                ai_provider: aiProvider
+                ai_provider: aiProvider,
+                youtube_playlist: youtubePlaylist,
+                image_source_mode: imageMode,
+                image_folder_fallback: imageFallback
             },
             success: function(resp) {
                 if (resp.success) {
                     $btn.prop('disabled', false).text('💾 ' + (i18n.save_schedule || '保存调度'));
                     $status.css('color', '#40c057');
+                    if ($youtubeStatus.length) $youtubeStatus.text(i18n.saved || 'Saved');
                     if (enabled) {
                         $status.text('✅ ' + (i18n.saved || '已保存') + (resp.data && resp.data.msg ? ' — ' + resp.data.msg : ''));
                     } else {
@@ -824,6 +840,31 @@ jQuery(document).ready(function ($) {
                 var msg = (xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message) || i18n.network_error || '网络错误';
                 alert(msg);
                 $btn.prop('disabled', false);
+            }
+        });
+    });
+
+    $(document).on('click', '.lisun-run-group-now', function() {
+        if (!confirm(i18n.confirm_run_group_now || 'Run this group once now?')) return;
+        var $btn = $(this), gid = $btn.data('group-id');
+        var original = $btn.html();
+        $btn.prop('disabled', true).text(i18n.running || 'Running...');
+        $.ajax({
+            url: ajaxUrl, type: 'POST', dataType: 'json',
+            data: { action: 'lisun_run_group_now', nonce: ajaxNonce, group_id: gid },
+            success: function(resp) {
+                if (resp.success) {
+                    alert(resp.data.message || 'Queued');
+                    window.location.reload();
+                } else {
+                    alert((resp.data && resp.data.message) || i18n.error || 'Error');
+                    $btn.prop('disabled', false).html(original);
+                }
+            },
+            error: function(xhr) {
+                var msg = (xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message) || i18n.network_error || 'Network error';
+                alert(msg);
+                $btn.prop('disabled', false).html(original);
             }
         });
     });

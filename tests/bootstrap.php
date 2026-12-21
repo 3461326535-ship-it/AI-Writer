@@ -146,6 +146,22 @@ if (!function_exists('wp_remote_retrieve_header')) {
     }
 }
 
+if (!function_exists('absint')) {
+    function absint($value) { return abs((int) $value); }
+}
+if (!function_exists('wp_get_attachment_url')) {
+    function wp_get_attachment_url($id) { return $GLOBALS['test_media_urls'][(int) $id] ?? false; }
+}
+if (!function_exists('wp_attachment_is_image')) {
+    function wp_attachment_is_image($id) { return !empty($GLOBALS['test_media_is_image'][(int) $id]); }
+}
+if (!function_exists('get_post_status')) {
+    function get_post_status($id) { return $GLOBALS['test_media_status'][(int) $id] ?? false; }
+}
+if (!function_exists('get_post')) {
+    function get_post($id) { return $GLOBALS['test_media_posts'][(int) $id] ?? null; }
+}
+
 if (!class_exists('LISUN_AI_Writer_Logger')) {
     class LISUN_AI_Writer_Logger {
         public static function debug($message, $context = array()) { $GLOBALS['test_logs'][] = array('debug', $message); }

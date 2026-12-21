@@ -18,6 +18,22 @@ final class LISUN_AI_Writer_Scheduled_Topics {
         return is_array($all[$group_id] ?? null) ? $all[$group_id] : array();
     }
 
+    /**
+     * Whether this group already holds a structurally complete full-auto
+     * authorization for the currently active content type. Capability and
+     * revocation checks still run again at save and publication time.
+     */
+    public static function has_saved_authorization($group_id, $post_type = null) {
+        $profile = self::get($group_id);
+        if (($profile['mode'] ?? '') !== 'web_publish' || empty($profile['revision']) || empty($profile['publisher'])) {
+            return false;
+        }
+        if ($post_type === null) {
+            $post_type = LISUN_AI_Writer_Settings::get_active_post_type();
+        }
+        return !empty($profile['post_type']) && (string) $profile['post_type'] === (string) $post_type;
+    }
+
     public static function save($group_id, $mode, $confirmed) {
         if (!LISUN_AI_Writer_Capabilities::can_manage() || !isset(self::modes()[$mode])
             || !LISUN_AI_Writer_Product_Group::get($group_id)) {
@@ -63,7 +79,7 @@ final class LISUN_AI_Writer_Scheduled_Topics {
             && (user_can($user_id, LISUN_AI_Writer_Capabilities::MANAGE) || user_can($user_id, 'manage_options'));
     }
 
-    private static function is_current($group_id, array $profile, $fresh_authorization = false, $active_post_type = null) {
+    private static function is_current($group_id, array $profile, $fresh_authorization = false, $active_post_type = null, $allow_paused = false) {
         if ($fresh_authorization) {
             // Workflow changes happen in another request under this same lock.
             // Drop this request's option cache so a revoked/changed mode cannot
@@ -74,7 +90,7 @@ final class LISUN_AI_Writer_Scheduled_Topics {
         }
         $group = LISUN_AI_Writer_Product_Group::get($group_id);
         $active_post_type = $active_post_type === null ? LISUN_AI_Writer_Settings::get_active_post_type() : $active_post_type;
-        return $group && !empty($group->cron_enabled) && !empty($profile['revision'])
+        return $group && ($allow_paused || !empty($group->cron_enabled)) && !empty($profile['revision'])
             && $profile === self::get($group_id)
             && ($profile['post_type'] ?? '') === $active_post_type;
     }
@@ -84,7 +100,7 @@ final class LISUN_AI_Writer_Scheduled_Topics {
         $profile = $config['topic_workflow'] ?? array();
         if ($job->trigger_type !== 'schedule' || !$profile) return $config;
         if (!empty($config['researched_topic'])) return $config; // durable input for retries
-        if (!self::is_current((int) $job->group_id, $profile)) {
+        if (!self::is_current((int) $job->group_id, $profile, false, null, !empty($config['manual_run_once']))) {
             return new WP_Error('topic_workflow_changed', __('分组定时模式已更改，未执行网页选题。', 'lisun-ai-writer'));
         }
         $product = (new LISUN_AI_Writer_Product_Fetcher())->get_product((int) $job->product_id);
@@ -170,7 +186,12 @@ final class LISUN_AI_Writer_Scheduled_Topics {
             $publisher = (int) ($profile['publisher'] ?? 0);
             $post = get_post($post_id);
             $product = get_post((int) $job->product_id);
-            if (!$worker_enabled || !self::is_current((int) $job->group_id, $profile, true, $active_post_type)
+            // An explicit "run once now" is an operator-initiated execution of
+            // the saved full-auto workflow. Its manual_run_once marker permits
+            // that one frozen job to publish while the recurring schedule is
+            // paused. Ordinary queued/scheduled jobs still require an enabled
+            // group, so pausing the plan keeps those drafts unpublished.
+            if (!$worker_enabled || !self::is_current((int) $job->group_id, $profile, true, $active_post_type, !empty($config['manual_run_once']))
                 || !self::can_publish($publisher, $active_post_type) || !user_can($publisher, 'edit_post', $post_id)
                 || !$product || $product->post_status !== 'publish' || $product->post_password !== ''
                 || !$post || $post->post_type !== $active_post_type || $post->post_status !== 'draft'

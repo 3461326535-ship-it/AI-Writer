@@ -5,6 +5,8 @@
 
 require __DIR__ . '/bootstrap.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-content-validator.php';
+require_once LISUN_AI_WRITER_DIR . 'includes/class-media-pool.php';
+require_once LISUN_AI_WRITER_DIR . 'includes/class-media.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-prompt-builder.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-ai-provider.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-post-type.php';
@@ -110,6 +112,17 @@ $job_service_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-job-s
 $settings_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-settings.php');
 assert_true(strpos($admin_pages_src, 'name="default_max_tokens"') === false && strpos($admin_pages_src, 'lisun-ai-maxtk') === false && strpos($admin_js_src, 'ai_max_tokens') === false && strpos($admin_js_src, 'aiMaxTk') === false, 'global and group settings no longer render or submit manual max-token controls');
 assert_true(strpos($job_service_src, "'max_tokens'") === false && strpos($job_service_src, 'ai_max_tokens') === false && strpos($settings_src, 'default_max_tokens') === false, 'new job configs and settings do not carry a manual max-token override');
+assert_true(strpos($admin_pages_src, "'media' => __('媒体来源'") !== false && strpos($admin_pages_src, "render_secret_input('youtube_api_key'") !== false && strpos($admin_pages_src, 'name="youtube_rotation_enabled"') !== false && strpos($settings_src, 'youtube_playlist_map') === false && strpos($settings_src, 'image_source_mode') === false && strpos($admin_pages_src, 'name="image_source_mode"') === false && strpos($admin_pages_src, 'name="image_folder_fallback"') === false, 'global media settings keep only shared YouTube credentials/switches; image pools and playlists are not global');
+$admin_ajax_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-admin-ajax.php');
+$product_group_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-product-group.php');
+$db_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-db.php');
+assert_true(strpos($admin_pages_src, 'class="large-text lisun-group-youtube-playlist"') !== false && strpos($admin_js_src, 'youtube_playlist: youtubePlaylist') !== false && strpos($admin_ajax_src, "'youtube_playlist' => \$youtube_playlist") !== false && strpos($product_group_src, "\$update_data['youtube_playlist']") !== false, 'each group renders and auto-saves its own YouTube playlist through the group AJAX path');
+assert_true(strpos($admin_pages_src, 'class="lisun-group-image-mode"') !== false && strpos($admin_pages_src, 'class="lisun-group-image-fallback"') !== false && strpos($admin_js_src, 'image_source_mode: imageMode') !== false && strpos($admin_js_src, 'image_folder_fallback: imageFallback') !== false && strpos($admin_ajax_src, "'image_source_mode' => \$image_mode") !== false && strpos($product_group_src, "\$update_data['image_source_mode']") !== false, 'each group renders and auto-saves its own image source mode and folder fallback');
+assert_true(strpos($db_src, "const DB_VERSION = '2.10.0'") !== false && strpos($db_src, 'youtube_playlist VARCHAR(500)') !== false && strpos($db_src, 'image_source_mode VARCHAR(20)') !== false && strpos($db_src, 'image_folder_fallback TINYINT(1)') !== false && strpos($db_src, "version_compare(\$from_version, '2.10.0', '<')") !== false, 'group playlist and image-pool columns are persisted by the 2.10.0 schema upgrade');
+$topic_admin_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-topic-admin.php');
+assert_true(strpos($admin_pages_src, 'lisun-run-group-now') !== false && strpos($admin_js_src, "action: 'lisun_run_group_now'") !== false && strpos($admin_ajax_src, 'function ajax_run_group_now') !== false && strpos($job_service_src, 'function run_group_once') !== false && strpos($job_service_src, '$ignore_schedule = false') !== false, 'each group exposes an authorized run-once action backed by the scheduler queue and bypassing only due-date/paused-schedule gates');
+assert_true(strpos($admin_pages_src, 'name="lisun_group_action" value="update"') !== false && strpos($admin_pages_src, "\$action === 'update'") !== false && strpos($admin_pages_src, '分组资料已更新') !== false, 'existing groups expose and persist an edit form for name, description and keywords');
+assert_true(strpos($topic_admin_src, '$authorized_publish') !== false && strpos($topic_admin_src, 'aiw-publish-authorized') !== false && strpos($topic_admin_src, '<?php else: ?>') !== false, 'workflow form replaces the unchecked confirmation opt-in with an authorized status after saving confirmation');
 $bare_paper = '<h2>Abstract</h2><p>Summary of Widget Testing.</p><h2>1. Introduction</h2><p>Context.</p><h2>2. Measurement Principle</h2><p>Principle.</p><h3>Supply stability</h3><p>Detail.</p><h2>3. Experimental Configuration and Results</h2><p>Evidence.</p><h2>4. Conclusion</h2><p>The Widget Testing method is repeatable.</p><h2>References</h2><p>Researcher, A. Sustainability, 2024, Example study.</p>';
 $paper_html = LISUN_AI_Writer_Post_Type::add_generated_heading_classes($bare_paper);
 assert_true(strpos($paper_html, '<h2 class="lisun-ai-heading">Abstract</h2>') !== false && strpos($paper_html, '<h3 class="lisun-ai-heading">Supply stability</h3>') !== false, 'generated headings always receive the explicit lisun-ai-heading class');
@@ -296,6 +309,74 @@ assert_true(strpos($post_type, "metadata_exists('post', \$post->ID, \$meta_key)"
 assert_true(strpos($media_php, '$theme_handles_video') !== false && strpos($media_php, 'preserve their working iframe') !== false, 'unwrapped legacy articles keep direct iframe fallback on themes without the LISUN handler');
 assert_true(strpos($post_type, 'function resolve_product_url') !== false && strpos($post_type, "get_post_meta(\$product_id, '_lisun_external_link', true)") !== false, 'product destination resolution honors external-link mode with local fallback');
 assert_true(strpos($media_php, 'LISUN_AI_Writer_Post_Type::resolve_product_url') !== false && strpos($media_php, '? LISUN_AI_Writer_Post_Type::resolve_product_url') !== false, 'theme image caption link uses the shared product destination resolver');
+$generator_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-article-generator.php');
+$repository_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-job-repository.php');
+assert_true(strpos($generator_src, '$cover_image_id = (int) $product[\'selected_image_id\']') !== false && strpos($post_type, '$has_explicit_cover = $cover_image_id !== null') !== false && strpos($post_type, 'set_post_thumbnail($post_id, $image_id)') !== false, 'the selected model-folder image becomes the article cover/thumbnail instead of leaving the old product image as hero');
+assert_true(strpos($generator_src, "\$resolved_image_source = \$product['_lisun_resolved_media']['image']['source']") !== false && strpos($generator_src, "elseif (\$resolved_image_source === 'none')") !== false && strpos($generator_src, 'audit_meta($options[\'media_selection\'], $product)') !== false, 'cover selection and audit metadata use the resolved image outcome, so a missing frozen attachment with fallback disabled yields no cover and no false selected-id audit');
+assert_true(strpos($job_service_src, "'group_job_active'") !== false && strpos($job_service_src, "'group_no_remaining'") !== false && strpos($job_service_src, 'active_jobs_for_group') !== false && strpos($repository_src, 'function active_jobs_for_group') !== false && strpos($job_service_src, '当前没有可运行的产品：请检查组内产品') === false, 'run-once distinguishes an already active job from a real limit/completed cycle and no longer emits the misleading upper-limit hint');
+assert_true(strpos($admin_ajax_src, "get_error_code() === 'group_job_active'") !== false && strpos($admin_ajax_src, "wp_send_json_success(array('message' => \$result->get_error_message(), 'existing' => true") !== false, 'clicking run again while a job is active returns an idempotent informational response rather than an error');
+assert_true(strpos($job_service_src, 'maybe_complete_group_cycle_after_success') !== false && strpos($job_service_src, 'self::maybe_complete_group_cycle_after_success($job)') !== false && strpos($job_service_src, "'cycle_completed_at_utc' => \$now") !== false, 'a successful final paused-group run marks its exhausted cycle complete so the next-round button appears without an extra failed run attempt');
+$scheduled_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-scheduled-topics.php');
+assert_true(strpos($job_service_src, "empty(\$snapshot['manual_run_once'])") !== false && strpos($job_service_src, 'if (!empty($group->cron_enabled))') !== false, 'automatic cycle-completion bookkeeping is limited to explicit run-once jobs on paused groups, leaving enabled auto-restart cycles to the scheduler');
+assert_true(strpos($topic_admin_src, 'has_saved_authorization($group_id)') !== false && strpos($topic_admin_src, '$confirmed = true;') !== false && strpos($scheduled_src, 'function has_saved_authorization') !== false, 'an already authorized full-auto workflow can be saved again without a hidden confirmation checkbox while a changed type still requires confirmation');
+
+// ---------- Per-group media pools ----------
+$pool_all = array(22, 11, 44, 33);
+$pick = LISUN_AI_Writer_Media_Pool::rotate_pick(array(), $pool_all, 22);
+assert_true(!empty($pick['new_cycle']) && (int) $pick['chosen'] !== 22 && count($pick['remaining']) === 3, 'a new media cycle shuffles the full pool and avoids the original product image first when an alternative exists');
+$seen = array((int) $pick['chosen'] => true); $remaining = $pick['remaining'];
+while (!empty($remaining)) {
+    $pick = LISUN_AI_Writer_Media_Pool::rotate_pick($remaining, $pool_all, 22);
+    $seen[(int) $pick['chosen']] = true;
+    $remaining = $pick['remaining'];
+}
+ksort($seen);
+assert_same(array(11, 22, 33, 44), array_keys($seen), 'one complete rotation uses every eligible image exactly once before reshuffling');
+$next_cycle = LISUN_AI_Writer_Media_Pool::rotate_pick(array(), $pool_all, null);
+assert_true(!empty($next_cycle['new_cycle']) && count($next_cycle['remaining']) === 3, 'an exhausted media bag starts a fresh shuffled cycle');
+$pruned = LISUN_AI_Writer_Media_Pool::rotate_pick(array(77, 22), array(11, 22, 33), null);
+assert_true(empty($pruned['new_cycle']) && (int) $pruned['chosen'] === 22 && $pruned['remaining'] === array(), 'removed/ineligible media is pruned from the saved rotation state');
+assert_true(!LISUN_AI_Writer_Media_Pool::attachment_text_matches_model('Needle Flame Test Device ZY-3S', 'ZY-3'), 'a directly suffixed sibling model image is excluded from the ZY-3 image pool');
+assert_true(LISUN_AI_Writer_Media_Pool::attachment_text_matches_model('needle_flame_tester_ZY-3_AL.jpg', 'ZY-3') && LISUN_AI_Writer_Media_Pool::attachment_text_matches_model('ZY 3 reset button', 'ZY-3'), 'punctuation/spacing variants of the exact model remain eligible');
+assert_true(LISUN_AI_Writer_Media_Pool::attachment_text_matches_model('Reset button detail', 'ZY-3'), 'model-agnostic detail images in the curated model folder remain eligible');
+$yt_source_url = 'https://youtube.com/playlist?list=PLD4AosKyqIr3YW03WPCf11luXjWoNl3nY&si=tracking-token';
+assert_same('PLD4AosKyqIr3YW03WPCf11luXjWoNl3nY', LISUN_AI_Writer_Media_Pool::playlist_id_from_value($yt_source_url), 'playlist URL is reduced to the API list id and ignores the sharing token');
+assert_same('PLD4AosKyqIr3YW03WPCf11luXjWoNl3nY', LISUN_AI_Writer_Media_Pool::playlist_id_from_value('PLD4AosKyqIr3YW03WPCf11luXjWoNl3nY'), 'a raw playlist id remains supported');
+$selection = array(
+    'image' => array('source' => 'wpmf_model', 'attachment_id' => 6226),
+    'video' => array('source' => 'youtube_playlist', 'video_id' => '-LBp3cQq--0', 'playlist_id' => 'PLD4AosKyqIr3YW03WPCf11luXjWoNl3nY'),
+    'selected_at_utc' => '2026-12-21 03:30:00',
+);
+$audit = LISUN_AI_Writer_Media_Pool::audit_meta($selection);
+assert_true(($audit['_lisun_media_image_source'] ?? '') === 'wpmf_model' && (int) ($audit['_lisun_media_image_id'] ?? 0) === 6226
+    && ($audit['_lisun_media_video_source'] ?? '') === 'youtube_playlist' && ($audit['_lisun_media_video_id'] ?? '') === '-LBp3cQq--0'
+    && ($audit['_lisun_media_playlist_id'] ?? '') === 'PLD4AosKyqIr3YW03WPCf11luXjWoNl3nY', 'chosen media ids, sources and playlist are auditable on the article');
+$video_only = $selection; unset($video_only['image']);
+$applied = LISUN_AI_Writer_Media_Pool::apply_to_product(array('video_id' => '-bnmdo4aySM', 'video_platform' => 'youtube', 'video_url' => 'old', 'video_thumb' => 'old', 'image_url' => 'original'), $video_only);
+assert_true($applied['video_id'] === '-LBp3cQq--0' && strpos($applied['video_url'], '/embed/-LBp3cQq--0?') !== false && $applied['image_url'] === 'original', 'a frozen playlist choice replaces the product video while an unselected image stays original');
+$no_media = LISUN_AI_Writer_Media_Pool::apply_to_product(array('video_id' => 'old', 'video_platform' => 'youtube', 'video_url' => 'old', 'video_thumb' => 'old', 'image_url' => 'old'), array('image' => array('source' => 'none'), 'video' => array('source' => 'none')));
+assert_true($no_media['image_url'] === '' && !empty($no_media['suppress_product_image']) && $no_media['video_id'] === '' && $no_media['video_url'] === '' && LISUN_AI_Writer_Media::product_image_html(array_merge($no_media, array('id' => 1840, 'title' => 'Probe', 'model' => 'ZY-3'))) === '', 'when fallback is explicitly disabled, an unavailable image pool suppresses the original attachment in both cover and body rendering');
+$media_pool_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-media-pool.php');
+assert_true(strpos($job_service_src, "['media_selection']") !== false && strpos($job_service_src, '::select_for_group($group, $product)') !== false && strpos($media_pool_src, 'function select_for_group') !== false, 'group enqueue freezes a media selection in the job config');
+assert_true(strpos($media_pool_src, "'fallback_allowed' => (bool) \$fallback") !== false, 'the image/video fallback policy is frozen into the job media snapshot at selection time');
+$GLOBALS['test_media_urls'] = array(6226 => 'https://demo1.lisungroup.com/wp-content/uploads/2019/07/ZY-3_AL3.jpg');
+$GLOBALS['test_media_is_image'] = array(6226 => true);
+$GLOBALS['test_media_status'] = array(6226 => 'inherit');
+$GLOBALS['test_media_posts'] = array(6226 => (object) array('post_type' => 'attachment', 'post_status' => 'inherit'));
+$frozen = array('image' => array('source' => 'wpmf_model', 'attachment_id' => 6226, 'alt' => 'Chosen', 'caption' => 'Chosen', 'fallback_allowed' => false), 'video' => array('source' => 'product'));
+$resolved = LISUN_AI_Writer_Media_Pool::apply_to_product(array('id' => 1840, 'image_url' => 'https://example.test/original.jpg', 'video_id' => 'orig'), $frozen);
+$resolved_audit = LISUN_AI_Writer_Media_Pool::audit_meta($frozen, $resolved);
+assert_true(($resolved['selected_image_id'] ?? 0) === 6226 && ($resolved['_lisun_resolved_media']['image']['source'] ?? '') === 'wpmf_model' && (int) ($resolved_audit['_lisun_media_image_id'] ?? 0) === 6226 && empty($resolved_audit['_lisun_media_image_requested_id']), 'an available frozen attachment still becomes the selected image and is audited by its real id');
+// Simulate the selected attachment being deleted after enqueue and before a retry.
+unset($GLOBALS['test_media_urls'][6226], $GLOBALS['test_media_is_image'][6226], $GLOBALS['test_media_status'][6226], $GLOBALS['test_media_posts'][6226]);
+$missing_without_fallback = LISUN_AI_Writer_Media_Pool::apply_to_product(array('id' => 1840, 'image_url' => 'https://example.test/original.jpg', 'video_id' => 'orig'), $frozen);
+$missing_audit = LISUN_AI_Writer_Media_Pool::audit_meta($frozen, $missing_without_fallback);
+assert_true($missing_without_fallback['image_url'] === '' && !empty($missing_without_fallback['suppress_product_image']) && empty($missing_without_fallback['selected_image_id']) && LISUN_AI_Writer_Media::product_image_html(array_merge($missing_without_fallback, array('title' => 'Probe', 'model' => 'ZY-3'))) === '', 'a deleted frozen attachment with fallback disabled suppresses the original product image in both body renderer and cover selection');
+assert_true(($missing_audit['_lisun_media_image_source'] ?? '') === 'none' && !isset($missing_audit['_lisun_media_image_id']) && (int) ($missing_audit['_lisun_media_image_requested_id'] ?? 0) === 6226 && ($missing_audit['_lisun_media_image_fallback_reason'] ?? '') === 'attachment_unavailable', 'audit reports no image and records the missing attachment only as the requested id, not as a selected image');
+$frozen_fallback = $frozen; $frozen_fallback['image']['fallback_allowed'] = true;
+$missing_with_fallback = LISUN_AI_Writer_Media_Pool::apply_to_product(array('id' => 1840, 'image_url' => 'https://example.test/original.jpg', 'video_id' => 'orig'), $frozen_fallback);
+$fallback_audit = LISUN_AI_Writer_Media_Pool::audit_meta($frozen_fallback, $missing_with_fallback);
+assert_true(($missing_with_fallback['image_url'] ?? '') === 'https://example.test/original.jpg' && empty($missing_with_fallback['suppress_product_image']) && ($missing_with_fallback['_lisun_resolved_media']['image']['source'] ?? '') === 'product_fallback' && ($fallback_audit['_lisun_media_image_source'] ?? '') === 'product_fallback' && !isset($fallback_audit['_lisun_media_image_id']) && (int) ($fallback_audit['_lisun_media_image_requested_id'] ?? 0) === 6226, 'a deleted frozen attachment with fallback enabled keeps the original product image and audits the real product_fallback source');
 
 echo "\n{$tests} checks, {$failed} failed\n";
 exit($failed ? 1 : 0);

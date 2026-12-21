@@ -90,10 +90,21 @@ class LISUN_AI_Writer_Admission_Lock {
     public static function release() { self::$depth = max(0, self::$depth - 1); }
 }
 class LISUN_AI_Writer_Product_Group {
-    public static function get($id) { return $id === 2 ? (object) array('cron_enabled'=>$GLOBALS['enabled']) : null; }
+    public static function get($id) {
+        return $id === 2 ? (object) array(
+            'cron_enabled'=>$GLOBALS['enabled'], 'cycle_no'=>1,
+            'cycle_completed_at_utc'=>$GLOBALS['group_completed_at_utc'],
+        ) : null;
+    }
+    public static function update($id, $data) {
+        $GLOBALS['group_updates'][] = $data;
+        if (array_key_exists('cycle_completed_at_utc', $data)) $GLOBALS['group_completed_at_utc'] = $data['cycle_completed_at_utc'];
+        return true;
+    }
 }
 class LISUN_AI_Writer_Product_Fetcher {
     public function get_product($id) { return array('id'=>$id); }
+    public function get_next_unprocessed_product_in_group($group_id, $language, $cycle_no) { return $GLOBALS['next_unprocessed']; }
 }
 class LISUN_AI_Writer_Post_Type {
     public static function is_article_manually_modified($id) { return $GLOBALS['edited']; }
@@ -155,6 +166,8 @@ class LISUN_AI_Writer_Job_Repository {
     }
     public static function mark_succeeded($id, $owner, $post) { return true; }
     public static function mark_failed($id, $owner, $code, $message) { return true; }
+    public static function has_active_for_group($group_id, $language = '') { return !empty($GLOBALS['active_group_jobs']); }
+    public static function utc_now() { return '2026-12-21 03:30:00'; }
 }
 final class TestWriter {
     public function generate($id, $language, $status, $by, $options) {
@@ -190,6 +203,10 @@ function prep($mode = 'web_publish', $trigger = 'schedule') {
     $GLOBALS['enabled']=$GLOBALS['permissions']=$GLOBALS['owns_lease']=$GLOBALS['wp_publish_ok']=true;
     $GLOBALS['edited']=$GLOBALS['duplicate_title']=false;
     $GLOBALS['writer_calls']=$GLOBALS['publication_calls']=$GLOBALS['research_calls']=0;
+    $GLOBALS['group_updates']=array();
+    $GLOBALS['group_completed_at_utc']=null;
+    $GLOBALS['active_group_jobs']=false;
+    $GLOBALS['next_unprocessed']=null;
     $GLOBALS['job']=(object) array('id'=>7, 'lease_owner'=>'worker', 'product_id'=>1, 'group_id'=>2, 'post_id'=>0,
         'language'=>'en', 'attempt'=>1,'trigger_type'=>$trigger, 'provider'=>'openai','model'=>'writer',
         'cycle_no'=>1,'requested_by'=>42,'last_error_message'=>'',
@@ -216,8 +233,14 @@ prep();
 chk(is_wp_error(LISUN_AI_Writer_Scheduled_Topics::save(2,'web_publish',false)), 'cannot activate publication by merely selecting a mode');
 chk(LISUN_AI_Writer_Scheduled_Topics::save(2,'web_publish',true) === true, 'an authorized operator can opt a group in');
 prep();
+chk(LISUN_AI_Writer_Scheduled_Topics::has_saved_authorization(2) === true && LISUN_AI_Writer_Scheduled_Topics::has_saved_authorization(2,'news') === false,
+    'saved full-auto authorization is recognized only for its recorded active content type');
+chk(LISUN_AI_Writer_Scheduled_Topics::save(2,'web_publish',LISUN_AI_Writer_Scheduled_Topics::has_saved_authorization(2)) === true,
+    'an already authorized group can save the same full-auto mode again without a hidden confirmation checkbox');
+prep();
 $r=LISUN_AI_Writer_Job_Service::run_next(new TestWriter());
 chk($r['status']==='succeeded' && $r['post_status']==='publish' && $publication_calls===1, 'scheduled job researches, writes and confirms publication');
+chk(empty($GLOBALS['group_updates']), 'normal successful scheduled jobs leave cycle bookkeeping to the scheduler so auto-restart remains reachable');
 chk($research_calls===1 && $writer_calls===1 && $writer_input['target_keyword']==='new idea', 'update-only and already-targeted ideas are skipped');
 chk((json_decode($job->config_snapshot,true)['researched_topic']['title'] ?? '')==='New angle', 'selected topic is checkpointed before calling the writer');
 $job->post_id=3;
@@ -261,6 +284,24 @@ chk($r['post_status']==='draft' && !$publication_calls, 'duplicate final title i
 prep(); $enabled=false;
 $r=LISUN_AI_Writer_Job_Service::run_next(new TestWriter());
 chk(($r['error_code'] ?? '')==='topic_workflow_changed' && !$research_calls && !$publication_calls, 'disabling the group cancels unpublished queued research');
+prep(); $enabled=false;
+$cfg=json_decode($GLOBALS['job']->config_snapshot,true); $cfg['manual_run_once']=true; $GLOBALS['job']->config_snapshot=json_encode($cfg);
+$r=LISUN_AI_Writer_Job_Service::run_next(new TestWriter());
+chk($r['status']==='succeeded' && $r['post_status']==='publish' && $research_calls===1 && $writer_calls===1 && $publication_calls===1,
+    'explicit run-once uses the saved authorized full-auto workflow even while the recurring schedule is paused');
+chk(!empty($GLOBALS['group_updates']) && $GLOBALS['group_completed_at_utc'] === '2026-12-21 03:30:00',
+    'only an exhausted explicit run-once on a paused group marks the cycle complete after success');
+prep();
+$GLOBALS['options'][LISUN_AI_Writer_Settings::OPTION_NAME]['auto_restart_after_complete']=true;
+$cfg=json_decode($GLOBALS['job']->config_snapshot,true); $cfg['manual_run_once']=true; $GLOBALS['job']->config_snapshot=json_encode($cfg);
+$r=LISUN_AI_Writer_Job_Service::run_next(new TestWriter());
+chk($r['post_status']==='publish' && empty($GLOBALS['group_updates']) && empty($GLOBALS['group_completed_at_utc']),
+    'enabled groups with auto_restart_after_complete are never marked completed by the paused manual-run bookkeeping');
+prep(); $enabled=false; $permissions=false;
+$cfg=json_decode($GLOBALS['job']->config_snapshot,true); $cfg['manual_run_once']=true; $GLOBALS['job']->config_snapshot=json_encode($cfg);
+$r=LISUN_AI_Writer_Job_Service::run_next(new TestWriter());
+chk($r['status']==='succeeded' && $r['post_status']==='draft' && $publication_calls===0,
+    'explicit run-once still keeps a draft when the operator publication permission is no longer valid');
 prep(); $wp_publish_ok=false;
 $r=LISUN_AI_Writer_Job_Service::run_next(new TestWriter());
 chk(($r['error_code'] ?? '')==='publish_failed' && get_post_status(3)==='draft', 'WordPress rejection does not report a successful publication');

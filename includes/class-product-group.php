@@ -197,6 +197,16 @@ class LISUN_AI_Writer_Product_Group {
             $val = $data['ai_top_p'];
             $update_data['ai_top_p'] = ($val === '' || $val === null) ? null : round((float) $val, 2);
         }
+        if (isset($data['youtube_playlist'])) {
+            $update_data['youtube_playlist'] = substr(sanitize_text_field((string) $data['youtube_playlist']), 0, 500);
+        }
+        if (isset($data['image_source_mode'])) {
+            $update_data['image_source_mode'] = in_array($data['image_source_mode'], array('product', 'wpmf_model'), true)
+                ? $data['image_source_mode'] : 'product';
+        }
+        if (array_key_exists('image_folder_fallback', $data)) {
+            $update_data['image_folder_fallback'] = empty($data['image_folder_fallback']) ? 0 : 1;
+        }
 
         if (empty($update_data)) {
             return false;

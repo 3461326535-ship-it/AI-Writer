@@ -121,6 +121,10 @@ class LISUN_AI_Writer_Article_Generator {
             return new WP_Error('product_not_found', sprintf(__('未找到产品 #%d。', 'lisun-ai-writer'), $product_id));
         }
 
+        if (!empty($options['media_selection']) && is_array($options['media_selection'])) {
+            $product = LISUN_AI_Writer_Media_Pool::apply_to_product($product, $options['media_selection']);
+        }
+
         $job_id = !empty($options['job_id']) ? (int) $options['job_id'] : 0;
         $lease_owner = isset($options['lease_owner']) && is_string($options['lease_owner']) ? $options['lease_owner'] : '';
         if ($job_id && !LISUN_AI_Writer_Job_Repository::owns_lease($job_id, $lease_owner)) {
@@ -314,8 +318,22 @@ class LISUN_AI_Writer_Article_Generator {
             '_lisun_model'             => sanitize_text_field($usage['model'] ?? ($model ?? '')),
         );
 
+        if (!empty($options['media_selection']) && is_array($options['media_selection'])) {
+            $extra_meta = array_merge($extra_meta, LISUN_AI_Writer_Media_Pool::audit_meta($options['media_selection'], $product));
+        }
+
         if ($researched_topic) {
             $extra_meta['_lisun_topic_research'] = wp_slash(wp_json_encode($researched_topic));
+        }
+        $cover_image_id = null;
+        if (!empty($options['media_selection']) && is_array($options['media_selection'])) {
+            $resolved_image_source = $product['_lisun_resolved_media']['image']['source']
+                ?? ($options['media_selection']['image']['source'] ?? '');
+            if (!empty($product['selected_image_id'])) {
+                $cover_image_id = (int) $product['selected_image_id'];
+            } elseif ($resolved_image_source === 'none') {
+                $cover_image_id = 0;
+            }
         }
         $post_id = LISUN_AI_Writer_Post_Type::create_article(
             $validated['title'],
@@ -326,7 +344,7 @@ class LISUN_AI_Writer_Article_Generator {
             $generated_by,
             $usage,
             null,
-            null,
+            $cover_image_id,
             $keyword,
             isset($options['job_id']) ? (int) $options['job_id'] : 0,
             isset($options['group_id']) ? (int) $options['group_id'] : 0,
