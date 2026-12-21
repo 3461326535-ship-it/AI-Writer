@@ -203,13 +203,20 @@ class LISUN_AI_Writer_Article_Generator {
             } else {
                 $user_prompt .= ' Do not use research summaries as evidence for technical claims; use only the verified evidence pack.';
             }
-            $user_prompt .= "\n\nMandatory LISUN academic mini-paper format for this selected brief:\n"
-                . "- Write a compact engineering paper, not a blog post. Top-level H2 order must be: Abstract; Introduction; at least TWO substantive middle sections with descriptive academic headings such as theoretical principle / measurement mechanism, materials and methods / experimental configuration, results and discussion, engineering implications; then Conclusion. If verified third-party evidence IDs are supplied, finish with References as the final H2.\n"
-                . "- Abstract must be an explicit first heading: <h2 class=\"lisun-ai-heading\">Abstract</h2> followed by a self-contained summary. Use <h2 class=\"lisun-ai-heading\">1. Introduction</h2>, thematic middle headings, <h2 class=\"lisun-ai-heading\">Conclusion</h2>, and when applicable <h2 class=\"lisun-ai-heading\">References</h2>. Never output a bare heading tag; every h2 and h3 needs the lisun-ai-heading class. h3 is only for genuine subsections.\n"
-                . "- Number the H2 sections if helpful, but NEVER put a number or hierarchy prefix in an h3. The theme generates the table-of-contents numbering automatically; use plain descriptive h3 labels such as 'Source and instrumentation arrangement', not '2.1 Source and instrumentation arrangement'.\n"
-                . "- Do not begin with an unlabeled lead paragraph or use narrative headings like 'The measurement problem'.\n"
-                . "- The primary keyword must appear verbatim at least twice naturally: once in the opening Abstract/Introduction, and again in the final substantive paragraph (the Conclusion paragraph immediately before References). Do not rely only on a shortened variant there; the second in-text product link is placed on the last occurrence near the end.\n"
-                . "- References must list every actually cited source with authors, title, journal/venue and year, in plain text. Do NOT include a DOI, URL, markdown link or external hyperlink there or anywhere in the article HTML. The only links allowed in the HTML are internal links to this LISUN site (for example the product page). Do not add uncited or invented references.\n";
+            $user_prompt .= "\n\nMANDATORY EDITORIAL VOICE AND VALUE RULES (override any conflicting academic/third-party wording above):\n";
+            if ('en' === $language) {
+                $user_prompt .= "- You are a LISUN application engineer writing directly to our customers. Use first-person plural where natural (we / our / we recommend). State our own equipment and capabilities directly and confidently. Never write about LISUN as a distant third party: forbid phrases such as 'according to the supplied product information', 'the material says', 'this paper examines', 'the series is described as', 'the brochure reports'.\n"
+                    . "- Our own website, manuals and product brochures are internal product facts, NOT references or academic sources. Never cite LISUN or our pages as a reference. If verified third-party citation excerpts were supplied, cite only those real papers in a final References section. If none were supplied, omit References entirely; do not invent any citation.\n"
+                    . "- Create reading value: start from the engineer's real decision or failure mode, explain why it matters, translate our specifications into what the customer should set/check/avoid, and give concrete checks or trade-offs grounded in evidence. Do not merely list or repeatedly paraphrase the catalogue. Every section must add a new judgment, mechanism or actionable point.\n"
+                    . "- Use only supplied evidence for factual specifications and standards. When test-standard clauses, temperature/humidity set-points, dwell times or procedure numbers are not in the evidence, do not invent them or present memory as verified fact. Keep the title and promises within what the evidence can support; prefer practical equipment-selection and application guidance over a fake standard walkthrough.\n"
+                    . "- Keep the primary keyword natural and retain all existing JSON, heading-class, paragraph-length and HTML safety rules.\n";
+            } else {
+                $user_prompt .= "- 你是力汕（LISUN）的应用工程师，直接面向客户写技术应用文章。自然使用“我们／我们建议／我们的 GDJS-015B”；本司产品的能力、结构和限制直接、确定地陈述，不把自己写成旁观的第三方。禁止“根据产品资料”“依据公开资料”“该系列资料表明”“本文以某型号为例进行梳理”“某论文研究表明”等隔着一层转述自己的口吻；只有引用真实外部论文时才用第三人称。\n"
+                    . "- 力汕官网、产品页、说明书、样本都是我司自有事实，不是参考文献或学术来源。绝不能把 LISUN 官网、产品页面、说明书或本司新闻列为参考文献；也不要在正文写“根据产品资料”。只有本次证据中明确提供的真实第三方论文摘录才能进入文末“参考文献”，没有提供就完全不写参考文献章节，更不能编造作者、刊名、年份。\n"
+                    . "- 阅读价值优先：开头直接讲客户会遇到的真实决策或误区，中段解释机制、取舍和后果，把参数翻译成“客户应该怎么设／怎么检查／怎么避免”，给出有证据支撑的操作检查点。不要逐段复述样本或同义改写参数；每一节都必须增加新的判断、机制或可执行信息。\n"
+                    . "- 规格和标准事实只能用本次提供的证据。若证据没有给出标准条款、具体温湿度设定值、停留时间、程序段数量或操作步骤数值，不得凭记忆补写或假装已验证；标题和结论也不要承诺证据撑不起的“标准落地步骤”。证据不足时缩小到有把握的设备选型、应用边界和验证思路，宁可少写具体数值，也不要编造。\n"
+                    . "- 全文及结构标题用中文（摘要、引言、结论，必要时参考文献），仅型号、标准号、专有名词可保留原文。继续保持主关键词自然出现、原有 JSON、标题样式、短段落和 HTML 安全要求。\n";
+            }
         }
         if (!empty($options['repair_feedback'])) {
             $user_prompt .= "\n\nYour previous response failed validation: " . wp_strip_all_tags((string) $options['repair_feedback'])
@@ -295,6 +302,10 @@ class LISUN_AI_Writer_Article_Generator {
                 );
                 return $academic;
             }
+        }
+        if (empty($verified_citation_ids) && method_exists('LISUN_AI_Writer_RankMath_Aligner', 'strip_unverified_references')) {
+            // First-party LISUN pages/manuals are product facts, not references.
+            $validated['html'] = LISUN_AI_Writer_RankMath_Aligner::strip_unverified_references($validated['html']);
         }
 
         $rendered = $this->render_media($validated['html'], $product, $keyword, $language);

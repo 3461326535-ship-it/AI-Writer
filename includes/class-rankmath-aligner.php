@@ -291,6 +291,20 @@ final class LISUN_AI_Writer_RankMath_Aligner {
         }, (string) $html);
     }
 
+    /**
+     * Our own website/manual is first-party product information, never an
+     * academic reference. If the model hallucinated a final References section
+     * without any verified third-party citation, remove that section only.
+     */
+    public static function strip_unverified_references($html) {
+        $pattern = '/<h[23]\b[^>]*>\s*(?:\d+[.、]\s*)?(?:参考文献|參考文獻|References|Reference)\s*<\/h[23]>\s*$/iu';
+        if (preg_match($pattern, (string) $html)) {
+            return (string) preg_replace($pattern, '', (string) $html);
+        }
+        $pattern = '/<h[23]\b[^>]*>\s*(?:\d+[.、]\s*)?(?:参考文献|參考文獻|References|Reference)\s*<\/h[23]>[\s\S]*$/iu';
+        return (string) preg_replace($pattern, '', (string) $html);
+    }
+
     public static function split_long_paragraphs($html, $max_words = self::PARAGRAPH_SOFT_MAX) {
         return preg_replace_callback('/<p(\s[^>]*)?>([\s\S]*?)<\/p>/i', function ($match) use ($max_words) {
             $attrs = isset($match[1]) ? $match[1] : '';
