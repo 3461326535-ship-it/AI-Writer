@@ -85,6 +85,14 @@ assert_same('unknown_claim_evidence', LISUN_AI_Writer_Content_Validator::validat
 $short = array('title' => 'Widget', 'html' => '<h2>A</h2><h2>B</h2><h2>C</h2><p>short</p>', 'claims' => array(), 'used_evidence_ids' => array());
 $short_ctx = array('language' => 'en', 'word_min' => 80, 'target_keyword' => 'Widget', 'evidence_ids' => array());
 assert_same('content_too_short', LISUN_AI_Writer_Content_Validator::validate_draft($short, $short_ctx)->get_error_code(), 'too-short draft rejected');
+assert_same(6, LISUN_AI_Writer_Content_Validator::count_words('湿热循环 test words', 'zh'), 'Chinese length counts Han characters plus English words, matching the user-facing 字 range');
+$zh_len_short = array('title' => '测试', 'html' => '<h2>摘要</h2><h2>正文</h2><h2>结论</h2><p>' . str_repeat('质', 2900) . '</p>', 'claims' => array(), 'used_evidence_ids' => array());
+$zh_len_ctx = array('language' => 'zh', 'word_min' => 3000, 'word_max' => 3500, 'target_keyword' => '', 'evidence_ids' => array());
+assert_same('content_too_short', LISUN_AI_Writer_Content_Validator::validate_draft($zh_len_short, $zh_len_ctx)->get_error_code(), 'a Chinese draft materially below the 2940-unit tolerance floor is rejected, never accepted at the old 80% discount');
+$zh_len_ok = $zh_len_short;
+$zh_len_ok['html'] = '<h2>摘要</h2><h2>正文</h2><h2>结论</h2><p>' . str_repeat('质', 2985) . '</p>';
+assert_true(!is_wp_error(LISUN_AI_Writer_Content_Validator::validate_draft($zh_len_ok, $zh_len_ctx)), 'a Chinese draft within the small 2% variance tolerance of the configured 3000-character minimum passes instead of being failed for a few characters');
+assert_same('<h3 class="lisun-ai-heading">铜块位置与测温升</h3><h3>热风影响</h3>', LISUN_AI_Writer_Content_Validator::strip_h3_numbering('<h3 class="lisun-ai-heading">1. 铜块位置与测温升</h3><h3>2、热风影响</h3>'), 'model-written H3 numbering is normalized so it cannot block an otherwise valid long article');
 
 $missing = LISUN_AI_Writer_Content_Validator::parse_article_response('not json');
 assert_true(is_wp_error($missing), 'non-JSON article response rejected');
@@ -447,6 +455,7 @@ $one_table = '<p>Lead</p><table><tr><td>Model-written evidence table</td></tr></
 assert_same($one_table, LISUN_AI_Writer_RankMath_Aligner::ensure_required_table($one_table, array(array('text' => 'Fallback')), 'en'), 'an existing evidence-grounded model table is preserved and no duplicate table is appended');
 assert_true(strpos($generator_src, 'FIXED HOUSE STRUCTURE (hard limits)') !== false && strpos($generator_src, 'exactly ONE body image') !== false && strpos($generator_src, 'exactly TWO in-text internal links') !== false && strpos($generator_src, '内容参考力汕官网既有技术应用文章') !== false, 'every researched article receives the one-image/one-video/one-table/two-keyword-links house structure and production-reference style rules');
 assert_true(strpos($gen_quality_src, 'EXACTLY ONE table is MANDATORY') !== false && strpos($gen_quality_src, 'ensure_required_table') !== false, 'the prompt mandates one useful table and the generator deterministically fills a missing table');
+assert_true(strpos($gen_quality_src, 'HARD LENGTH GATE') !== false && strpos($gen_quality_src, '【硬性篇幅门槛】') !== false && strpos($gen_quality_src, '必须至少 {$word_min}、目标 {$word_max}') !== false && strpos($gen_quality_src, 'LENGTH RETRY') !== false, 'the generator explicitly enforces the configured minimum, gives Chinese section budgets, and tells length retries exactly how much substantive content is still needed');
 $prompt_builder_php = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-prompt-builder.php');
 assert_true(strpos($prompt_builder_php, '<h2 class="lisun-ai-heading">摘要</h2>') !== false && strpos($prompt_builder_php, '<h2 class="lisun-ai-heading">1. 引言</h2>') !== false && strpos($prompt_builder_php, '不要把 App、Guide、Abstract、Introduction、Conclusion 等英文说明性词句混进中文正文') !== false, 'the Chinese writer prompt requires Chinese structural headings and forbids English explanatory boilerplate in Chinese output');
 assert_true(strpos($post_type, '::enhance_body($content, $focus_keyword, $language)') !== false && strpos($post_type, "['post_name'] = \$seo_slug") !== false, 'new articles receive the concise slug and the readable TOC-enhanced body before persistence');

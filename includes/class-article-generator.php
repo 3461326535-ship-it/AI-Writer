@@ -220,9 +220,19 @@ class LISUN_AI_Writer_Article_Generator {
                 . "- 内容参考力汕官网既有技术应用文章：开门见山，围绕具体测试场景、选型判断、参数为什么重要、怎么设置/检查、常见误区和数据处理展开；多讲因果和实操，不写空泛套话或重复目录式参数堆砌。全文保持力汕工程师对客户说话的第一人称口吻。表格必须有且只能有1个，用表格归纳关键判断、对比或现场核对清单，表内内容同样不得编造。\n";
             }
         }
+        if ('en' === $language) {
+            $user_prompt .= "\n\nHARD LENGTH GATE: the visible body must contain between {$word_min} and {$word_max} English words. Concise writing does not mean delivering a short article. Before returning, count the body; if below {$word_min}, deepen the mechanism, application scenarios and evidence-based checkpoints until the minimum is genuinely met. Never add filler or repeat the same idea just to reach length.\n";
+        } else {
+            $user_prompt .= "\n\n【硬性篇幅门槛】正文按“汉字数 + 英文单词数”计数，必须至少 {$word_min}、目标 {$word_max}。紧凑不等于短，不能提前收尾。建议分配：摘要300–400、引言450–600、4个左右正文大节每节450–650、结论300–400；每节用具体机制、场景、参数含义、操作检查点、常见误区和数据记录展开。若写完后不足 {$word_min}，继续补充有证据支撑的新判断和新小节，严禁重复凑字、空话灌水或编造事实。\n";
+        }
+        $user_prompt .= "\nKEYWORD PLACEMENT GATE: the primary keyword \"{$keyword}\" must appear verbatim and naturally at least twice: once in the opening Abstract/Introduction and again in the final substantive paragraph of the Conclusion immediately before any References. Do not rely only on a split abbreviation there; this placement is also required for the second internal link.\n";
         if (!empty($options['repair_feedback'])) {
-            $user_prompt .= "\n\nYour previous response failed validation: " . wp_strip_all_tags((string) $options['repair_feedback'])
+            $repair_feedback = wp_strip_all_tags((string) $options['repair_feedback']);
+            $user_prompt .= "\n\nYour previous response failed validation: " . $repair_feedback
                 . "\nFix that problem and return the complete JSON object again.";
+            if (stripos($repair_feedback, '低于最低') !== false || stripos($repair_feedback, 'too short') !== false || stripos($repair_feedback, 'content_too_short') !== false) {
+                $user_prompt .= "\nLENGTH RETRY: the previous draft was rejected for being too short. This retry MUST deliver at least {$word_min} counted body units (Chinese characters + English words for zh; English words for en), with more substantive analysis/checklists rather than compression. Do not stop below the hard minimum.";
+            }
         }
 
         $temperature = $options['temperature'] ?? $settings->get('default_temperature', 0.8);
@@ -273,6 +283,7 @@ class LISUN_AI_Writer_Article_Generator {
         }
         if (!empty($parsed['html']) && is_string($parsed['html'])) {
             $parsed['html'] = LISUN_AI_Writer_Content_Validator::remove_external_urls($parsed['html']);
+            $parsed['html'] = LISUN_AI_Writer_Content_Validator::strip_h3_numbering($parsed['html']);
             $parsed['html'] = LISUN_AI_Writer_Post_Type::add_generated_heading_classes($parsed['html']);
         }
 

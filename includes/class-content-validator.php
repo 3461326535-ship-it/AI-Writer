@@ -273,6 +273,17 @@ class LISUN_AI_Writer_Content_Validator {
     }
 
     /**
+     * Theme TOC numbering is automatic; normalize stray model-written H3
+     * prefixes instead of rejecting an otherwise good long article.
+     */
+    public static function strip_h3_numbering($html) {
+        return (string) preg_replace_callback('/<h3\b([^>]*)>([\s\S]*?)<\/h3>/i', function ($match) {
+            $inner = preg_replace('/^\s*(?:\d+(?:\.\d+)*|[IVXivx]+)[\.\)、:：\s]+/u', '', $match[2]);
+            return '<h3' . $match[1] . '>' . $inner . '</h3>';
+        }, (string) $html);
+    }
+
+    /**
      * Validate a raw parsed draft. Returns a sanitized copy or WP_Error.
      *
      * Expected context keys: word_min, language, target_keyword, evidence_ids.
@@ -314,7 +325,10 @@ class LISUN_AI_Writer_Content_Validator {
 
         $word_min = isset($context['word_min']) ? (int) $context['word_min'] : 0;
         $word_count = self::count_words($clean_html, $lang);
-        $required_words = (int) floor($word_min * 0.8);
+        // Chinese is counted as Han characters + English words, so it is directly
+        // comparable to the configured 字 range. Allow only a small 2% tolerance
+        // for normal model variance (3000 -> 2940), never the old 80% discount.
+        $required_words = $lang === 'zh' ? (int) floor($word_min * 0.98) : (int) floor($word_min * 0.8);
         if ($required_words > 0 && $word_count < $required_words) {
             return new WP_Error(
                 'content_too_short',
