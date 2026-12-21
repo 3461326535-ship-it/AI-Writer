@@ -322,6 +322,51 @@ final class LISUN_AI_Writer_RankMath_Aligner {
         }, $html);
     }
 
+    /**
+     * Every article must contain exactly one table. Prefer the model's own
+     * evidence-grounded table; if it omitted the table, build a compact
+     * "key points" table strictly from the validated claims (no new facts).
+     */
+    public static function ensure_required_table($html, $claims, $language = 'en') {
+        $html = (string) $html;
+        if (stripos($html, '<table') !== false) {
+            return $html;
+        }
+        $is_zh = (bool) preg_match('/^zh(?:[-_]|$)/i', (string) $language);
+        $rows = array();
+        foreach ((array) $claims as $claim) {
+            $text = is_array($claim) ? (string) ($claim['text'] ?? '') : (string) $claim;
+            $text = trim((string) preg_replace('/\s+/u', ' ', wp_strip_all_tags($text)));
+            if ($text !== '') {
+                $rows[] = $text;
+            }
+            if (count($rows) >= 4) {
+                break;
+            }
+        }
+        if (empty($rows)) {
+            $rows = $is_zh
+                ? array('核对设备能力与试验条件是否匹配。', '检查样品布置是否影响箱内气流与均匀性。', '确认运行记录完整并可追溯。')
+                : array('Check that equipment capability matches the test conditions.', 'Check that sample loading does not disturb airflow or uniformity.', 'Confirm complete and traceable run records.');
+        }
+        $head_a = $is_zh ? '序号' : 'No.';
+        $head_b = $is_zh ? '核心要点' : 'Key point';
+        $intro = $is_zh
+            ? '为便于现场核对，我们将本文的关键判断归纳如下：'
+            : 'For quick reference on site, the key points of this article are summarized below:';
+        $table = '<p class="lisun-ai-table-intro">' . esc_html($intro) . '</p><table class="lisun-ai-summary-table"><thead><tr><th>' . esc_html($head_a) . '</th><th>' . esc_html($head_b) . '</th></tr></thead><tbody>';
+        foreach ($rows as $index => $row) {
+            $display = mb_strlen($row) > 180 ? rtrim(mb_substr($row, 0, 179)) . '…' : $row;
+            $table .= '<tr><td>' . (int) ($index + 1) . '</td><td>' . esc_html($display) . '</td></tr>';
+        }
+        $table .= '</tbody></table>';
+        $last_h2 = strrpos($html, '<h2');
+        if ($last_h2 === false) {
+            return $html . $table;
+        }
+        return substr($html, 0, $last_h2) . $table . substr($html, $last_h2);
+    }
+
     public static function split_long_paragraphs($html, $max_words = self::PARAGRAPH_SOFT_MAX) {
         return preg_replace_callback('/<p(\s[^>]*)?>([\s\S]*?)<\/p>/i', function ($match) use ($max_words) {
             $attrs = isset($match[1]) ? $match[1] : '';

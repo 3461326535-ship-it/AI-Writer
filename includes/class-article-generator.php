@@ -216,8 +216,8 @@ class LISUN_AI_Writer_Article_Generator {
                     . "- 阅读价值优先：开头直接讲客户会遇到的真实决策或误区，中段解释机制、取舍和后果，把参数翻译成“客户应该怎么设／怎么检查／怎么避免”，给出有证据支撑的操作检查点。不要逐段复述样本或同义改写参数；每一节都必须增加新的判断、机制或可执行信息。\n"
                     . "- 规格和标准事实只能用本次提供的证据。若证据没有给出标准条款、具体温湿度设定值、停留时间、程序段数量或操作步骤数值，不得凭记忆补写或假装已验证；标题和结论也不要承诺证据撑不起的“标准落地步骤”。证据不足时缩小到有把握的设备选型、应用边界和验证思路，宁可少写具体数值，也不要编造。\n"
                     . "- 全文及结构标题用中文（摘要、引言、结论，必要时参考文献），仅型号、标准号、专有名词可保留原文。继续保持主关键词自然出现、原有 JSON、标题样式、短段落和 HTML 安全要求。\n";
-            $user_prompt .= "- FIXED HOUSE STRUCTURE (hard limits): exactly ONE body image if available (the server inserts it, never write img yourself), exactly ONE product video if available (the server inserts it, never write iframe/video yourself), at most ONE table and only when evidence supports it, exactly TWO in-text internal links on the primary keyword, and ONE image internal link (the single body image). No second body image/gallery. Never add external hyperlinks.\n"
-                . "- 内容参考力汕官网既有技术应用文章：开门见山，围绕具体测试场景、选型判断、参数为什么重要、怎么设置/检查、常见误区和数据处理展开；多讲因果和实操，不写空泛套话或重复目录式参数堆砌。全文保持力汕工程师对客户说话的第一人称口吻。\n";
+            $user_prompt .= "- FIXED HOUSE STRUCTURE (hard limits): exactly ONE body image if available (the server inserts it, never write img yourself), exactly ONE product video if available (the server inserts it, never write iframe/video yourself), EXACTLY ONE table is MANDATORY: include a concise, useful summary/comparison/checkpoint table grounded in the supplied evidence (qualitative rows are fine; never invent measurements or facts), exactly TWO in-text internal links on the primary keyword, and ONE image internal link (the single body image). No second body image/gallery. Never add external hyperlinks.\n"
+                . "- 内容参考力汕官网既有技术应用文章：开门见山，围绕具体测试场景、选型判断、参数为什么重要、怎么设置/检查、常见误区和数据处理展开；多讲因果和实操，不写空泛套话或重复目录式参数堆砌。全文保持力汕工程师对客户说话的第一人称口吻。表格必须有且只能有1个，用表格归纳关键判断、对比或现场核对清单，表内内容同样不得编造。\n";
             }
         }
         if (!empty($options['repair_feedback'])) {
@@ -311,6 +311,11 @@ class LISUN_AI_Writer_Article_Generator {
         }
         if (method_exists('LISUN_AI_Writer_RankMath_Aligner', 'enforce_house_structure')) {
             $validated['html'] = LISUN_AI_Writer_RankMath_Aligner::enforce_house_structure($validated['html']);
+        }
+        if (method_exists('LISUN_AI_Writer_RankMath_Aligner', 'ensure_required_table')) {
+            $validated['html'] = LISUN_AI_Writer_RankMath_Aligner::ensure_required_table(
+                $validated['html'], $validated['claims'] ?? array(), $language
+            );
         }
 
         $rendered = $this->render_media($validated['html'], $product, $keyword, $language);
