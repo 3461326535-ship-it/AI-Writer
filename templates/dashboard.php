@@ -5,7 +5,7 @@ $metrics = array(
     array('archive', __('产品总数', 'lisun-ai-writer'), number_format_i18n($total_products)),
     array('media-document', __('已生成文章', 'lisun-ai-writer'), number_format_i18n($generated_articles)),
     array('clock', __('已启用定时的分组', 'lisun-ai-writer'), $enabled_groups . ' / ' . count($groups)),
-    array('chart-bar', __('预估费用', 'lisun-ai-writer'), '¥' . number_format($stats['estimated_cost'] ?? 0, 2)),
+   array('chart-bar', __('历史累计预估 API 费用（非账单）', 'lisun-ai-writer'), '¥' . number_format($stats['estimated_cost'] ?? 0, 2)),
 );
 $intervals = LISUN_AI_Writer_Settings::get_cron_intervals();
 ?>

@@ -530,14 +530,8 @@ class LISUN_AI_Writer_Admin_Pages {
                                                 ?>
                                             </select>
                                         </div>
-                                        <div class="lisun-schedule-field">
-<label><?php esc_html_e('累计篇数上限', 'lisun-ai-writer'); ?></label>
-                                            <input type="number" class="lisun-cron-max-posts small-text"
-                                                   data-group-id="<?php echo esc_attr($group['id']); ?>"
-                                                   value="<?php echo (int) ($group['cron_max_posts'] ?? 0); ?>"
-                                                   min="0" step="1" placeholder="0">
-                                            <span class="lisun-field-hint">0=不限</span>
-                                        </div>
+                                        <?php /* Hidden legacy compatibility cap; kept in the form so saving never wipes an inherited value. */ ?>
+                                        <input type="hidden" class="lisun-cron-max-posts" data-group-id="<?php echo esc_attr($group['id']); ?>" value="<?php echo (int) ($group['cron_max_posts'] ?? 0); ?>">
                                         <div class="lisun-schedule-field lisun-schedule-ai">
                                             <label><?php esc_html_e('随机性 Temp / Top-P', 'lisun-ai-writer'); ?></label>
                                             <span class="lisun-ai-params">
@@ -594,7 +588,7 @@ class LISUN_AI_Writer_Admin_Pages {
                                         </button>
                                     </div>
                                     <p class="description lisun-schedule-help" style="margin:6px 0 0">
-                                        <?php esc_html_e('开启后会按指定星期与时间自动生成下一篇：每天＝每天该时刻；每周＝每周所选星期该时刻。时间使用站点时区，总调度每10分钟检查一次，到点后通常在10分钟内入队；某次晚执行不会让以后的时间漂移。累计篇数上限统计该组历代文章，0=不限。', 'lisun-ai-writer'); ?>
+                                        <?php esc_html_e('开启后会按指定星期与时间自动生成下一篇：每天＝每天该时刻；每周＝每周所选星期该时刻。时间使用站点时区，总调度每10分钟检查一次，到点后通常在10分钟内入队；某次晚执行不会让以后的时间漂移。', 'lisun-ai-writer'); ?>
                                     </p>
                                 </div>
                             </div>
@@ -718,7 +712,7 @@ class LISUN_AI_Writer_Admin_Pages {
                 </div>
                 <div class="lisun-stat-card">
                     <span class="lisun-stat-num">¥<?php echo number_format($stats['estimated_cost'] ?? 0, 2); ?></span>
-                    <span class="lisun-stat-label"><?php esc_html_e('预估成本', 'lisun-ai-writer'); ?></span>
+                    <span class="lisun-stat-label"><?php esc_html_e('历史累计预估 API 费用（非账单）', 'lisun-ai-writer'); ?></span>
                 </div>
                 <div class="lisun-stat-card">
                     <span class="lisun-stat-num"><?php echo (int) $stats['total_calls']; ?></span>

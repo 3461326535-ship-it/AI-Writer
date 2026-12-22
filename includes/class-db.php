@@ -15,7 +15,7 @@ class LISUN_AI_Writer_DB {
     const TABLE_JOBS           = 'lisun_ai_writer_jobs';
     const TABLE_API_CALLS      = 'lisun_ai_writer_api_calls';
 
-    const DB_VERSION = '2.11.0';
+    const DB_VERSION = '2.12.0';
 
     public static function table($name) {
         global $wpdb;
@@ -402,6 +402,9 @@ class LISUN_AI_Writer_DB {
             ));
             unset($options['image_source_mode'], $options['image_folder_fallback']);
             update_option('lisun_ai_writer_settings', $options);
+        }
+        if (version_compare($from_version, '2.12.0', '<') && class_exists('LISUN_AI_Writer_Api_Ledger')) {
+            LISUN_AI_Writer_Api_Ledger::refresh_estimated_costs();
         }
     }
 
