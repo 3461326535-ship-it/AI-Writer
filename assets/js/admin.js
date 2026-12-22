@@ -550,6 +550,31 @@ jQuery(document).ready(function ($) {
         }, 220);
     });
 
+    // ==================== 内容计划：勾选即保存、文件拖放 ====================
+    $(document).on('change', '.lisun-plan-membership-toggle', function() {
+        this.disabled = true;
+        if (this.form) this.form.submit();
+    });
+    $(document).on('change', '.aiw-file-input', function() {
+        var name = this.files && this.files[0] ? this.files[0].name : '';
+        $(this).closest('.aiw-file-drop').find('.aiw-file-filename').text(name || (i18n.no_file_selected || '未选择文件'));
+    });
+    $(document).on('dragenter dragover', '.aiw-file-drop', function(e) {
+        e.preventDefault(); e.stopPropagation(); $(this).addClass('is-dragover');
+    });
+    $(document).on('dragleave', '.aiw-file-drop', function(e) {
+        e.preventDefault(); e.stopPropagation(); $(this).removeClass('is-dragover');
+    });
+    $(document).on('drop', '.aiw-file-drop', function(e) {
+        e.preventDefault(); e.stopPropagation(); $(this).removeClass('is-dragover');
+        var files = e.originalEvent && e.originalEvent.dataTransfer ? e.originalEvent.dataTransfer.files : null;
+        if (!files || !files.length) return;
+        var input = this.querySelector('.aiw-file-input');
+        if (!input) return;
+        input.files = files;
+        $(input).trigger('change');
+    });
+
     // ==================== 添加产品到分组 ====================
     $('.lisun-add-btn').on('click', function() {
         var $btn = $(this), gid = $btn.data('group-id');
@@ -1063,10 +1088,10 @@ jQuery(document).ready(function ($) {
         $ta.focus();
 
         // 轻反馈：按钮短暂变色
-        var $btn = $(this);
-        $btn.text('✓').css({backgroundColor:'#d3f9d8', borderColor:'#51cf66'});
+        var $btn = $(this), originalMarkup = $btn.html();
+        $btn.html('✓').css({backgroundColor:'#d3f9d8', borderColor:'#51cf66'});
         setTimeout(function() {
-            $btn.text('➕').css({backgroundColor:'', borderColor:''});
+            $btn.html(originalMarkup).css({backgroundColor:'', borderColor:''});
         }, 600);
     });
 
