@@ -245,7 +245,7 @@ class LISUN_AI_Writer_Inventory_Admin {
         if ($preview) {
             $counts = $preview['counts'];
             echo '<section class="aiw-panel"><h2>' . esc_html(sprintf(__('导入预览 · %s'), $preview['language'] === 'en' ? 'English' : '中文')) . '</h2>';
-            echo '<p><strong>' . esc_html(sprintf(__('新增 %1$d · 重复 %2$d · 无效 %3$d'), counts['new'], $counts['duplicate'], $counts['invalid'])) . '</strong></p>';
+            echo '<p><strong>' . esc_html(sprintf(__('新增 %1$d · 重复 %2$d · 无效 %3$d'), $counts['new'], $counts['duplicate'], $counts['invalid'])) . '</strong></p>';
             echo '<table class="widefat striped lisun-product-mini-table"><thead><tr><th>行</th><th>输入产品</th><th>匹配</th><th>关键词</th><th>结果</th></tr></thead><tbody>';
             foreach (array_slice($preview['rows'], 0, 80) as $r) echo '<tr><td>' . (int) $r['line'] . '</td><td>' . esc_html($r['product']) . '</td><td>' . esc_html($r['title'] ?: '—') . '</td><td>' . esc_html($r['keyword']) . '</td><td>' . esc_html(self::status_label($r['outcome']) === $r['outcome'] ? (array('new' => '新增', 'duplicate' => '重复', 'invalid' => '无效')[$r['outcome']] ?? $r['outcome']) : self::status_label($r['outcome'])) . ($r['message'] ? ' · ' . esc_html($r['message']) : '') . '</td></tr>';
             echo '</tbody></table>';

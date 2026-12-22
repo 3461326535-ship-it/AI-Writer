@@ -24,5 +24,7 @@ inv_t(strpos($src, "status='reserved'") !== false && strpos($src, 'random_int(0,
 inv_t(strpos($src, 'get_next_run_timestamp') === false && strpos(file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-cron.php'), 'run_due()') !== false, 'cutover cron uses content plan rather than legacy group cycles');
 $topic = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-topic-research.php');
 inv_t(strpos($topic, "source = 'group'") === false && strpos($topic, "g->keywords") === false, 'retired group keywords are never read by topic research');
+$admin_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-inventory-admin.php');
+inv_t(strpos($admin_src, ", counts['new']") === false && strpos($admin_src, ", counts['duplicate']") === false && strpos($admin_src, ", counts['invalid']") === false, 'preview counters are variables, never undefined bare constants');
 echo "$checks checks, $failed failed\n";
 exit($failed ? 1 : 0);
