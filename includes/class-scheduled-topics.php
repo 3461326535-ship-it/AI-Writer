@@ -107,7 +107,10 @@ final class LISUN_AI_Writer_Scheduled_Topics {
         if (!$product) {
             return new WP_Error('product_not_found', __('产品不存在或尚未发布。', 'lisun-ai-writer'));
         }
-        $run = LISUN_AI_Writer_Topic_Research::research($product, $job->language);
+        $run = LISUN_AI_Writer_Topic_Research::research($product, $job->language, array(
+            'group_id' => (int) $job->group_id,
+            'cycle_no' => (int) ($config['cycle_no'] ?? $job->cycle_no ?? 1),
+        ));
         if (is_wp_error($run)) return $run;
         // Selection and reservation are one critical section. A research run
         // may have been computed before another worker persisted its brief, so
@@ -148,7 +151,7 @@ final class LISUN_AI_Writer_Scheduled_Topics {
             // Factual demand is not search volume. Do not auto-create pages targeting a keyword
             // already assigned to an existing draft/article or reserved by
             // another unresolved job in this language.
-            if (!LISUN_AI_Writer_Topic_Research::topic_used($topic, $language, $post_type, (int) $exclude_job_id)) return $topic;
+            if (!LISUN_AI_Writer_Topic_Research::topic_used($topic, $language, $post_type, (int) $exclude_job_id, !empty($topic['keyword_directed']))) return $topic;
         }
         return null;
     }

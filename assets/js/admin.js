@@ -550,8 +550,13 @@ jQuery(document).ready(function ($) {
         autoSaveSchedule(gid);
     });
 
-    $(document).on('change', '.lisun-cron-interval, .lisun-cron-max-posts', function() {
+    $(document).on('change', '.lisun-cron-max-posts, .lisun-schedule-time, .lisun-schedule-weekday', function() {
         autoSaveSchedule($(this).data('group-id'));
+    });
+    $(document).on('change', '.lisun-cron-interval', function() {
+        var gid = $(this).data('group-id');
+        $('#schedule-section-' + gid + ' .lisun-schedule-weekday-field').toggle($(this).val() === 'weekly');
+        autoSaveSchedule(gid);
     });
 
     $(document).on('change', '.lisun-group-youtube-playlist', function() {
@@ -628,6 +633,8 @@ jQuery(document).ready(function ($) {
         var enabled  = $section.find('.lisun-cron-toggle').is(':checked') ? 1 : 0;
         var interval = $section.find('.lisun-cron-interval').val();
         var maxPosts = parseInt($section.find('.lisun-cron-max-posts').val()) || 0;
+        var scheduleTime = $section.find('.lisun-schedule-time').val() || '09:00';
+        var scheduleWeekday = parseInt($section.find('.lisun-schedule-weekday').val()) || 1;
         var aiTemp   = $section.find('.lisun-ai-temp').val();
         var aiTopP   = $section.find('.lisun-ai-topp').val();
         var aiModel  = $('.lisun-ai-model[data-group-id="' + gid + '"]').val() || '';
@@ -652,6 +659,8 @@ jQuery(document).ready(function ($) {
                 cron_enabled: enabled,
                 cron_interval: interval,
                 cron_max_posts: maxPosts,
+                schedule_time: scheduleTime,
+                schedule_weekday: scheduleWeekday,
                 ai_temperature: aiTemp || '',
                 ai_top_p: aiTopP || '',
                 ai_model: aiModel,
@@ -666,9 +675,9 @@ jQuery(document).ready(function ($) {
                     $status.css('color', '#40c057');
                     if ($youtubeStatus.length) $youtubeStatus.text(i18n.saved || 'Saved');
                     if (enabled) {
-                        $status.text('✅ ' + (i18n.saved || '已保存') + (resp.data && resp.data.msg ? ' — ' + resp.data.msg : ''));
+                        $status.text('✅ ' + (i18n.auto_run_enabled || '自动运行已开启') + (resp.data && resp.data.msg ? ' — ' + resp.data.msg : ''));
                     } else {
-                        $status.text(i18n.schedule_paused || '已暂停');
+                        $status.text(i18n.auto_run_paused || '自动运行已暂停');
                         $status.css('color', '#868e96');
                     }
                 } else {

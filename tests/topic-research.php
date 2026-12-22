@@ -66,6 +66,19 @@ class LISUN_AI_Writer_Job_Repository {
         return $out;
     }
 }
+if (!class_exists('LISUN_AI_Writer_Product_Group')) {
+    class LISUN_AI_Writer_Product_Group {
+        public static $groups = array();
+        public static function get($id) { return self::$groups[(int) $id] ?? null; }
+        public static function get_groups_for_product($product_id) {
+            $out = array();
+            foreach (self::$groups as $group) {
+                if (in_array((int) $product_id, (array) ($group->products ?? array()), true)) $out[] = $group;
+            }
+            return $out;
+        }
+    }
+}
 
 $checks = $failed = 0;
 function t($condition, $name) { global $checks, $failed; $checks++; if (!$condition) $failed++; echo ($condition ? 'ok ' : 'not ok ') . $checks . ' - ' . $name . PHP_EOL; }
@@ -276,5 +289,20 @@ t(!$GLOBALS['test_http_requests'] && !$GLOBALS['test_http_get_requests'] && (get
 update_option('lisun_aiw_topic_quota', array('day' => '2026-12-17', 'count' => 0)); test_reset_get(); test_reset_http(array(test_http_response(200, '{"results":[]}'), test_http_response(200, '{"results":[]}')));
 $error = LISUN_AI_Writer_Topic_Research::research($product, 'en');
 t(is_wp_error($error) && $error->get_error_code() === 'topic_no_evidence' && count($GLOBALS['test_http_requests']) === 2, 'empty source pool never reaches the topic-generation model');
+// Operator keyword direction: product keyword wins over group, otherwise group, otherwise none.
+$GLOBALS['test_post_meta'][8]['_lisun_ai_keywords'] = 'photometric testing, AC power supply testing';
+$direction = LISUN_AI_Writer_Topic_Research::keyword_direction(8, 'en', array('group_id' => 6, 'cycle_no' => 1));
+t($direction['source'] === 'product' && count($direction['keywords']) === 2 && in_array($direction['selected'], $direction['keywords'], true), 'product own keywords take priority over group keywords and deterministically select one direction');
+$again = LISUN_AI_Writer_Topic_Research::keyword_direction(8, 'en', array('group_id' => 6, 'cycle_no' => 1));
+t($again['selected'] === $direction['selected'], 'same product/language/cycle always selects the same keyword direction');
+$GLOBALS['test_post_meta'][8]['_lisun_ai_keywords'] = '';
+t(LISUN_AI_Writer_Topic_Research::keyword_direction(8, 'en')['source'] === 'none' && LISUN_AI_Writer_Topic_Research::keyword_direction(8, 'en')['selected'] === '', 'without any product or group keyword topic research remains free to choose a natural keyword');
+LISUN_AI_Writer_Product_Group::$groups = array(6 => (object) array('id' => 6, 'keywords' => 'photometric testing, luminous flux measurement', 'products' => array(8)));
+$group_direction = LISUN_AI_Writer_Topic_Research::keyword_direction(8, 'en', array('group_id' => 6, 'cycle_no' => 1));
+t($group_direction['source'] === 'group' && count($group_direction['keywords']) === 2 && in_array($group_direction['selected'], array('photometric testing', 'luminous flux measurement'), true), 'when product has no own keywords the group keyword list directs research and selects one deterministic term');
+$GLOBALS['test_post_meta'][8]['_lisun_ai_keywords'] = 'AC power supply testing';
+$owned_again = LISUN_AI_Writer_Topic_Research::keyword_direction(8, 'en', array('group_id' => 6, 'cycle_no' => 1));
+t($owned_again['source'] === 'product' && $owned_again['selected'] === 'AC power supply testing', 'a product-level keyword overrides the group keyword list');
+LISUN_AI_Writer_Product_Group::$groups = array(); $GLOBALS['test_post_meta'][8]['_lisun_ai_keywords'] = '';
 echo "$checks checks, $failed failed" . PHP_EOL;
 exit($failed ? 1 : 0);

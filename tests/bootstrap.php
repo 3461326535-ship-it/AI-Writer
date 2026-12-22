@@ -123,7 +123,12 @@ function delete_transient($key) {
     unset($GLOBALS['test_transients'][$key]);
     return true;
 }
-function get_post_meta($post_id, $key = '', $single = false) { return ''; }
+function get_post_meta($post_id, $key = '', $single = false) {
+    if (isset($GLOBALS['test_post_meta'][(int) $post_id]) && array_key_exists($key, $GLOBALS['test_post_meta'][(int) $post_id])) {
+        return $GLOBALS['test_post_meta'][(int) $post_id][$key];
+    }
+    return '';
+}
 function current_user_can($cap) { return false; }
 function wp_timezone() { return new DateTimeZone('UTC'); }
 

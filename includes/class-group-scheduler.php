@@ -36,15 +36,8 @@ class LISUN_AI_Writer_Group_Scheduler {
             return false;
         }
 
-        $last = $group['last_scheduled_at_utc'] ?? '';
-        if (empty($last) || $last === '0000-00-00 00:00:00') {
-            return true;
-        }
-        $last_ts = strtotime($last . ' UTC');
-        if ($last_ts === false) {
-            return true;
-        }
-        return time() >= $last_ts + $this->get_interval_seconds($group['cron_interval'] ?? 'daily');
+        $next = $this->get_next_run_timestamp($group);
+        return $next !== null && time() >= $next;
     }
 
     public function get_interval_seconds($interval) {
@@ -123,14 +116,65 @@ class LISUN_AI_Writer_Group_Scheduler {
         if (!empty($group['cycle_completed_at_utc'])) {
             return null;
         }
-        if (empty($group['last_scheduled_at_utc']) || $group['last_scheduled_at_utc'] === '0000-00-00 00:00:00') {
+        $next = $this->get_next_run_timestamp($group);
+        if ($next === null) {
             return null;
         }
-        $interval = $this->get_interval_seconds($group['cron_interval'] ?? 'daily');
-        $last_ts = strtotime($group['last_scheduled_at_utc'] . ' UTC');
-        if ($last_ts === false) {
-            return null;
+        return wp_date('Y-m-d H:i:s', $next, wp_timezone());
+    }
+
+    /**
+     * Daily / weekly schedules use a fixed wall-clock slot in the site timezone.
+     * Returning after the slot never shifts future runs: the next slot is still
+     * the configured weekday/time. Legacy sub-daily intervals keep old drift
+     * behaviour for backward compatibility.
+     */
+    public function get_next_run_timestamp($group) {
+        $group = is_array($group) ? $group : (array) $group;
+        $interval = (string) ($group['cron_interval'] ?? 'daily');
+        $last = (string) ($group['last_scheduled_at_utc'] ?? '');
+        if (!in_array($interval, array('daily', 'weekly'), true)) {
+            if ($last === '' || $last === '0000-00-00 00:00:00') {
+                return null;
+            }
+            $last_ts = strtotime($last . ' UTC');
+            return $last_ts === false ? null : $last_ts + $this->get_interval_seconds($interval);
         }
-        return wp_date('Y-m-d H:i:s', $last_ts + $interval, wp_timezone());
+        $tz = wp_timezone();
+        if ($last !== '' && $last !== '0000-00-00 00:00:00') {
+            $last_ts = strtotime($last . ' UTC');
+            if ($last_ts === false) {
+                return null;
+            }
+            $anchor = (new DateTimeImmutable('@' . $last_ts))->setTimezone($tz);
+        } else {
+            // Never scheduled: the moment the plan was last saved/enabled is the
+            // anchor. If its slot already passed today, wait for the next slot.
+            $stamp = (string) ($group['updated_at'] ?? ($group['created_at'] ?? ''));
+            try {
+                $anchor = new DateTimeImmutable($stamp !== '' ? $stamp : 'now', $tz);
+            } catch (Exception $e) {
+                $anchor = new DateTimeImmutable('now', $tz);
+            }
+        }
+        $time = (string) ($group['schedule_time'] ?? '09:00');
+        if (!preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $time)) {
+            $time = '09:00';
+        }
+        list($hour, $minute) = array_map('intval', explode(':', $time));
+        $candidate = $anchor->setTime($hour, $minute, 0);
+        if ($interval === 'daily') {
+            if ($candidate <= $anchor) {
+                $candidate = $candidate->modify('+1 day');
+            }
+            return $candidate->getTimestamp();
+        }
+        $weekday = max(1, min(7, (int) ($group['schedule_weekday'] ?? 1)));
+        $delta = ($weekday - (int) $anchor->format('N') + 7) % 7;
+        if ($delta === 0 && $candidate <= $anchor) {
+            $delta = 7;
+        }
+        $candidate = $candidate->modify('+' . $delta . ' days');
+        return $candidate->getTimestamp();
     }
 }

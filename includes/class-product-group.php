@@ -172,6 +172,15 @@ class LISUN_AI_Writer_Product_Group {
         if (isset($data['cron_max_posts'])) {
             $update_data['cron_max_posts'] = (int) $data['cron_max_posts'];
         }
+        if (isset($data['schedule_time'])) {
+            $time = trim((string) $data['schedule_time']);
+            if (preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $time)) {
+                $update_data['schedule_time'] = $time;
+            }
+        }
+        if (isset($data['schedule_weekday'])) {
+            $update_data['schedule_weekday'] = max(1, min(7, (int) $data['schedule_weekday']));
+        }
         if (isset($data['cycle_no'])) {
             $update_data['cycle_no'] = max(1, (int) $data['cycle_no']);
         }

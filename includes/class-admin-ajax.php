@@ -241,6 +241,18 @@ class LISUN_AI_Writer_Admin_Ajax {
 
         $max_posts = (int) ($_POST['cron_max_posts'] ?? 0);
         if ($max_posts < 0) wp_send_json_error(array('message' => __('上限不能为负数。', 'lisun-ai-writer')), 400);
+        $schedule_time = array_key_exists('schedule_time', $_POST)
+            ? $this->post_text('schedule_time', '09:00')
+            : (string) ($group->schedule_time ?? '09:00');
+        if (!preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $schedule_time)) {
+            wp_send_json_error(array('message' => __('执行时间格式必须为 HH:MM。', 'lisun-ai-writer')), 400);
+        }
+        $schedule_weekday = array_key_exists('schedule_weekday', $_POST)
+            ? (int) $_POST['schedule_weekday']
+            : (int) ($group->schedule_weekday ?? 1);
+        if ($schedule_weekday < 1 || $schedule_weekday > 7) {
+            wp_send_json_error(array('message' => __('星期必须为周一到周日。', 'lisun-ai-writer')), 400);
+        }
 
         $youtube_playlist = array_key_exists('youtube_playlist', $_POST) && is_scalar($_POST['youtube_playlist'])
             ? trim(sanitize_text_field(wp_unslash((string) $_POST['youtube_playlist'])))
@@ -292,6 +304,8 @@ class LISUN_AI_Writer_Admin_Ajax {
             'cron_enabled'   => $enabled,
             'cron_interval'  => $interval,
             'cron_max_posts' => $max_posts,
+            'schedule_time' => $schedule_time,
+            'schedule_weekday' => $schedule_weekday,
             'ai_temperature' => $ai_temp === null ? null : round($ai_temp, 2),
             'ai_top_p'        => $ai_topp === null ? null : round($ai_topp, 2),
             'ai_provider'     => $ai_prov,
@@ -305,7 +319,17 @@ class LISUN_AI_Writer_Admin_Ajax {
             wp_send_json_error(array('message' => __('保存失败，请检查数据库表。', 'lisun-ai-writer')));
         }
 
-        wp_send_json_success(array('msg' => $enabled ? __('调度已启用', 'lisun-ai-writer') : __('调度已暂停', 'lisun-ai-writer')));
+        $next_display = '';
+        if ($enabled) {
+            $fresh_group = LISUN_AI_Writer_Product_Group::get($gid);
+            if ($fresh_group) {
+                $next_display = (string) (new LISUN_AI_Writer_Group_Scheduler())->get_next_run_display((array) $fresh_group);
+            }
+        }
+        $message = $enabled
+            ? ($next_display !== '' ? sprintf(__('下次自动生成：%s', 'lisun-ai-writer'), $next_display) : __('自动运行已开启', 'lisun-ai-writer'))
+            : __('自动运行已暂停', 'lisun-ai-writer');
+        wp_send_json_success(array('msg' => $message, 'next_run' => $next_display));
     }
 
     public function ajax_save_product_keywords() {

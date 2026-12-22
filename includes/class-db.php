@@ -15,7 +15,7 @@ class LISUN_AI_Writer_DB {
     const TABLE_JOBS           = 'lisun_ai_writer_jobs';
     const TABLE_API_CALLS      = 'lisun_ai_writer_api_calls';
 
-    const DB_VERSION = '2.10.0';
+    const DB_VERSION = '2.11.0';
 
     public static function table($name) {
         global $wpdb;
@@ -32,6 +32,7 @@ class LISUN_AI_Writer_DB {
                 'columns' => array(
                     'id', 'name', 'slug', 'description', 'keywords', 'sort_order',
                     'cron_enabled', 'cron_interval', 'cron_max_posts', 'cron_last_run',
+                    'schedule_time', 'schedule_weekday',
                     'cycle_no', 'cycle_completed_at_utc', 'last_scheduled_at_utc',
                     'ai_provider', 'ai_model', 'ai_temperature', 'ai_top_p', 'ai_max_tokens',
                     'image_source_mode', 'image_folder_fallback', 'youtube_playlist',
@@ -96,6 +97,8 @@ class LISUN_AI_Writer_DB {
             cron_interval VARCHAR(20) DEFAULT 'daily',
             cron_max_posts INT DEFAULT 0,
             cron_last_run DATETIME DEFAULT NULL,
+            schedule_time VARCHAR(5) NOT NULL DEFAULT '09:00',
+            schedule_weekday TINYINT UNSIGNED NOT NULL DEFAULT 1,
             cycle_no INT UNSIGNED NOT NULL DEFAULT 1,
             cycle_completed_at_utc DATETIME DEFAULT NULL,
             last_scheduled_at_utc DATETIME DEFAULT NULL,
