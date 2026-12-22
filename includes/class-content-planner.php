@@ -179,7 +179,12 @@ class LISUN_AI_Writer_Inventory_Planner {
                 $matches = $bymodel[$m] ?? array();
                 if (count($matches) === 1) $pid = (int) $matches[0];
                 elseif (count($matches) > 1) $message = '型号匹配到多个产品，请改用产品ID';
-                else $message = '未找到型号';
+                else {
+                    $aliases = preg_match('/\p{L}/u', $r['product']) ? self::description_model_matches($r['product'], $products) : array();
+                    if (count($aliases) === 1) { $pid = (int) $aliases[0]; $message = '按产品描述中的型号匹配'; }
+                    elseif (count($aliases) > 1) $message = '多个产品描述含此型号，请改用主型号或产品ID';
+                    else $message = '未找到型号';
+                }
             }
             $title = $pid ? (string) get_the_title($pid) : '';
             $model = $pid ? (string) ($products[$pid]['model'] ?? '') : '';
@@ -498,6 +503,12 @@ class LISUN_AI_Writer_Inventory_Planner {
             if (count($matches) === 1) $pid = (int) $matches[0];
             elseif (count($matches) > 1) { $outcome = 'invalid'; $message = '匹配到多个产品，请改用产品ID或检查型号'; }
             elseif (ctype_digit($input) && isset($products[(int) $input])) $pid = (int) $input;
+            elseif (preg_match('/\p{L}/u', $input)) {
+                $aliases = self::description_model_matches($input, $products);
+                if (count($aliases) === 1) { $pid = (int) $aliases[0]; $message = '按产品描述中的型号匹配'; }
+                elseif (count($aliases) > 1) { $outcome = 'invalid'; $message = '多个产品描述含此型号，请改用主型号或产品ID'; }
+                else { $outcome = 'invalid'; $message = '未找到该型号'; }
+            }
             else { $outcome = 'invalid'; $message = '未找到该型号'; }
             $title = $pid ? (string) ($products[$pid]['title'] ?? get_the_title($pid)) : '';
             $real_model = $pid ? (string) ($products[$pid]['model'] ?? '') : '';
@@ -512,6 +523,21 @@ class LISUN_AI_Writer_Inventory_Planner {
             $rows[] = array('line' => $r['line'], 'input' => $input, 'product_id' => $pid, 'title' => $title, 'model' => $real_model, 'outcome' => $outcome, 'message' => $message);
         }
         return array('language' => $language, 'rows' => $rows, 'counts' => $counts, 'created' => time());
+    }
+
+    /** Variant model names listed inside published product descriptions (exact token, not prefixes). */
+    private static function description_model_matches($input, array $products) {
+        $parts = preg_split('/[^\p{L}\p{N}]+/u', $input, -1, PREG_SPLIT_NO_EMPTY);
+        if (!$parts) return array();
+        $pattern = implode('[\s\p{Z}\x{2010}-\x{2015}_-]*', array_map(function ($part) { return preg_quote($part, '/'); }, $parts));
+        $regex = '/(?<![\p{L}\p{N}])' . $pattern . '(?![\p{L}\p{N}])/iu'; $hits = array();
+        foreach ($products as $id => $p) {
+            $raw = (string) get_post_meta((int) $id, 'product-description', true);
+            if ($raw === '') continue;
+            $plain = html_entity_decode(wp_strip_all_tags($raw), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            if (preg_match($regex, $plain)) $hits[] = (int) $id;
+        }
+        return $hits;
     }
 
     public static function commit_model_import($preview) {

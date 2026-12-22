@@ -22,6 +22,7 @@ inv_t(count($tab_models) === 1 && $tab_models[0]['model'] === 'LPCE-2(LMS-9000)'
 $src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-content-planner.php');
 inv_t(strpos($src, "status='reserved'") !== false && strpos($src, 'random_int(0, count($eligible) - 1)') !== false, 'random draw without replacement reserves inventory');
 inv_t(strpos($src, 'get_next_run_timestamp') === false && strpos(file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-cron.php'), 'run_due()') !== false, 'cutover cron uses content plan rather than legacy group cycles');
+inv_t(strpos($src, 'description_model_matches') !== false && strpos($src, "product-description") !== false, 'published product-description variant models can resolve uniquely without prefix matching');
 $topic = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-topic-research.php');
 inv_t(strpos($topic, "source = 'group'") === false && strpos($topic, "g->keywords") === false, 'retired group keywords are never read by topic research');
 $admin_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-inventory-admin.php');
