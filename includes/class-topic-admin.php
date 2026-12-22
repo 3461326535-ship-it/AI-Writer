@@ -102,9 +102,8 @@ final class LISUN_AI_Writer_Topic_Admin {
                 </select>
             </label>
             <button class="button" type="submit"><?php esc_html_e('保存流程', 'lisun-ai-writer'); ?></button>
-            <p class="description"><?php esc_html_e('仅更改此组的写作流程，不会启用暂停的计划。下方的频率和上限会单独自动保存。', 'lisun-ai-writer'); ?></p>
             <?php if ($authorized_publish): ?>
-                <p class="aiw-publish-authorized" style="color:#1a7d2c;font-weight:600">✅ <?php esc_html_e('本组已授权自动发布：定时任务及手动「立即运行一次」通过校验后直接公开，不再逐篇确认。如需撤销，请切换为其他流程并保存。', 'lisun-ai-writer'); ?></p>
+                <p class="aiw-publish-authorized" style="color:#1a7d2c;font-weight:600"><?php esc_html_e('已授权自动发布；切换为其他流程可撤销。', 'lisun-ai-writer'); ?></p>
             <?php else: ?>
                 <label class="aiw-confirm"><input type="checkbox" name="confirm_publish" value="1">
                     <?php esc_html_e('我确认允许此分组的定时任务在通过校验后直接公开发布，不再逐篇确认。', 'lisun-ai-writer'); ?>

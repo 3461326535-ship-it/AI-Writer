@@ -558,7 +558,7 @@ class LISUN_AI_Writer_Admin_Pages {
                             <?php if (!$cycle_completed): ?>
                                 <button type="button" class="button button-small lisun-group-action lisun-run-group-now" data-group-id="<?php echo esc_attr($group['id']); ?>"
                                         title="<?php esc_attr_e('手动生成本遍下一个尚未完成的产品；不改变自动运行开关和间隔', 'lisun-ai-writer'); ?>">
-                                    <?php echo self::icon('play'); ?><?php esc_html_e('继续生成本遍下一篇', 'lisun-ai-writer'); ?>
+                            <?php echo self::icon('play'); ?><?php esc_html_e('生成下一篇', 'lisun-ai-writer'); ?>
                                 </button>
                             <?php endif; ?>
                             <?php if ($cycle_completed): ?>
@@ -603,7 +603,7 @@ class LISUN_AI_Writer_Admin_Pages {
                         <!-- 关键词 + 调度 双栏 -->
                         <div class="lisun-group-config">
                             <div class="lisun-group-config-left">
-<label class="lisun-config-label"> <?php esc_html_e('选题关键词（组设置）', 'lisun-ai-writer'); ?></label>
+<label class="lisun-config-label"> <?php esc_html_e('选题关键词', 'lisun-ai-writer'); ?></label>
                                 <div class="lisun-kw-row">
                                     <input type="text" class="lisun-kw-input large-text"
                                            value="<?php echo esc_attr($group['keywords'] ?? ''); ?>"
@@ -615,7 +615,7 @@ class LISUN_AI_Writer_Admin_Pages {
                                     <span class="lisun-kw-result" id="kw-result-<?php echo esc_attr($group['id']); ?>"></span>
 </div>
 <p class="description" style="margin-top:6px">
-    <?php esc_html_e('自动选题会围绕这里指定的关键词找真实可写的角度；产品自身设置的关键词优先于此项。多个词用逗号分隔，每篇按产品、语言、遍数固定选用其中一个；产品自身和组里都没填时，由选题研究自行决定关键词。', 'lisun-ai-writer'); ?>
+    <?php esc_html_e('自动选题围绕此关键词；产品自身关键词优先。', 'lisun-ai-writer'); ?>
 </p>
                             </div>
                             <div class="lisun-group-config-right">
@@ -716,12 +716,9 @@ class LISUN_AI_Writer_Admin_Pages {
                                             </select>
                                         </div>
                                         <button class="button button-small lisun-save-schedule" data-group-id="<?php echo esc_attr($group['id']); ?>">
-                                            <?php esc_html_e('保存自动运行设置', 'lisun-ai-writer'); ?>
+                                            <?php esc_html_e('保存', 'lisun-ai-writer'); ?>
                                         </button>
                                     </div>
-                                    <p class="description lisun-schedule-help" style="margin:6px 0 0">
-                                        <?php esc_html_e('开启后会按指定星期与时间自动生成下一篇：每天＝每天该时刻；每周＝每周所选星期该时刻。时间使用站点时区，总调度每10分钟检查一次，到点后通常在10分钟内入队；某次晚执行不会让以后的时间漂移。', 'lisun-ai-writer'); ?>
-                                    </p>
                                 </div>
                             </div>
                         </div>
@@ -734,13 +731,13 @@ class LISUN_AI_Writer_Admin_Pages {
                             </select>
                             <label style="display:inline-block;margin-left:16px"><input type="checkbox" class="lisun-group-image-fallback" data-group-id="<?php echo esc_attr($group['id']); ?>" <?php checked(!isset($group['image_folder_fallback']) || !empty($group['image_folder_fallback'])); ?>>
                                 <?php esc_html_e('型号文件夹为空或读取失败时回退产品自身图片', 'lisun-ai-writer'); ?></label>
-                            <p class="description" style="margin:4px 0 10px"><?php esc_html_e('按本组产品的型号匹配 WP Media Folder 的同名 wpmf-category 文件夹；每组独立选择取图方式，修改后自动保存。', 'lisun-ai-writer'); ?></p>
+                            <p class="description" style="margin:4px 0 10px"><?php esc_html_e('按产品型号匹配同名文件夹；修改后自动保存。', 'lisun-ai-writer'); ?></p>
                             <label class="lisun-config-label" for="group-youtube-playlist-<?php echo esc_attr($group['id']); ?>"><?php esc_html_e('YouTube playlist（本组）', 'lisun-ai-writer'); ?></label>
                             <input type="text" class="large-text lisun-group-youtube-playlist" id="group-youtube-playlist-<?php echo esc_attr($group['id']); ?>"
                                    data-group-id="<?php echo esc_attr($group['id']); ?>"
                                    value="<?php echo esc_attr($group['youtube_playlist'] ?? ''); ?>"
                                    placeholder="https://www.youtube.com/playlist?list=...">
-                            <p class="description" style="margin:4px 0 0"><?php esc_html_e('本组专用的 YouTube 播放列表 URL 或 ID；留空则该组继续使用产品自身视频。修改后自动保存。全站总开关和 API Key 在「设置 → 媒体来源」。', 'lisun-ai-writer'); ?></p>
+                            <p class="description" style="margin:4px 0 0"><?php esc_html_e('留空则使用产品自身视频；修改后自动保存。', 'lisun-ai-writer'); ?></p>
                             <span class="lisun-youtube-playlist-status" id="youtube-playlist-status-<?php echo esc_attr($group['id']); ?>" style="color:#2271b1"></span>
                         </div>
 
@@ -845,7 +842,7 @@ class LISUN_AI_Writer_Admin_Pages {
                 </div>
                 <div class="lisun-stat-card">
                     <span class="lisun-stat-num">¥<?php echo number_format($stats['estimated_cost'] ?? 0, 2); ?></span>
-                    <span class="lisun-stat-label"><?php esc_html_e('历史累计预估 API 费用（非账单）', 'lisun-ai-writer'); ?></span>
+                    <span class="lisun-stat-label"><?php esc_html_e('累计预估费用', 'lisun-ai-writer'); ?></span>
                 </div>
                 <div class="lisun-stat-card">
                     <span class="lisun-stat-num"><?php echo (int) $stats['total_calls']; ?></span>
@@ -1305,7 +1302,7 @@ class LISUN_AI_Writer_Admin_Pages {
                         <td>
                             <label><input type="checkbox" name="auto_restart_after_complete" value="1" <?php checked($options['auto_restart_after_complete'] ?? false); ?>>
                                 <?php esc_html_e('分组内全部产品生成完毕后，自动重新从头轮询（关闭则完成后停止）', 'lisun-ai-writer'); ?></label>
-                            <p class="description"><?php esc_html_e('开启后，后续完成的轮次会自动进入下一轮；已经显示“已完成”的分组需要在分组卡片点击“开始下一轮”确认一次。仅在 cron_max_posts=0（不限上限）时有意义。', 'lisun-ai-writer'); ?></p>
+                            <p class="description"><?php esc_html_e('本遍完成后自动开始下一遍。', 'lisun-ai-writer'); ?></p>
                         </td>
                     </tr>
                     <tr>

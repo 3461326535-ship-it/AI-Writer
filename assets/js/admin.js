@@ -719,7 +719,7 @@ jQuery(document).ready(function ($) {
             },
             success: function(resp) {
                 if (resp.success) {
-                    $btn.prop('disabled', false).text('💾 ' + (i18n.save_schedule || '保存调度'));
+                    $btn.prop('disabled', false).text(i18n.save_schedule || '保存');
                     $status.css('color', '#40c057');
                     if ($youtubeStatus.length) $youtubeStatus.text(i18n.saved || 'Saved');
                     if (enabled) {
@@ -729,13 +729,13 @@ jQuery(document).ready(function ($) {
                         $status.css('color', '#868e96');
                     }
                 } else {
-                    $btn.prop('disabled', false).text('💾 ' + (i18n.save_schedule || '保存调度'));
+                    $btn.prop('disabled', false).text(i18n.save_schedule || '保存');
                     $status.css('color', '#e74c3c').text(i18n.save_failed || '保存失败');
                     if (showAlert) alert((i18n.save_failed || '保存失败') + ': ' + (resp.data && resp.data.message || (i18n.unknown_error || '未知错误')));
                 }
             },
             error: function() {
-                $btn.prop('disabled', false).text('💾 ' + (i18n.save_schedule || '保存调度'));
+                $btn.prop('disabled', false).text(i18n.save_schedule || '保存');
                 $status.css('color', '#e74c3c').text(i18n.network_error || '网络错误');
                 if (showAlert) alert(i18n.network_error || '网络错误，请重试');
             }
