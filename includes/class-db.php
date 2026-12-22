@@ -13,9 +13,11 @@ class LISUN_AI_Writer_DB {
     const TABLE_GROUP_PRODUCTS = 'lisun_ai_writer_group_products';
     const TABLE_LOGS           = 'lisun_ai_writer_logs';
     const TABLE_JOBS           = 'lisun_ai_writer_jobs';
-    const TABLE_API_CALLS      = 'lisun_ai_writer_api_calls';
+const TABLE_API_CALLS      = 'lisun_ai_writer_api_calls';
+const TABLE_INVENTORY      = 'lisun_ai_writer_inventory';
+const TABLE_PLAN_SLOTS     = 'lisun_ai_writer_plan_slots';
 
-    const DB_VERSION = '2.12.0';
+const DB_VERSION = '2.13.0';
 
     public static function table($name) {
         global $wpdb;
@@ -67,6 +69,17 @@ class LISUN_AI_Writer_DB {
                     'estimated_cost_cny', 'cost_basis', 'created_at_utc',
                 ),
                 'indexes' => array('PRIMARY', 'job_id', 'post_id', 'provider_model', 'created_at_utc', 'operation_status'),
+            ),
+            self::TABLE_INVENTORY => array(
+                'columns' => array(
+                    'id', 'product_id', 'language', 'keyword', 'keyword_hash', 'status',
+                    'reserved_job_id', 'used_post_id', 'used_at_utc', 'created_at_utc', 'updated_at_utc',
+                ),
+                'indexes' => array('PRIMARY', 'product_language_hash', 'status_product'),
+            ),
+            self::TABLE_PLAN_SLOTS => array(
+                'columns' => array('id', 'plan_date', 'slot_key', 'slot_time', 'status', 'reason', 'job_id', 'product_id', 'inventory_id', 'created_at_utc', 'updated_at_utc'),
+                'indexes' => array('PRIMARY', 'date_slot', 'job_id'),
             ),
         );
     }
@@ -205,11 +218,48 @@ class LISUN_AI_Writer_DB {
             KEY  operation_status (operation, status)
         ) {$charset_collate}";
 
+        $inventory_table = $wpdb->prefix . self::TABLE_INVENTORY;
+        $slots_table = $wpdb->prefix . self::TABLE_PLAN_SLOTS;
+        $sql_inventory = "CREATE TABLE {$inventory_table} (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            product_id BIGINT UNSIGNED NOT NULL,
+            language VARCHAR(10) NOT NULL DEFAULT 'zh',
+            keyword VARCHAR(255) NOT NULL,
+            keyword_hash CHAR(64) NOT NULL,
+            status VARCHAR(20) NOT NULL DEFAULT 'available',
+            reserved_job_id BIGINT UNSIGNED DEFAULT NULL,
+            used_post_id BIGINT UNSIGNED DEFAULT NULL,
+            used_at_utc DATETIME DEFAULT NULL,
+            created_at_utc DATETIME NOT NULL,
+            updated_at_utc DATETIME NOT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY product_language_hash (product_id, language, keyword_hash),
+            KEY status_product (status, product_id)
+        ) {$charset_collate}";
+        $sql_slots = "CREATE TABLE {$slots_table} (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            plan_date DATE NOT NULL,
+            slot_key VARCHAR(32) NOT NULL,
+            slot_time VARCHAR(8) NOT NULL,
+            status VARCHAR(20) NOT NULL DEFAULT 'planning',
+            reason VARCHAR(255) DEFAULT NULL,
+            job_id BIGINT UNSIGNED DEFAULT NULL,
+            product_id BIGINT UNSIGNED DEFAULT NULL,
+            inventory_id BIGINT UNSIGNED DEFAULT NULL,
+            created_at_utc DATETIME NOT NULL,
+            updated_at_utc DATETIME NOT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY date_slot (plan_date, slot_key),
+            KEY job_id (job_id)
+        ) {$charset_collate}";
+
         dbDelta($sql_groups);
         dbDelta($sql_group_products);
         dbDelta($sql_logs);
         dbDelta($sql_jobs);
         dbDelta($sql_calls);
+        dbDelta($sql_inventory);
+        dbDelta($sql_slots);
 
         delete_transient('lisun_ai_writer_tables_ok');
         return self::verify_schema();
@@ -405,6 +455,12 @@ class LISUN_AI_Writer_DB {
         }
         if (version_compare($from_version, '2.12.0', '<') && class_exists('LISUN_AI_Writer_Api_Ledger')) {
             LISUN_AI_Writer_Api_Ledger::refresh_estimated_costs();
+        }
+        if (version_compare($from_version, '2.13.0', '<')) {
+            update_option('lisun_ai_writer_inventory_cutover', '1', false);
+            if (class_exists('LISUN_AI_Writer_Inventory_Planner')) {
+                LISUN_AI_Writer_Inventory_Planner::migrate_legacy_product_keywords();
+            }
         }
     }
 

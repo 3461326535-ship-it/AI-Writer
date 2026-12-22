@@ -72,6 +72,7 @@ class LISUN_AI_Writer_Admin_UI {
             remove_submenu_page('lisun-ai-writer', 'lisun-ai-writer-topics');
         }
         remove_submenu_page('lisun-ai-writer', 'lisun-ai-writer-logs');
+        remove_submenu_page('lisun-ai-writer', 'lisun-ai-writer-groups');
     }
 
     public function highlight_section($file) {
@@ -107,6 +108,13 @@ class LISUN_AI_Writer_Admin_UI {
         );
 
         // 产品列表 + 生成
+        add_submenu_page(
+            'lisun-ai-writer', __('内容计划', 'lisun-ai-writer'),
+            __('内容计划', 'lisun-ai-writer'),
+            LISUN_AI_Writer_Capabilities::MANAGE, 'lisun-ai-writer-plan',
+            array('LISUN_AI_Writer_Inventory_Admin', 'render')
+        );
+
         add_submenu_page(
             'lisun-ai-writer', __('文章创作', 'lisun-ai-writer'),
             __('文章创作', 'lisun-ai-writer'),

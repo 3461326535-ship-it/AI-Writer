@@ -623,6 +623,9 @@ class LISUN_AI_Writer_Job_Service {
             }
 
             LISUN_AI_Writer_Job_Repository::mark_failed($job_id, $owner, $code, $message);
+            if (class_exists('LISUN_AI_Writer_Inventory_Planner')) {
+                LISUN_AI_Writer_Inventory_Planner::release_job($job, 'failed');
+            }
             LISUN_AI_Writer_Logger::error(
                 "生成任务永久失败: {$message}",
                 array('job_id' => $job_id, 'product_id' => (int) $job->product_id, 'error_code' => $code)
@@ -644,6 +647,9 @@ class LISUN_AI_Writer_Job_Service {
             LISUN_AI_Writer_Logger::info('定时任务已自动发布。', array('job_id' => $job_id, 'post_id' => $post_id));
         }
         if ($marked) {
+            if (class_exists('LISUN_AI_Writer_Inventory_Planner')) {
+                LISUN_AI_Writer_Inventory_Planner::on_job_succeeded($job, $post_id);
+            }
             self::maybe_complete_group_cycle_after_success($job);
         }
         self::schedule_follow_up();

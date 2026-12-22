@@ -48,23 +48,6 @@ class LISUN_AI_Writer_Article_Generator {
         $product_kw = get_post_meta($product_id, '_lisun_ai_keywords', true);
         if (!empty($product_kw)) {
             $all_keywords = array_map('trim', explode(',', (string) $product_kw));
-        } else {
-            $groups = array();
-            if (!empty($options['group_id'])) {
-                $g = LISUN_AI_Writer_Product_Group::get((int) $options['group_id']);
-                if ($g) {
-                    $groups = array($g);
-                }
-            }
-            if (!$groups) {
-                $groups = LISUN_AI_Writer_Product_Group::get_groups_for_product($product_id);
-            }
-            foreach ((array) $groups as $g) {
-                $keywords = is_array($g) ? ($g['keywords'] ?? '') : ($g->keywords ?? '');
-                if (!empty($keywords)) {
-                    $all_keywords = array_merge($all_keywords, array_map('trim', explode(',', $keywords)));
-                }
-            }
         }
 
         $all_keywords = array_values(array_unique(array_filter($all_keywords, 'strlen')));

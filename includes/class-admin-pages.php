@@ -1298,14 +1298,6 @@ class LISUN_AI_Writer_Admin_Pages {
                         </td>
                     </tr>
                     <tr>
-                        <th><?php esc_html_e('循环策略', 'lisun-ai-writer'); ?></th>
-                        <td>
-                            <label><input type="checkbox" name="auto_restart_after_complete" value="1" <?php checked($options['auto_restart_after_complete'] ?? false); ?>>
-                                <?php esc_html_e('分组内全部产品生成完毕后，自动重新从头轮询（关闭则完成后停止）', 'lisun-ai-writer'); ?></label>
-                            <p class="description"><?php esc_html_e('本遍完成后自动开始下一遍。', 'lisun-ai-writer'); ?></p>
-                        </td>
-                    </tr>
-                    <tr>
                         <th><?php esc_html_e('Token 成本定价', 'lisun-ai-writer'); ?></th>
                         <td>
                             <table class="lisun-pricing-table" style="width:auto">

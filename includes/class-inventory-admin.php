@@ -1,0 +1,156 @@
+<?php
+/** Admin screen and form handler for the product-inventory content plan. */
+if (!defined('ABSPATH')) exit;
+
+class LISUN_AI_Writer_Inventory_Admin {
+    public static function init() {
+        add_action('admin_post_lisun_aiw_inventory_action', array(__CLASS__, 'handle_post'));
+    }
+
+    private static function url($args = array()) {
+        return add_query_arg(array_merge(array('page' => 'lisun-ai-writer-plan'), $args), admin_url('admin.php'));
+    }
+
+    private static function redirect($args) {
+        wp_safe_redirect(self::url($args));
+        exit;
+    }
+
+    public static function handle_post() {
+        if (!current_user_can('manage_options')) wp_die(__('权限不足。', 'lisun-ai-writer'));
+        check_admin_referer('lisun_aiw_inventory_action', 'lisun_aiw_inventory_nonce');
+        $action = sanitize_key($_POST['aiw_action'] ?? '');
+        if ($action === 'save_plan') {
+            $result = LISUN_AI_Writer_Inventory_Planner::save_plan(wp_unslash($_POST['plan'] ?? array()));
+            self::redirect(is_wp_error($result) ? array('plan_error' => $result->get_error_message()) : array('updated' => '1'));
+        }
+        if ($action === 'run_now') {
+            $result = LISUN_AI_Writer_Inventory_Planner::enqueue_now();
+            self::redirect(is_wp_error($result) ? array('run_error' => $result->get_error_message()) : array('run' => (int) $result['job_id']));
+        }
+        if ($action === 'preview_import' || $action === 'commit_import') {
+            if ($action === 'commit_import') {
+                $token = sanitize_key($_POST['preview_token'] ?? '');
+                $key = 'lisun_aiw_preview_' . get_current_user_id() . '_' . $token;
+                $preview = get_transient($key);
+                if (!is_array($preview)) self::redirect(array('import_error' => '预览已过期，请重新预览'));
+                $added = LISUN_AI_Writer_Inventory_Planner::commit_import($preview);
+                delete_transient($key);
+                self::redirect(array('imported' => (int) $added));
+            }
+            $text = isset($_POST['inventory_csv']) ? wp_unslash((string) $_POST['inventory_csv']) : '';
+            if (isset($_FILES['inventory_file']) && is_array($_FILES['inventory_file']) && ($_FILES['inventory_file']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
+                if ((int) $_FILES['inventory_file']['size'] > 1048576) self::redirect(array('import_error' => '文件不能超过1MB'));
+                $read = file_get_contents($_FILES['inventory_file']['tmp_name']);
+                if ($read !== false && trim($read) !== '') $text = $read;
+            }
+            if (trim($text) === '') self::redirect(array('import_error' => '请粘贴或上传CSV'));
+            $plan = LISUN_AI_Writer_Inventory_Planner::plan();
+            $preview = LISUN_AI_Writer_Inventory_Planner::preview_import($text, $plan['language']);
+            $token = strtolower(wp_generate_password(24, false));
+            set_transient('lisun_aiw_preview_' . get_current_user_id() . '_' . $token, $preview, 15 * MINUTE_IN_SECONDS);
+            self::redirect(array('preview' => $token));
+        }
+        self::redirect(array());
+    }
+
+    private static function status_label($status) {
+        $map = array('queued' => '已入队', 'planning' => '准备中', 'produced' => '已生成', 'shortage' => '缺可排产品', 'blocked' => '暂缓', 'missed' => '已错过', 'failed' => '失败', 'running' => '生成中', 'retry_wait' => '重试中', 'succeeded' => '已生成');
+        return $map[$status] ?? $status;
+    }
+
+    public static function render() {
+        global $wpdb;
+        $planner = 'LISUN_AI_Writer_Inventory_Planner';
+        $plan = $planner::plan(); $summary = $planner::summary($plan); $today = $planner::today_slots(); $upcoming = $planner::upcoming(3);
+        $preview = null; $preview_token = sanitize_key($_GET['preview'] ?? '');
+        if ($preview_token !== '') {
+            $candidate = get_transient('lisun_aiw_preview_' . get_current_user_id() . '_' . $preview_token);
+            if (is_array($candidate)) { $preview = $candidate; $preview_token = $preview_token; } else $preview_token = '';
+        }
+        echo '<div class="wrap lisun-ai-writer-wrap aiw-plan">';
+        echo '<h1>' . esc_html__('内容计划', 'lisun-ai-writer') . '</h1>';
+        if (!empty($_GET['updated'])) echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__('已保存', 'lisun-ai-writer') . '</p></div>';
+        if (!empty($_GET['plan_error'])) echo '<div class="notice notice-error"><p>' . esc_html((string) wp_unslash($_GET['plan_error'])) . '</p></div>';
+        if (!empty($_GET['import_error'])) echo '<div class="notice notice-error"><p>' . esc_html((string) wp_unslash($_GET['import_error'])) . '</p></div>';
+        if (isset($_GET['imported'])) echo '<div class="notice notice-success is-dismissible"><p>' . esc_html(sprintf(__('已导入 %d 条关键词', 'lisun-ai-writer'), (int) $_GET['imported'])) . '</p></div>';
+        if (!empty($_GET['run_error'])) echo '<div class="notice notice-warning"><p>' . esc_html((string) wp_unslash($_GET['run_error'])) . '</p></div>';
+        if (!empty($_GET['run'])) {
+            $job = LISUN_AI_Writer_Job_Repository::get((int) $_GET['run']);
+            if ($job) echo '<div class="notice notice-success is-dismissible"><p>' . esc_html(sprintf(__('已入队：%s · %s'), get_the_title((int) $job->product_id), (string) ($job->id ?? ''))) . '</p></div>';
+        }
+        if ($plan['enabled'] && $summary['available'] < $summary['daily']) echo '<div class="notice notice-error"><p>' . esc_html(sprintf(__('可用关键词 %1$d 条，不足下一轮每日 %2$d 篇。'), $summary['available'], $summary['daily'])) . '</p></div>';
+        if ($plan['enabled'] && $summary['low']) {
+            $names = array(); foreach (array_slice($summary['low'], 0, 6) as $r) $names[] = ($r['model'] ?: $r['title']) . '（' . $r['available'] . '/' . $r['total'] . '）';
+            echo '<div class="notice notice-warning"><p>' . esc_html__('库存偏低：', 'lisun-ai-writer') . esc_html(implode('、', $names)) . '</p></div>';
+        }
+        echo '<div class="aiw-plan-cards">';
+        echo '<section class="aiw-panel"><span>' . esc_html__('可排天数', 'lisun-ai-writer') . '</span><strong>' . (int) $summary['days'] . ' <small>' . esc_html__('天', 'lisun-ai-writer') . '</small></strong></section>';
+        echo '<section class="aiw-panel"><span>' . esc_html__('可用关键词', 'lisun-ai-writer') . '</span><strong>' . (int) $summary['available'] . ' <small>' . esc_html__('条', 'lisun-ai-writer') . '</small></strong></section>';
+        echo '<section class="aiw-panel"><span>' . esc_html__('每日篇数', 'lisun-ai-writer') . '</span><strong>' . (int) $summary['daily'] . ' <small>' . esc_html__('篇', 'lisun-ai-writer') . '</small></strong></section>';
+        echo '<section class="aiw-panel"><span>' . esc_html__('下次运行', 'lisun-ai-writer') . '</span><strong>' . ($upcoming ? esc_html($upcoming[0]['label']) : '—') . '</strong></section>';
+        echo '</div>';
+        if ($plan['enabled']) {
+            echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="margin:-6px 0 16px">';
+            wp_nonce_field('lisun_aiw_inventory_action', 'lisun_aiw_inventory_nonce');
+            echo '<input type="hidden" name="action" value="lisun_aiw_inventory_action"><input type="hidden" name="aiw_action" value="run_now"><button type="submit" class="button">' . esc_html__('立即生成一篇', 'lisun-ai-writer') . '</button></form>';
+        }
+        echo '<div class="aiw-plan-grid"><div>';
+        echo '<section class="aiw-panel"><h2>' . esc_html__('自动计划', 'lisun-ai-writer') . '</h2>';
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+        wp_nonce_field('lisun_aiw_inventory_action', 'lisun_aiw_inventory_nonce');
+        echo '<input type="hidden" name="action" value="lisun_aiw_inventory_action"><input type="hidden" name="aiw_action" value="save_plan">';
+        echo '<input type="hidden" name="plan[enabled]" value="0"><label class="aiw-plan-check"><input type="checkbox" name="plan[enabled]" value="1" ' . checked($plan['enabled'], true, false) . '> ' . esc_html__('自动运行', 'lisun-ai-writer') . '</label>';
+        echo '<div class="aiw-plan-fields">';
+        echo '<label>' . esc_html__('语言', 'lisun-ai-writer') . '<select name="plan[language]"><option value="zh" ' . selected($plan['language'], 'zh', false) . '>中文</option><option value="en" ' . selected($plan['language'], 'en', false) . '>English</option></select></label>';
+        echo '<label>' . esc_html__('执行时间', 'lisun-ai-writer') . '<input type="text" name="plan[slots]" value="' . esc_attr(implode(', ', $plan['slots'])) . '" placeholder="09:00, 13:00, 17:00"></label>';
+        echo '<label>' . esc_html__('同型号冷却天数', 'lisun-ai-writer') . '<input type="number" name="plan[cooldown_days]" min="0" max="365" value="' . (int) $plan['cooldown_days'] . '"></label>';
+        echo '<label>' . esc_html__('低库存阈值', 'lisun-ai-writer') . '<input type="number" name="plan[low_stock_threshold]" min="0" max="100" value="' . (int) $plan['low_stock_threshold'] . '"></label>';
+        echo '</div><p><button type="submit" class="button button-primary">' . esc_html__('保存', 'lisun-ai-writer') . '</button></p></form></section>';
+        echo '<section class="aiw-panel"><h2>' . esc_html__('今日槽位', 'lisun-ai-writer') . '</h2>';
+        if (!$today['rows']) echo '<p class="description">' . esc_html__('暂无记录', 'lisun-ai-writer') . '</p>';
+        else {
+            echo '<table class="widefat striped lisun-product-mini-table"><thead><tr><th>时间</th><th>状态</th><th>产品</th><th>关键词</th><th>任务</th></tr></thead><tbody>';
+            foreach ($today['rows'] as $row) {
+                $job_status = $row['job_status'] ?: $row['status'];
+                $detail = $row['status'] === 'shortage' || $row['status'] === 'blocked' || $row['status'] === 'missed' ? (string) $row['reason'] : '';
+                $kw = $row['inventory_id'] ? (string) $wpdb->get_var($wpdb->prepare('SELECT keyword FROM ' . $planner::inventory_table() . ' WHERE id=%d', (int) $row['inventory_id'])) : '';
+                echo '<tr><td>' . esc_html((string) $row['slot_time']) . '</td><td>' . esc_html(self::status_label((string) $job_status)) . ($detail ? '<br><small>' . esc_html($detail) . '</small>' : '') . '</td><td>' . ($row['product_id'] ? esc_html(get_the_title((int) $row['product_id'])) : '—') . '</td><td>' . ($kw !== '' ? esc_html($kw) : '—') . '</td><td>' . ($row['job_id'] ? '#' . (int) $row['job_id'] : '—') . '</td></tr>';
+            }
+            echo '</tbody></table>';
+        }
+        echo '</section>';
+        echo '<section class="aiw-panel"><h2>' . esc_html__('关键词库存', 'lisun-ai-writer') . '</h2>';
+        if (!$summary['rows']) echo '<p class="description">' . esc_html__('暂无库存', 'lisun-ai-writer') . '</p>';
+        else {
+            echo '<table class="widefat striped lisun-product-mini-table"><thead><tr><th>产品</th><th>型号</th><th>可用</th><th>已预留</th><th>已用</th><th>总量</th></tr></thead><tbody>';
+            foreach ($summary['rows'] as $r) {
+                $class = $r['available'] === 0 ? 'aiw-stock-empty' : ($r['available'] <= $plan['low_stock_threshold'] ? 'aiw-stock-low' : '');
+                echo '<tr class="' . esc_attr($class) . '"><td>' . esc_html($r['title']) . '</td><td><code>' . esc_html($r['model'] ?: '—') . '</code></td><td><strong>' . (int) $r['available'] . '</strong> / ' . (int) $r['total'] . '</td><td>' . (int) $r['reserved'] . '</td><td>' . (int) $r['used'] . '</td><td>' . (int) $r['total'] . '</td></tr>';
+            }
+            echo '</tbody></table>';
+        }
+        echo '</section></div><div>';
+        echo '<section class="aiw-panel"><h2>' . esc_html__('批量导入关键词', 'lisun-ai-writer') . '</h2>';
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" enctype="multipart/form-data">';
+        wp_nonce_field('lisun_aiw_inventory_action', 'lisun_aiw_inventory_nonce');
+        echo '<input type="hidden" name="action" value="lisun_aiw_inventory_action"><input type="hidden" name="aiw_action" value="preview_import">';
+        echo '<textarea name="inventory_csv" rows="7" class="large-text code" placeholder="GDJS-015B,温湿度箱校准&#10;GDJS-015B,温湿度箱露点&#10;750,温湿度箱计量"></textarea>';
+        echo '<p><input type="file" name="inventory_file" accept=".csv,.tsv,.txt"><button type="submit" class="button button-primary">' . esc_html__('预览导入', 'lisun-ai-writer') . '</button></p></form></section>';
+        if ($preview) {
+            $counts = $preview['counts'];
+            echo '<section class="aiw-panel"><h2>' . esc_html(sprintf(__('导入预览 · %s'), $preview['language'] === 'en' ? 'English' : '中文')) . '</h2>';
+            echo '<p><strong>' . esc_html(sprintf(__('新增 %1$d · 重复 %2$d · 无效 %3$d'), counts['new'], $counts['duplicate'], $counts['invalid'])) . '</strong></p>';
+            echo '<table class="widefat striped lisun-product-mini-table"><thead><tr><th>行</th><th>输入产品</th><th>匹配</th><th>关键词</th><th>结果</th></tr></thead><tbody>';
+            foreach (array_slice($preview['rows'], 0, 80) as $r) echo '<tr><td>' . (int) $r['line'] . '</td><td>' . esc_html($r['product']) . '</td><td>' . esc_html($r['title'] ?: '—') . '</td><td>' . esc_html($r['keyword']) . '</td><td>' . esc_html(self::status_label($r['outcome']) === $r['outcome'] ? (array('new' => '新增', 'duplicate' => '重复', 'invalid' => '无效')[$r['outcome']] ?? $r['outcome']) : self::status_label($r['outcome'])) . ($r['message'] ? ' · ' . esc_html($r['message']) : '') . '</td></tr>';
+            echo '</tbody></table>';
+            if ($counts['new'] > 0) {
+                echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+                wp_nonce_field('lisun_aiw_inventory_action', 'lisun_aiw_inventory_nonce');
+                echo '<input type="hidden" name="action" value="lisun_aiw_inventory_action"><input type="hidden" name="aiw_action" value="commit_import"><input type="hidden" name="preview_token" value="' . esc_attr($preview_token) . '"><button type="submit" class="button button-primary">' . esc_html(sprintf(__('确认导入 %d 条'), (int) $counts['new'])) . '</button> <a class="button" href="' . esc_url(self::url()) . '">' . esc_html__('取消', 'lisun-ai-writer') . '</a></form>';
+            }
+            echo '</section>';
+        }
+        echo '</div></div></div>';
+    }
+}

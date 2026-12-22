@@ -123,23 +123,6 @@ final class LISUN_AI_Writer_Topic_Research {
         if (trim($own) !== '') {
             $list = $own;
             $source = 'product';
-        } else {
-            $group_id = (int) ($context['group_id'] ?? 0);
-            $groups = array();
-            if ($group_id && class_exists('LISUN_AI_Writer_Product_Group')) {
-                $g = LISUN_AI_Writer_Product_Group::get($group_id);
-                if ($g) $groups = array($g);
-            } elseif (class_exists('LISUN_AI_Writer_Product_Group') && method_exists('LISUN_AI_Writer_Product_Group', 'get_groups_for_product')) {
-                $groups = (array) LISUN_AI_Writer_Product_Group::get_groups_for_product($product_id);
-            }
-            foreach ($groups as $group) {
-                $raw = is_array($group) ? (string) ($group['keywords'] ?? '') : (string) ($group->keywords ?? '');
-                if (trim($raw) !== '') {
-                    $list = $raw;
-                    $source = 'group';
-                    break;
-                }
-            }
         }
         if (is_array($list) || is_object($list)) {
             $flat = array();

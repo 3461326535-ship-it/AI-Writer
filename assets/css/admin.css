@@ -771,11 +771,31 @@ body:has(.lisun-ai-writer-wrap) { background: #f5f7fb; }
 .aiw-history[open] summary { margin-bottom: 8px; }
 .aiw-history-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; border-top: 1px solid #edf0f6; padding: 10px 0; color: #52617b; font-size: 13px; }
 .aiw-history-row strong { color: #17253e; text-align: right; }
+.aiw-plan-cards { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; margin:18px 0; }
+.aiw-plan-cards .aiw-panel { padding:18px 20px; margin:0; }
+.aiw-plan-cards span { display:block; color:#52617b; font-size:13px; margin-bottom:5px; }
+.aiw-plan-cards strong { font-size:26px; line-height:1.3; color:#17253e; white-space:nowrap; }
+.aiw-plan-cards strong small { font-size:13px; font-weight:500; color:#52617b; }
+.aiw-plan-grid { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,.9fr); gap:20px; align-items:start; }
+.aiw-plan-grid > div > .aiw-panel { margin-bottom:20px; }
+.aiw-plan-check { display:inline-flex; align-items:center; gap:6px; font-weight:600; color:#17253e; margin:2px 0 14px; }
+.aiw-plan-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px 18px; }
+.aiw-plan-fields label { display:flex; flex-direction:column; gap:5px; color:#52617b; font-size:13px; font-weight:600; }
+.aiw-plan-fields input, .aiw-plan-fields select { width:100%; max-width:none; }
+.aiw-plan textarea { width:100%; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
+.aiw-stock-low td { background:#fff8e5 !important; }
+.aiw-stock-low td:nth-child(3), .aiw-stock-low td:nth-child(3) strong { color:#9a5b00; }
+.aiw-stock-empty td { background:#fff0ef !important; }
+.aiw-stock-empty td:nth-child(3) { color:#b42318; }
+.aiw-plan .notice { margin-left:0; }
+.aiw-plan .widefat td, .aiw-plan .widefat th { padding:8px 10px; font-size:13px; }
 @media (max-width: 1100px) {
     .aiw-columns { grid-template-columns: minmax(0,1fr); }
     .aiw-metrics .dashicons { display: none; }
     .aiw-hero { background-size: 35% 100%, cover; }
     .aiw-periods { grid-template-columns: minmax(0,1fr); }
+    .aiw-plan-cards { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .aiw-plan-grid { grid-template-columns: minmax(0,1fr); }
 }
 @media (max-width: 782px) {
     .wrap.lisun-ai-writer-wrap { padding: 0; margin-right: 10px; }
@@ -793,6 +813,7 @@ body:has(.lisun-ai-writer-wrap) { background: #f5f7fb; }
     .aiw-chart { gap: 4px; overflow-x: auto; align-items: stretch; }
     .aiw-chart-col { min-width: 25px; }
     .aiw-chart-foot { flex-direction: column; gap: 3px; }
+    .aiw-plan-fields { grid-template-columns: minmax(0,1fr); }
     .lisun-ai-writer-wrap { overflow-x: auto; }
     .lisun-product-table thead { display: none; }
     .lisun-product-table tbody tr[id^="product-row-"] { display: block; padding: 10px; border-bottom: 1px solid #d8dfeb; }

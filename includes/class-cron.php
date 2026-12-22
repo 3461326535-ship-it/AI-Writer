@@ -126,6 +126,13 @@ class LISUN_AI_Writer_Cron {
         // no new due group/product to enqueue.
         LISUN_AI_Writer_Job_Service::wake_existing_jobs();
 
+        // v2.13 cutover: automatic enqueueing is driven only by product
+        // keyword inventory and the central content plan. Legacy groups and
+        // their cycles are no longer auto-scheduled.
+        if (get_option(LISUN_AI_Writer_Inventory_Planner::CUTOVER_OPTION, '0') === '1') {
+            return class_exists('LISUN_AI_Writer_Inventory_Planner') ? LISUN_AI_Writer_Inventory_Planner::run_due() : array();
+        }
+
         $budget = LISUN_AI_Writer_Budget_Guard::check_admission();
         if (is_wp_error($budget)) {
             LISUN_AI_Writer_Logger::warning('Cron 跳过: ' . $budget->get_error_message());

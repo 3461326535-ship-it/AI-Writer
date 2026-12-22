@@ -9,6 +9,9 @@ $period_ranges = array(
 );
 $period_ranges['week'] .= ' · ' . __('周一至今', 'lisun-ai-writer');
 $weekday_labels = array(1 => __('周一', 'lisun-ai-writer'), 2 => __('周二', 'lisun-ai-writer'), 3 => __('周三', 'lisun-ai-writer'), 4 => __('周四', 'lisun-ai-writer'), 5 => __('周五', 'lisun-ai-writer'), 6 => __('周六', 'lisun-ai-writer'), 7 => __('周日', 'lisun-ai-writer'));
+$content_plan = LISUN_AI_Writer_Inventory_Planner::plan();
+$inventory_summary = LISUN_AI_Writer_Inventory_Planner::summary($content_plan);
+$next_plan_slots = LISUN_AI_Writer_Inventory_Planner::upcoming(1);
 ?>
 <div class="wrap lisun-ai-writer-wrap aiw-home">
     <div class="aiw-dashboard-head">
@@ -69,12 +72,18 @@ $weekday_labels = array(1 => __('周一', 'lisun-ai-writer'), 2 => __('周二', 
         </section>
         <div>
             <section class="aiw-panel">
-                <a class="aiw-more" href="<?php echo esc_url(admin_url('admin.php?page=lisun-ai-writer-groups')); ?>"><?php esc_html_e('管理 →', 'lisun-ai-writer'); ?></a>
-                <h2><?php esc_html_e('定时计划', 'lisun-ai-writer'); ?></h2>
-                <?php if (!$groups): ?><p><?php esc_html_e('暂无分组', 'lisun-ai-writer'); ?></p><?php endif; ?>
-                <?php foreach (array_slice($groups, 0, 3) as $group): ?>
-                    <div class="aiw-line"><a href="<?php echo esc_url(admin_url('admin.php?page=lisun-ai-writer-groups#group-card-' . (int) $group['id'])); ?>"><?php echo esc_html($group['name']); ?></a><span><?php echo empty($group['cron_enabled']) ? esc_html__('已暂停', 'lisun-ai-writer') : esc_html(($group['cron_interval'] ?? '') === 'weekly' ? sprintf(__('每周 · %s %s', 'lisun-ai-writer'), $weekday_labels[(int) ($group['schedule_weekday'] ?? 1)] ?? '', ($group['schedule_time'] ?? '09:00')) : sprintf(__('每天 · %s', 'lisun-ai-writer'), ($group['schedule_time'] ?? '09:00'))); ?></span></div>
-                <?php endforeach; ?>
+                <a class="aiw-more" href="<?php echo esc_url(admin_url('admin.php?page=lisun-ai-writer-plan')); ?>"><?php esc_html_e('管理 →', 'lisun-ai-writer'); ?></a>
+                <h2><?php esc_html_e('内容计划', 'lisun-ai-writer'); ?></h2>
+                <div class="aiw-line"><span><?php esc_html_e('状态', 'lisun-ai-writer'); ?></span><strong><?php echo $content_plan['enabled'] ? esc_html__('自动运行已开启', 'lisun-ai-writer') : esc_html__('自动运行已暂停', 'lisun-ai-writer'); ?></strong></div>
+                <div class="aiw-line"><span><?php esc_html_e('每天', 'lisun-ai-writer'); ?></span><strong><?php echo esc_html(sprintf(__('%1$d篇 · %2$s', 'lisun-ai-writer'), (int) $inventory_summary['daily'], implode(' / ', $content_plan['slots']))); ?></strong></div>
+                <div class="aiw-line"><span><?php esc_html_e('下次', 'lisun-ai-writer'); ?></span><strong><?php echo $next_plan_slots ? esc_html($next_plan_slots[0]['label']) : '—'; ?></strong></div>
+                <div class="aiw-line"><span><?php esc_html_e('库存', 'lisun-ai-writer'); ?></span><strong><?php echo esc_html(sprintf(__('%1$d条 · 约%2$d天', 'lisun-ai-writer'), (int) $inventory_summary['available'], (int) $inventory_summary['days'])); ?></strong></div>
+                <?php if ($content_plan['enabled'] && $inventory_summary['low']): $low_names = array(); foreach (array_slice($inventory_summary['low'], 0, 3) as $low_row) $low_names[] = ($low_row['model'] ?: $low_row['title']) . ' ' . $low_row['available'] . '/' . $low_row['total']; ?>
+                    <div class="notice notice-warning inline" style="margin:10px 0 0"><p><?php echo esc_html__('库存偏低：', 'lisun-ai-writer') . esc_html(implode('、', $low_names)); ?></p></div>
+                <?php endif; ?>
+                <?php if ($content_plan['enabled'] && $inventory_summary['available'] < $inventory_summary['daily']): ?>
+                    <div class="notice notice-error inline" style="margin:10px 0 0"><p><?php echo esc_html(sprintf(__('可用关键词不足：%d条 / 每日%d篇', 'lisun-ai-writer'), (int) $inventory_summary['available'], (int) $inventory_summary['daily'])); ?></p></div>
+                <?php endif; ?>
             </section>
             <details class="aiw-panel aiw-history">
                 <summary><?php esc_html_e('历史累计', 'lisun-ai-writer'); ?></summary>
@@ -82,7 +91,7 @@ $weekday_labels = array(1 => __('周一', 'lisun-ai-writer'), 2 => __('周二', 
                 <div class="aiw-history-row"><span><?php esc_html_e('累计预估费用', 'lisun-ai-writer'); ?></span><strong>¥<?php echo esc_html(number_format($stats['estimated_cost'] ?? 0, 2)); ?></strong></div>
                 <div class="aiw-history-row"><span><?php esc_html_e('API 调用 / Token', 'lisun-ai-writer'); ?></span><strong><?php echo esc_html(number_format_i18n((int) $stats['total_calls']) . ' / ' . number_format_i18n((int) $stats['total_tokens'])); ?></strong></div>
                 <div class="aiw-history-row"><span><?php esc_html_e('产品数', 'lisun-ai-writer'); ?></span><strong><?php echo esc_html(number_format_i18n($total_products)); ?></strong></div>
-                <div class="aiw-history-row"><span><?php esc_html_e('启用定时分组', 'lisun-ai-writer'); ?></span><strong><?php echo esc_html($enabled_groups . ' / ' . count($groups)); ?></strong></div>
+                <div class="aiw-history-row"><span><?php esc_html_e('同型号冷却', 'lisun-ai-writer'); ?></span><strong><?php echo esc_html(sprintf(__('%d天', 'lisun-ai-writer'), (int) $content_plan['cooldown_days'])); ?></strong></div>
                 <div class="aiw-history-row"><span><?php esc_html_e('默认模型', 'lisun-ai-writer'); ?></span><strong><?php echo esc_html($provider_label); ?></strong></div>
                 <div class="aiw-history-row"><span><?php esc_html_e('默认语言 / 字数', 'lisun-ai-writer'); ?></span><strong><?php echo $settings->get_default_language() === 'en' ? esc_html__('英文', 'lisun-ai-writer') : esc_html__('中文', 'lisun-ai-writer'); ?> · <?php echo (int) $range['min']; ?>–<?php echo (int) $range['max']; ?></strong></div>
             </details>
