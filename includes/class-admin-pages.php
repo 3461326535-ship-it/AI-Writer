@@ -488,9 +488,9 @@ class LISUN_AI_Writer_Admin_Pages {
             <?php foreach ($groups as $group): ?>
                 <?php
                     $is_active = !empty($group['cron_enabled']);
-                    $has_schedule = $is_active && !empty($group['last_scheduled_at_utc']) && $group['last_scheduled_at_utc'] !== '0000-00-00 00:00:00';
                     $scheduler = new LISUN_AI_Writer_Group_Scheduler();
                     $next_run = $is_active ? $scheduler->get_next_run_display($group) : null;
+                    $has_schedule = $is_active && !empty($next_run);
                     $status_class = $is_active ? 'lisun-group-active' : 'lisun-group-inactive';
                     $cycle_no = max(1, (int) ($group['cycle_no'] ?? 1));
                     $cycle_completed = !empty($group['cycle_completed_at_utc']);
@@ -498,16 +498,16 @@ class LISUN_AI_Writer_Admin_Pages {
                 <div class="lisun-card lisun-group-card <?php echo $status_class; ?>" id="group-card-<?php echo esc_attr($group['id']); ?>">
                     <!-- 分组头部 -->
                     <div class="lisun-group-header">
-                        <div class="lisun-group-header-left">
+                        <button type="button" class="lisun-group-toggle" data-group-id="<?php echo esc_attr($group['id']); ?>" aria-expanded="false" aria-controls="group-body-<?php echo esc_attr($group['id']); ?>">
+                            <span class="lisun-group-chevron" aria-hidden="true"><span class="dashicons dashicons-arrow-right-alt2"></span></span>
                             <span class="lisun-group-status-dot <?php echo $is_active ? 'active' : ''; ?>" title="<?php echo $is_active ? esc_attr__('自动运行已开启', 'lisun-ai-writer') : esc_attr__('自动运行已暂停', 'lisun-ai-writer'); ?>"></span>
-                            <div class="lisun-group-title-area">
+                            <span class="lisun-group-title-area">
                                 <strong class="lisun-group-name"><?php echo esc_html($group['name']); ?></strong>
                                 <?php if ($group['description']): ?>
                                     <span class="lisun-group-desc"><?php echo esc_html($group['description']); ?></span>
                                 <?php endif; ?>
-                            </div>
-                        </div>
-                        <div class="lisun-group-header-right">
+                            </span>
+                            <span class="lisun-group-summary">
                             <span class="lisun-group-badge lisun-group-count-badge" id="group-count-<?php echo esc_attr($group['id']); ?>">
                                 <?php echo esc_html(sprintf(__('%d 个产品', 'lisun-ai-writer'), (int) $group['product_count'])); ?>
                             </span>
@@ -516,31 +516,34 @@ class LISUN_AI_Writer_Admin_Pages {
                                 <?php echo $cycle_completed ? esc_html__('· 已完成', 'lisun-ai-writer') : esc_html__('· 进行中', 'lisun-ai-writer'); ?>
                             </span>
                             <?php if ($is_active && !$cycle_completed): ?>
-                                <span class="lisun-group-badge lisun-group-schedule-badge" title="<?php echo $has_schedule ? esc_attr('下次: ' . $next_run) : esc_attr__('等待首次执行', 'lisun-ai-writer'); ?>">
-                                    ⏱️ <?php echo $has_schedule ? esc_html($next_run) : esc_html__('即将执行', 'lisun-ai-writer'); ?>
+                                <span class="lisun-group-badge lisun-group-schedule-badge" title="<?php echo $has_schedule ? esc_attr__('下次自动生成', 'lisun-ai-writer') . '：' . esc_attr($next_run) : esc_attr__('等待首次执行', 'lisun-ai-writer'); ?>">
+                                    <?php if ($has_schedule): ?><span class="dashicons dashicons-clock" aria-hidden="true"></span><?php echo esc_html($next_run); ?><?php else: ?><?php esc_html_e('即将执行', 'lisun-ai-writer'); ?><?php endif; ?>
                                 </span>
                             <?php endif; ?>
+                            </span>
+                        </button>
+                        <div class="lisun-group-header-actions">
                             <?php if (!$cycle_completed): ?>
-                                <button type="button" class="button button-small lisun-run-group-now" data-group-id="<?php echo esc_attr($group['id']); ?>"
+                                <button type="button" class="button button-small lisun-group-action lisun-run-group-now" data-group-id="<?php echo esc_attr($group['id']); ?>"
                                         title="<?php esc_attr_e('手动生成本遍下一个尚未完成的产品；不改变自动运行开关和间隔', 'lisun-ai-writer'); ?>">
-                                    ▶ <?php esc_html_e('继续生成本遍下一篇', 'lisun-ai-writer'); ?>
+                                    <span class="dashicons dashicons-controls-play" aria-hidden="true"></span><?php esc_html_e('继续生成本遍下一篇', 'lisun-ai-writer'); ?>
                                 </button>
                             <?php endif; ?>
                             <?php if ($cycle_completed): ?>
-                                <button type="button" class="button button-small lisun-restart-cycle" data-group-id="<?php echo esc_attr($group['id']); ?>" title="<?php esc_attr_e('从组内第一个产品开始新一遍遍历', 'lisun-ai-writer'); ?>">
-                                    🔁 <?php esc_html_e('开始新一遍', 'lisun-ai-writer'); ?>
+                                <button type="button" class="button button-small lisun-group-action lisun-restart-cycle" data-group-id="<?php echo esc_attr($group['id']); ?>" title="<?php esc_attr_e('从组内第一个产品开始新一遍遍历', 'lisun-ai-writer'); ?>">
+                                    <span class="dashicons dashicons-image-rotate" aria-hidden="true"></span><?php esc_html_e('开始新一遍', 'lisun-ai-writer'); ?>
                                 </button>
                             <?php endif; ?>
-                            <button class="button button-small lisun-delete-group"
+                            <button type="button" class="button button-small lisun-group-icon-btn lisun-delete-group"
                                     data-group-id="<?php echo esc_attr($group['id']); ?>"
-                                    title="<?php esc_attr_e('删除分组', 'lisun-ai-writer'); ?>">
-                                🗑️
+                                    title="<?php esc_attr_e('删除分组', 'lisun-ai-writer'); ?>" aria-label="<?php esc_attr_e('删除分组', 'lisun-ai-writer'); ?>">
+                                <span class="dashicons dashicons-trash" aria-hidden="true"></span>
                             </button>
                         </div>
                     </div>
 
                     <!-- 可展开配置区 -->
-                    <div class="lisun-group-body">
+                    <div class="lisun-group-body" id="group-body-<?php echo esc_attr($group['id']); ?>" data-group-id="<?php echo esc_attr($group['id']); ?>" hidden>
                         <?php LISUN_AI_Writer_Topic_Admin::workflow_form((int) $group['id']); ?>
                         <details class="lisun-edit-group-details" id="lisun-edit-group-<?php echo esc_attr($group['id']); ?>" style="margin:10px 0 12px">
                             <summary style="cursor:pointer;font-weight:600">✏️ <?php esc_html_e('编辑分组资料', 'lisun-ai-writer'); ?></summary>
@@ -740,13 +743,14 @@ class LISUN_AI_Writer_Admin_Pages {
                                 <h4>📄 <?php esc_html_e('已生成文章', 'lisun-ai-writer'); ?>
                                     <span id="article-count-label-<?php echo esc_attr($group['id']); ?>"></span>
                                 </h4>
-                                <span style="display:flex;gap:6px">
-                                    <button class="button button-small lisun-export-group" data-group-id="<?php echo esc_attr($group['id']); ?>" title="<?php esc_attr_e('导出分组', 'lisun-ai-writer'); ?>">📤</button>
-                                    <button class="button button-small lisun-load-articles" data-group-id="<?php echo esc_attr($group['id']); ?>" title="<?php esc_attr_e('刷新文章列表', 'lisun-ai-writer'); ?>">🔄</button>
+                                <span class="lisun-article-tools">
+                                    <span class="lisun-article-updated" id="article-refresh-status-<?php echo esc_attr($group['id']); ?>" aria-live="polite"></span>
+                                    <button type="button" class="button button-small lisun-icon-btn lisun-export-group" data-group-id="<?php echo esc_attr($group['id']); ?>" title="<?php esc_attr_e('导出分组', 'lisun-ai-writer'); ?>" aria-label="<?php esc_attr_e('导出分组', 'lisun-ai-writer'); ?>"><span class="dashicons dashicons-download" aria-hidden="true"></span></button>
+                                    <button type="button" class="button button-small lisun-icon-btn lisun-load-articles" data-group-id="<?php echo esc_attr($group['id']); ?>" title="<?php esc_attr_e('立即刷新文章列表', 'lisun-ai-writer'); ?>" aria-label="<?php esc_attr_e('立即刷新文章列表', 'lisun-ai-writer'); ?>"><span class="dashicons dashicons-update" aria-hidden="true"></span></button>
                                 </span>
                             </div>
                             <div class="lisun-articles-table-wrap" id="article-list-<?php echo esc_attr($group['id']); ?>" style="min-height:20px">
-                                <div style="text-align:center;color:#868e96;padding:8px;font-size:12px"><?php esc_html_e('点击刷新按钮加载', 'lisun-ai-writer'); ?></div>
+                                <div class="lisun-loading"><?php esc_html_e('正在加载已生成文章…', 'lisun-ai-writer'); ?></div>
                             </div>
                         </div>
                     </div>

@@ -141,7 +141,20 @@
 .lisun-generate-btn .dashicons { font-size: 14px; width: 14px; height: 14px; line-height: 1; }
 .lisun-generate-btn.generating { opacity: 0.7; pointer-events: none; }
 .lisun-generate-btn .dashicons.spin { animation: lisun-spin 1s linear infinite; }
-@keyframes lisun-spin { from {transform:rotate(0deg)} to {transform:rotate(360deg)} }
+.lisun-generate-btn .lisun-gen-icon { display: block; flex: 0 0 14px; width: 14px; height: 14px; transform-origin: center; transform-box: fill-box; }
+.lisun-generate-btn.generating .lisun-gen-icon { animation: lisun-spin .85s linear infinite; }
+@keyframes lisun-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+.lisun-icon-btn.button.button-small, button.lisun-icon-btn.button {
+    display:inline-flex; align-items:center; justify-content:center;
+    width:32px; height:32px; min-height:32px; padding:0; vertical-align:middle;
+    line-height:1; text-decoration:none; box-sizing:border-box;
+}
+.lisun-icon-btn .dashicons { display:block; width:18px; height:18px; font-size:18px; line-height:1; margin:0; vertical-align:middle; }
+.lisun-row-actions { display:inline-flex; align-items:center; justify-content:flex-end; gap:6px; vertical-align:middle; }
+.lisun-article-tools { display:inline-flex; align-items:center; justify-content:flex-end; gap:7px; flex-shrink:0; }
+.lisun-article-updated { color:#6b7b93; font-size:12px; white-space:nowrap; }
+.lisun-article-updated.is-error { color:#b42318; }
+.lisun-load-articles.is-loading { opacity:.55; }
 
 .lisun-result { display: inline-block; margin-left: 6px; font-size: 12px; }
 .lisun-result.success { color: var(--lisun-success); }
@@ -267,6 +280,24 @@
     background: var(--lisun-gray-50);
     border-bottom: 1px solid var(--lisun-gray-200);
 }
+.lisun-group-toggle {
+    appearance: none; -webkit-appearance: none;
+    display: flex; align-items: center; flex: 1 1 auto; gap: 9px;
+    min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 4px;
+    background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.lisun-group-toggle:focus-visible { outline: 2px solid var(--lisun-brand); outline-offset: 3px; }
+.lisun-group-toggle:hover .lisun-group-name { color: var(--lisun-brand-dark); }
+.lisun-group-chevron { display:inline-flex; align-items:center; justify-content:center; flex:0 0 22px; width:22px; height:22px; border-radius:50%; color:#64748b; background:#e9eef7; transition:transform .16s ease, background .16s ease, color .16s ease; }
+.lisun-group-chevron .dashicons { width:18px; height:18px; font-size:18px; line-height:1; display:block; }
+.lisun-group-toggle[aria-expanded="true"] .lisun-group-chevron { transform:rotate(90deg); background:#e0e9ff; color:var(--lisun-brand-dark); }
+.lisun-group-summary { display:flex; align-items:center; flex-wrap:wrap; gap:7px; margin-left:auto; flex-shrink:0; }
+.lisun-group-header-actions { display:flex; align-items:center; gap:6px; flex-shrink:0; }
+.lisun-group-action.button, .lisun-group-icon-btn.button { display:inline-flex; align-items:center; justify-content:center; height:32px; min-height:32px; padding:0 10px; line-height:1; white-space:nowrap; box-sizing:border-box; }
+.lisun-group-action .dashicons { width:16px; height:16px; font-size:16px; line-height:1; display:block; margin-right:4px; }
+.lisun-group-icon-btn.button { width:32px; padding:0; }
+.lisun-group-icon-btn .dashicons { width:17px; height:17px; font-size:17px; line-height:1; display:block; }
+.lisun-group-schedule-badge .dashicons { width:12px; height:12px; font-size:12px; line-height:1; }
 .lisun-group-header-left {
     display: flex;
     align-items: center;
@@ -314,6 +345,7 @@
     flex-direction: column;
     gap: 16px;
 }
+.lisun-group-body[hidden] { display:none; }
 
 /* ========== 分组配置双栏 ========== */
 .lisun-group-config {
@@ -532,6 +564,8 @@
 }
 .lisun-product-mini-table .col-actions { width: 155px; text-align: right; white-space: nowrap; }
 .lisun-product-mini-table .col-actions .button { font-size: 11px !important; height: 28px !important; line-height: 26px !important; padding: 0 8px !important; }
+.lisun-product-mini-table .col-actions .lisun-row-actions .lisun-icon-btn.button.button-small { display:inline-flex; align-items:center; justify-content:center; width:32px; height:32px !important; min-height:32px; padding:0 !important; line-height:1 !important; }
+.lisun-product-mini-table .col-actions .lisun-row-actions .lisun-icon-btn .dashicons { width:18px; height:18px; font-size:18px; line-height:1; }
 .lisun-action-remove { color: #c92a2a !important; border-color: #ffc9c9 !important; }
 .lisun-action-remove:hover { background: #fff5f5 !important; border-color: #c92a2a !important; }
 
