@@ -87,6 +87,7 @@ class LISUN_AI_Writer_Inventory_Planner {
 
     public static function inventory_table() { return LISUN_AI_Writer_DB::table(LISUN_AI_Writer_DB::TABLE_INVENTORY); }
     public static function slots_table() { return LISUN_AI_Writer_DB::table(LISUN_AI_Writer_DB::TABLE_PLAN_SLOTS); }
+    public static function members_table() { return LISUN_AI_Writer_DB::table(LISUN_AI_Writer_DB::TABLE_PLAN_PRODUCTS); }
     public static function jobs_table() { return LISUN_AI_Writer_Job_Repository::table(); }
 
     public static function normalize_keyword($keyword) {
@@ -202,12 +203,14 @@ class LISUN_AI_Writer_Inventory_Planner {
         global $wpdb;
         if (!is_array($preview) || empty($preview['counts']['valid'])) return 0;
         $table = self::inventory_table(); $now = gmdate('Y-m-d H:i:s'); $added = 0;
+        $members = self::members_table();
         foreach ((array) $preview['counts']['valid'] as $r) {
             $ok = $wpdb->query($wpdb->prepare(
                 "INSERT IGNORE INTO {$table} (product_id,language,keyword,keyword_hash,status,created_at_utc,updated_at_utc) VALUES (%d,%s,%s,%s,'available',%s,%s)",
                 (int) $r['product_id'], sanitize_key($preview['language'] ?? 'zh'), $r['keyword'], $r['hash'], $now, $now
             ));
             if ($ok) $added++;
+            $wpdb->query($wpdb->prepare("INSERT IGNORE INTO {$members} (product_id,language,active,created_at_utc,updated_at_utc) VALUES (%d,%s,0,%s,%s)", (int) $r['product_id'], sanitize_key($preview['language'] ?? 'zh'), $now, $now));
         }
         return $added;
     }
@@ -215,6 +218,7 @@ class LISUN_AI_Writer_Inventory_Planner {
     public static function migrate_legacy_product_keywords() {
         global $wpdb;
         $table = self::inventory_table();
+        $members = self::members_table();
         if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) !== $table) return 0;
         $language = self::defaults()['language'];
         $rows = $wpdb->get_results($wpdb->prepare("SELECT post_id, meta_value FROM {$wpdb->postmeta} WHERE meta_key=%s", '_lisun_ai_keywords'), ARRAY_A);
@@ -226,32 +230,36 @@ class LISUN_AI_Writer_Inventory_Planner {
                 $kw = self::normalize_keyword($term); if ($kw === '') continue;
                 $ok = $wpdb->query($wpdb->prepare("INSERT IGNORE INTO {$table} (product_id,language,keyword,keyword_hash,status,created_at_utc,updated_at_utc) VALUES (%d,%s,%s,%s,'available',%s,%s)", $pid, $language, $kw, self::keyword_hash($kw), $now, $now));
                 if ($ok) $added++;
+                $wpdb->query($wpdb->prepare("INSERT IGNORE INTO {$members} (product_id,language,active,created_at_utc,updated_at_utc) VALUES (%d,%s,0,%s,%s)", $pid, $language, $now, $now));
             }
         }
         return $added;
     }
 
     public static function stock_rows($language) {
-        global $wpdb; $table = self::inventory_table();
+        global $wpdb; $table = self::inventory_table(); $members = self::members_table();
         $raw = $wpdb->get_results($wpdb->prepare(
-            "SELECT product_id, SUM(status='available') available, SUM(status='reserved') reserved, SUM(status='used') used, COUNT(*) total FROM {$table} WHERE language=%s GROUP BY product_id ORDER BY available ASC, product_id ASC",
+            "SELECT i.product_id, SUM(i.status='available') available, SUM(i.status='reserved') reserved, SUM(i.status='used') used, COUNT(*) total, MAX(COALESCE(m.active,0)) included, MAX(i.is_sample) is_sample
+             FROM {$table} i LEFT JOIN {$members} m ON m.product_id=i.product_id AND m.language=i.language
+             WHERE i.language=%s GROUP BY i.product_id ORDER BY available ASC, i.product_id ASC",
             $language
         ), ARRAY_A);
         $products = self::products_by_id(); $out = array();
         foreach ((array) $raw as $r) {
             $pid = (int) $r['product_id'];
             $p = $products[$pid] ?? array();
-            $out[] = array('product_id' => $pid, 'title' => (string) ($p['title'] ?? get_the_title($pid)), 'model' => (string) ($p['model'] ?? ''), 'available' => (int) $r['available'], 'reserved' => (int) $r['reserved'], 'used' => (int) $r['used'], 'total' => (int) $r['total']);
+            $out[] = array('product_id' => $pid, 'title' => (string) ($p['title'] ?? get_the_title($pid)), 'model' => (string) ($p['model'] ?? ''), 'available' => (int) $r['available'], 'reserved' => (int) $r['reserved'], 'used' => (int) $r['used'], 'total' => (int) $r['total'], 'included' => !empty($r['included']), 'sample' => !empty($r['is_sample']));
         }
         return $out;
     }
 
     public static function summary($plan = null) {
-        global $wpdb; $plan = $plan ?: self::plan(); $table = self::inventory_table();
-        $row = $wpdb->get_row($wpdb->prepare("SELECT COALESCE(SUM(status='available'),0) available, COALESCE(SUM(status='reserved'),0) reserved, COALESCE(SUM(status='used'),0) used FROM {$table} WHERE language=%s", $plan['language']), ARRAY_A) ?: array();
+        global $wpdb; $plan = $plan ?: self::plan(); $table = self::inventory_table(); $members = self::members_table();
+        $row = $wpdb->get_row($wpdb->prepare("SELECT COALESCE(SUM(i.status='available'),0) available, COALESCE(SUM(i.status='reserved'),0) reserved, COALESCE(SUM(i.status='used'),0) used FROM {$table} i INNER JOIN {$members} m ON m.product_id=i.product_id AND m.language=i.language AND m.active=1 WHERE i.language=%s", $plan['language']), ARRAY_A) ?: array();
         $available = (int) ($row['available'] ?? 0); $daily = max(1, count($plan['slots']));
         $rows = self::stock_rows($plan['language']); $low = array(); $empty = array();
         foreach ($rows as $r) {
+            if (!$r['included']) continue;
             if ($r['available'] > 0 && $r['available'] <= $plan['low_stock_threshold']) $low[] = $r;
             if ($r['available'] === 0 && $r['reserved'] === 0) $empty[] = $r;
         }
@@ -278,7 +286,8 @@ class LISUN_AI_Writer_Inventory_Planner {
     public static function reserve_item($plan, $now_ts = null) {
         global $wpdb; $now_ts = $now_ts ?: time();
         $table = self::inventory_table();
-        $groups = $wpdb->get_results($wpdb->prepare("SELECT product_id, COUNT(*) available FROM {$table} WHERE language=%s AND status='available' GROUP BY product_id", $plan['language']), ARRAY_A);
+        $members = self::members_table();
+        $groups = $wpdb->get_results($wpdb->prepare("SELECT i.product_id, COUNT(*) available FROM {$table} i INNER JOIN {$members} m ON m.product_id=i.product_id AND m.language=i.language AND m.active=1 WHERE i.language=%s AND i.status='available' GROUP BY i.product_id", $plan['language']), ARRAY_A);
         $products = self::products_by_id(); $blocked = self::blocked_models($plan, $now_ts); $eligible = array();
         foreach ((array) $groups as $g) {
             $pid = (int) $g['product_id'];
@@ -410,6 +419,118 @@ class LISUN_AI_Writer_Inventory_Planner {
         $now = gmdate('Y-m-d H:i:s');
         $wpdb->query($wpdb->prepare("UPDATE " . self::inventory_table() . " SET status='available',reserved_job_id=NULL,updated_at_utc=%s WHERE id=%d AND status='reserved' AND reserved_job_id=%d", $now, $item_id, (int) $job->id));
         $wpdb->query($wpdb->prepare("UPDATE " . self::slots_table() . " SET status=%s,updated_at_utc=%s WHERE job_id=%d AND status='queued'", sanitize_key($status), $now, (int) $job->id));
+    }
+
+    /** Explicit opt-in: only checked products with stock take part in draws. */
+    public static function set_memberships($language, array $product_ids) {
+        global $wpdb; $inv = self::inventory_table(); $members = self::members_table();
+        $valid = array_map('intval', (array) $wpdb->get_col($wpdb->prepare("SELECT DISTINCT product_id FROM {$inv} WHERE language=%s", $language)));
+        $checked = array_intersect($valid, array_map('intval', $product_ids));
+        $now = gmdate('Y-m-d H:i:s');
+        foreach ($valid as $pid) {
+            $wpdb->query($wpdb->prepare("INSERT IGNORE INTO {$members} (product_id,language,active,created_at_utc,updated_at_utc) VALUES (%d,%s,0,%s,%s)", $pid, $language, $now, $now));
+            $wpdb->update($members, array('active' => in_array($pid, $checked, true) ? 1 : 0, 'updated_at_utc' => $now), array('product_id' => $pid, 'language' => $language), array('%d','%s'), array('%d','%s'));
+        }
+        return count($checked);
+    }
+
+    /**
+     * Read-only schedule simulation. It never reserves/deletes inventory or
+     * creates jobs; it models the same cooldown, distinct-model and stock rules.
+     */
+    public static function simulate($plan, $days = 14, $now_ts = null) {
+        global $wpdb;
+        $tz = wp_timezone(); $now_ts = $now_ts ?: time(); $now = (new DateTimeImmutable('@' . $now_ts))->setTimezone($tz);
+        $inv = self::inventory_table(); $members = self::members_table();
+        $available = $wpdb->get_results($wpdb->prepare("SELECT i.id,i.product_id,i.keyword FROM {$inv} i INNER JOIN {$members} m ON m.product_id=i.product_id AND m.language=i.language AND m.active=1 WHERE i.language=%s AND i.status='available' ORDER BY i.id ASC", $plan['language']), ARRAY_A);
+        $stocks = array(); foreach ((array) $available as $row) $stocks[(int) $row['product_id']][] = $row;
+        $until = self::blocked_until($plan, $now_ts); $products = self::products_by_id(); $rows = array(); $planned = 0; $shortage = 0;
+        $today = $now->setTime(0, 0, 0);
+        for ($d = 0; $d < $days; $d++) {
+            $date_obj = $today->modify('+' . $d . ' days'); $date = $date_obj->format('Y-m-d');
+            foreach ($plan['slots'] as $time) {
+                $when = new DateTimeImmutable($date . ' ' . $time . ':00', $tz); $ts = $when->getTimestamp();
+                if ($ts <= $now_ts) continue;
+                $label = $d === 0 ? __('今天', 'lisun-ai-writer') : ($d === 1 ? __('明天', 'lisun-ai-writer') : wp_date('n月j日', $ts, $tz));
+                $candidates = array();
+                foreach (array_keys($stocks) as $pid) {
+                    if (empty($stocks[$pid])) continue;
+                    $model = self::product_model((int) $pid);
+                    if (isset($until[$model]) && $until[$model] > $ts) continue;
+                    $candidates[] = (int) $pid;
+                }
+                if (!$candidates) {
+                    $rows[] = array('status' => 'shortage', 'label' => $label, 'time' => $time, 'date' => $date, 'product_id' => 0, 'title' => '—', 'model' => '—', 'keyword' => '—'); $shortage++; continue;
+                }
+                $pid = $candidates[random_int(0, count($candidates) - 1)];
+                $idx = random_int(0, count($stocks[$pid]) - 1); $item = $stocks[$pid][$idx]; array_splice($stocks[$pid], $idx, 1);
+                $model = self::product_model($pid);
+                $next_midnight = (new DateTimeImmutable('@' . $ts))->setTimezone($tz)->setTime(0, 0, 0)->modify('+1 day')->getTimestamp();
+                $until[$model] = max($ts + ((int) $plan['cooldown_days'] * DAY_IN_SECONDS), $next_midnight);
+                $rows[] = array('status' => 'planned', 'label' => $label, 'time' => $time, 'date' => $date, 'product_id' => $pid, 'title' => (string) ($products[$pid]['title'] ?? get_the_title($pid)), 'model' => (string) ($products[$pid]['model'] ?? ''), 'keyword' => (string) $item['keyword']); $planned++;
+            }
+        }
+        return array('days' => $days, 'rows' => $rows, 'planned' => $planned, 'shortage' => $shortage, 'started_local' => $now->format('Y-m-d H:i'));
+    }
+
+    /** Model => timestamp when it may next be drawn. Used only by simulate(). */
+    private static function blocked_until($plan, $now_ts) {
+        global $wpdb; $tz = wp_timezone(); $until = array(); $inv = self::inventory_table(); $d = (int) $plan['cooldown_days'];
+        $rows = $wpdb->get_results($wpdb->prepare("SELECT product_id,status,used_at_utc FROM {$inv} WHERE language=%s AND status IN ('reserved','used')", $plan['language']), ARRAY_A);
+        foreach ((array) $rows as $r) {
+            $model = self::product_model((int) $r['product_id']);
+            if ($r['status'] === 'reserved') { $until[$model] = PHP_INT_MAX; continue; }
+            $used_ts = $r['used_at_utc'] ? strtotime($r['used_at_utc'] . ' UTC') : false;
+            if ($used_ts === false) continue;
+            $midnight = (new DateTimeImmutable('@' . $used_ts))->setTimezone($tz)->setTime(0, 0, 0)->modify('+1 day')->getTimestamp();
+            $release = max($used_ts + $d * DAY_IN_SECONDS, $midnight);
+            if ($release > ($until[$model] ?? 0)) $until[$model] = $release;
+        }
+        $since = gmdate('Y-m-d H:i:s', $now_ts - max(86400, ($d + 1) * DAY_IN_SECONDS));
+        $posts = $wpdb->get_results($wpdb->prepare("SELECT pm.meta_value product_id, p.post_date_gmt FROM {$wpdb->posts} p INNER JOIN {$wpdb->postmeta} pm ON pm.post_id=p.ID AND pm.meta_key='_lisun_product_id' WHERE p.post_type=%s AND p.post_status IN ('publish','draft','pending','private','future') AND p.post_date_gmt>=%s", lisun_ai_writer_get_post_type(), $since), ARRAY_A);
+        foreach ((array) $posts as $p) {
+            $used_ts = strtotime((string) $p['post_date_gmt'] . ' UTC'); if ($used_ts === false) continue;
+            $model = self::product_model((int) $p['product_id']);
+            $midnight = (new DateTimeImmutable('@' . $used_ts))->setTimezone($tz)->setTime(0, 0, 0)->modify('+1 day')->getTimestamp();
+            $release = max($used_ts + $d * DAY_IN_SECONDS, $midnight);
+            if ($release > ($until[$model] ?? 0)) $until[$model] = $release;
+        }
+        return $until;
+    }
+
+    /** Add clearly labelled example stock on a test site. Returns number added. */
+    public static function seed_samples($language = 'zh') {
+        global $wpdb; $inv = self::inventory_table(); $members = self::members_table(); $products = self::products_by_id();
+        $chosen = array(); $models = array();
+        foreach ($products as $pid => $p) {
+            $m = self::product_model($pid); if (isset($models[$m])) continue; $models[$m] = true; $chosen[] = $pid; if (count($chosen) >= 24) break;
+        }
+        if (count($chosen) < 20) return 0;
+        $topics = array('选型要点','测试方法','校准与核查','常见误差','日常维护','典型应用','操作步骤','验收检查','现场布置','结果判读');
+        $now = gmdate('Y-m-d H:i:s'); $added = 0;
+        foreach ($chosen as $i => $pid) {
+            $p = $products[$pid]; $name = trim((string) ($p['model'] ?? '')); if ($name === '') $name = (string) ($p['title'] ?? ('#' . $pid));
+            $count = $i < 18 ? 10 : (($i === 18) ? 3 : (($i === 19) ? 2 : (($i === 20) ? 1 : 5)));
+            $active = $i < 21 ? 1 : 0;
+            for ($j = 0; $j < $count; $j++) {
+                $kw = '示例·' . $name . ' ' . $topics[$j % count($topics)];
+                $ok = $wpdb->query($wpdb->prepare("INSERT IGNORE INTO {$inv} (product_id,language,keyword,keyword_hash,status,is_sample,created_at_utc,updated_at_utc) VALUES (%d,%s,%s,%s,'available',1,%s,%s)", $pid, $language, $kw, self::keyword_hash($kw), $now, $now));
+                if ($ok) $added++;
+            }
+            $wpdb->query($wpdb->prepare("INSERT INTO {$members} (product_id,language,active,created_at_utc,updated_at_utc) VALUES (%d,%s,%d,%s,%s) ON DUPLICATE KEY UPDATE active=VALUES(active),updated_at_utc=VALUES(updated_at_utc)", $pid, $language, $active, $now, $now));
+        }
+        return $added;
+    }
+
+    public static function clear_samples() {
+        global $wpdb; $inv = self::inventory_table(); $members = self::members_table();
+        $pids = array_map('intval', (array) $wpdb->get_col("SELECT DISTINCT product_id FROM {$inv} WHERE is_sample=1"));
+        $deleted = (int) $wpdb->query("DELETE FROM {$inv} WHERE is_sample=1");
+        foreach ($pids as $pid) {
+            $left = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$inv} WHERE product_id=%d", $pid));
+            if (!$left) $wpdb->delete($members, array('product_id' => $pid), array('%d'));
+        }
+        return $deleted;
     }
 
     public static function today_slots() {

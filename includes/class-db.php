@@ -16,8 +16,9 @@ class LISUN_AI_Writer_DB {
 const TABLE_API_CALLS      = 'lisun_ai_writer_api_calls';
 const TABLE_INVENTORY      = 'lisun_ai_writer_inventory';
 const TABLE_PLAN_SLOTS     = 'lisun_ai_writer_plan_slots';
+const TABLE_PLAN_PRODUCTS  = 'lisun_ai_writer_plan_products';
 
-const DB_VERSION = '2.13.0';
+const DB_VERSION = '2.14.0';
 
     public static function table($name) {
         global $wpdb;
@@ -72,7 +73,7 @@ const DB_VERSION = '2.13.0';
             ),
             self::TABLE_INVENTORY => array(
                 'columns' => array(
-                    'id', 'product_id', 'language', 'keyword', 'keyword_hash', 'status',
+                    'id', 'product_id', 'language', 'keyword', 'keyword_hash', 'status', 'is_sample',
                     'reserved_job_id', 'used_post_id', 'used_at_utc', 'created_at_utc', 'updated_at_utc',
                 ),
                 'indexes' => array('PRIMARY', 'product_language_hash', 'status_product'),
@@ -80,6 +81,10 @@ const DB_VERSION = '2.13.0';
             self::TABLE_PLAN_SLOTS => array(
                 'columns' => array('id', 'plan_date', 'slot_key', 'slot_time', 'status', 'reason', 'job_id', 'product_id', 'inventory_id', 'created_at_utc', 'updated_at_utc'),
                 'indexes' => array('PRIMARY', 'date_slot', 'job_id'),
+            ),
+            self::TABLE_PLAN_PRODUCTS => array(
+                'columns' => array('id', 'product_id', 'language', 'active', 'created_at_utc', 'updated_at_utc'),
+                'indexes' => array('PRIMARY', 'product_language', 'active_language'),
             ),
         );
     }
@@ -227,6 +232,7 @@ const DB_VERSION = '2.13.0';
             keyword VARCHAR(255) NOT NULL,
             keyword_hash CHAR(64) NOT NULL,
             status VARCHAR(20) NOT NULL DEFAULT 'available',
+            is_sample TINYINT(1) NOT NULL DEFAULT 0,
             reserved_job_id BIGINT UNSIGNED DEFAULT NULL,
             used_post_id BIGINT UNSIGNED DEFAULT NULL,
             used_at_utc DATETIME DEFAULT NULL,
@@ -252,6 +258,18 @@ const DB_VERSION = '2.13.0';
             UNIQUE KEY date_slot (plan_date, slot_key),
             KEY job_id (job_id)
         ) {$charset_collate}";
+        $members_table = $wpdb->prefix . self::TABLE_PLAN_PRODUCTS;
+        $sql_members = "CREATE TABLE {$members_table} (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            product_id BIGINT UNSIGNED NOT NULL,
+            language VARCHAR(10) NOT NULL DEFAULT 'zh',
+            active TINYINT(1) NOT NULL DEFAULT 0,
+            created_at_utc DATETIME NOT NULL,
+            updated_at_utc DATETIME NOT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY product_language (product_id, language),
+            KEY active_language (active, language)
+        ) {$charset_collate}";
 
         dbDelta($sql_groups);
         dbDelta($sql_group_products);
@@ -260,6 +278,7 @@ const DB_VERSION = '2.13.0';
         dbDelta($sql_calls);
         dbDelta($sql_inventory);
         dbDelta($sql_slots);
+        dbDelta($sql_members);
 
         delete_transient('lisun_ai_writer_tables_ok');
         return self::verify_schema();
@@ -460,6 +479,16 @@ const DB_VERSION = '2.13.0';
             update_option('lisun_ai_writer_inventory_cutover', '1', false);
             if (class_exists('LISUN_AI_Writer_Inventory_Planner')) {
                 LISUN_AI_Writer_Inventory_Planner::migrate_legacy_product_keywords();
+            }
+        }
+        if (version_compare($from_version, '2.14.0', '<')) {
+            // Existing inventory must be explicitly opted into the plan.
+            $inv = $wpdb->prefix . self::TABLE_INVENTORY;
+            $members = $wpdb->prefix . self::TABLE_PLAN_PRODUCTS;
+            $existing = $wpdb->get_results("SELECT DISTINCT product_id, language FROM {$inv}", ARRAY_A);
+            $now = gmdate('Y-m-d H:i:s');
+            foreach ((array) $existing as $r) {
+                $wpdb->query($wpdb->prepare("INSERT IGNORE INTO {$members} (product_id,language,active,created_at_utc,updated_at_utc) VALUES (%d,%s,0,%s,%s)", (int) $r['product_id'], $r['language'], $now, $now));
             }
         }
     }
