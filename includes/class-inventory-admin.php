@@ -141,27 +141,24 @@ class LISUN_AI_Writer_Inventory_Admin {
         }
         echo '</section>';
         echo '<section class="aiw-panel"><h2>' . esc_html__('关键词库存', 'lisun-ai-writer') . '</h2>';
-        $candidates = $planner::picker_products($plan['language']);
-        if ($candidates) {
-            echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="aiw-plan-picker">';
-            wp_nonce_field('lisun_aiw_inventory_action', 'lisun_aiw_inventory_nonce');
-            echo '<input type="hidden" name="action" value="lisun_aiw_inventory_action"><input type="hidden" name="aiw_action" value="add_product">';
-            echo '<select name="catalog_product_id" required aria-label="' . esc_attr__('选择产品', 'lisun-ai-writer') . '"><option value="">' . esc_html__('选择产品…', 'lisun-ai-writer') . '</option>';
-            foreach ($candidates as $c) echo '<option value="' . (int) $c['id'] . '">' . esc_html($c['title'] . ($c['model'] !== '' ? ' · ' . $c['model'] : '') . ' (#' . $c['id'] . ')') . '</option>';
-            echo '</select><button type="submit" class="button">' . esc_html__('加入计划', 'lisun-ai-writer') . '</button></form>';
-        }
+        $excluded_ids = implode(',', array_column($planner::picker_products($plan['language']), 'id'));
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="aiw-plan-picker">';
+        wp_nonce_field('lisun_aiw_inventory_action', 'lisun_aiw_inventory_nonce');
+        echo '<input type="hidden" name="action" value="lisun_aiw_inventory_action"><input type="hidden" name="aiw_action" value="add_product">';
+        echo '<div class="lisun-search-wrap lisun-plan-lookup"><input type="text" class="lisun-plan-product-search large-text" data-exclude="' . esc_attr($excluded_ids) . '" placeholder="' . esc_attr__('输入型号或名称搜索…', 'lisun-ai-writer') . '" autocomplete="off" aria-label="' . esc_attr__('搜索产品', 'lisun-ai-writer') . '" aria-controls="lisun-plan-search-results"><div id="lisun-plan-search-results" class="lisun-search-results"></div></div>';
+        echo '<input type="hidden" name="catalog_product_id" id="lisun-plan-selected-product"><button type="submit" class="button" id="lisun-plan-add-product" disabled>' . esc_html__('加入计划', 'lisun-ai-writer') . '</button></form>';
         if (!$summary['rows']) echo '<p class="description">' . esc_html__('暂无纳入产品', 'lisun-ai-writer') . '</p>';
         else {
             echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
             wp_nonce_field('lisun_aiw_inventory_action', 'lisun_aiw_inventory_nonce');
             echo '<input type="hidden" name="action" value="lisun_aiw_inventory_action"><input type="hidden" name="aiw_action" value="save_products">';
-            echo '<table class="widefat striped lisun-product-mini-table"><thead><tr><th class="aiw-check-col">纳入</th><th>产品</th><th>型号</th><th>可用 / 总量</th><th>已预留</th><th>已用</th></tr></thead><tbody>';
+            echo '<table class="widefat striped lisun-product-mini-table aiw-plan-members"><thead><tr><th class="aiw-check-col">纳入</th><th>产品</th><th>型号</th><th>可用 / 总量</th><th>已预留</th><th>已用</th></tr></thead><tbody>';
             foreach ($summary['rows'] as $r) {
                 $class = $r['included'] ? ($r['available'] === 0 ? 'aiw-stock-empty' : ($r['available'] <= $plan['low_stock_threshold'] ? 'aiw-stock-low' : '')) : 'aiw-stock-excluded';
                 echo '<tr class="' . esc_attr($class) . '"><td class="aiw-check-col"><input type="checkbox" name="plan_products[]" value="' . (int) $r['product_id'] . '" ' . checked($r['included'], true, false) . ' aria-label="纳入计划"></td><td>' . esc_html($r['title']) . (!$r['sample'] ? '' : ' <span class="aiw-sample-tag">' . esc_html__('示例', 'lisun-ai-writer') . '</span>') . '</td><td><code>' . esc_html($r['model'] ?: '—') . '</code></td><td><strong>' . (int) $r['available'] . '</strong> / ' . (int) $r['total'] . '</td><td>' . (int) $r['reserved'] . '</td><td>' . (int) $r['used'] . '</td></tr>';
             }
             echo '</tbody></table>';
-            echo '<p><button type="submit" class="button button-primary">' . esc_html__('保存纳入计划', 'lisun-ai-writer') . '</button></p></form>';
+            echo '<p><button type="submit" class="button button-primary">' . esc_html__('保存计划产品', 'lisun-ai-writer') . '</button></p></form>';
         }
         echo '</section></div><div>';
         echo '<section class="aiw-panel"><h2>' . esc_html__('批量导入关键词', 'lisun-ai-writer') . '</h2>';

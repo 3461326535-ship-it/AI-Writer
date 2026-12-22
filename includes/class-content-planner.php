@@ -203,14 +203,12 @@ class LISUN_AI_Writer_Inventory_Planner {
         global $wpdb;
         if (!is_array($preview) || empty($preview['counts']['valid'])) return 0;
         $table = self::inventory_table(); $now = gmdate('Y-m-d H:i:s'); $added = 0;
-        $members = self::members_table();
         foreach ((array) $preview['counts']['valid'] as $r) {
             $ok = $wpdb->query($wpdb->prepare(
                 "INSERT IGNORE INTO {$table} (product_id,language,keyword,keyword_hash,status,created_at_utc,updated_at_utc) VALUES (%d,%s,%s,%s,'available',%s,%s)",
                 (int) $r['product_id'], sanitize_key($preview['language'] ?? 'zh'), $r['keyword'], $r['hash'], $now, $now
             ));
             if ($ok) $added++;
-            $wpdb->query($wpdb->prepare("INSERT IGNORE INTO {$members} (product_id,language,active,created_at_utc,updated_at_utc) VALUES (%d,%s,0,%s,%s)", (int) $r['product_id'], sanitize_key($preview['language'] ?? 'zh'), $now, $now));
         }
         return $added;
     }
@@ -218,7 +216,6 @@ class LISUN_AI_Writer_Inventory_Planner {
     public static function migrate_legacy_product_keywords() {
         global $wpdb;
         $table = self::inventory_table();
-        $members = self::members_table();
         if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) !== $table) return 0;
         $language = self::defaults()['language'];
         $rows = $wpdb->get_results($wpdb->prepare("SELECT post_id, meta_value FROM {$wpdb->postmeta} WHERE meta_key=%s", '_lisun_ai_keywords'), ARRAY_A);
@@ -230,7 +227,6 @@ class LISUN_AI_Writer_Inventory_Planner {
                 $kw = self::normalize_keyword($term); if ($kw === '') continue;
                 $ok = $wpdb->query($wpdb->prepare("INSERT IGNORE INTO {$table} (product_id,language,keyword,keyword_hash,status,created_at_utc,updated_at_utc) VALUES (%d,%s,%s,%s,'available',%s,%s)", $pid, $language, $kw, self::keyword_hash($kw), $now, $now));
                 if ($ok) $added++;
-                $wpdb->query($wpdb->prepare("INSERT IGNORE INTO {$members} (product_id,language,active,created_at_utc,updated_at_utc) VALUES (%d,%s,0,%s,%s)", $pid, $language, $now, $now));
             }
         }
         return $added;
@@ -241,7 +237,7 @@ class LISUN_AI_Writer_Inventory_Planner {
         $raw = $wpdb->get_results($wpdb->prepare(
             "SELECT m.product_id, m.active included, COALESCE(SUM(i.status='available'),0) available, COALESCE(SUM(i.status='reserved'),0) reserved, COALESCE(SUM(i.status='used'),0) used, COUNT(i.id) total, COALESCE(MAX(i.is_sample),0) is_sample
              FROM {$members} m LEFT JOIN {$table} i ON i.product_id=m.product_id AND i.language=m.language
-             WHERE m.language=%s GROUP BY m.product_id, m.active ORDER BY available ASC, m.product_id ASC",
+             WHERE m.language=%s AND m.active=1 GROUP BY m.product_id, m.active ORDER BY available ASC, m.product_id ASC",
             $language
         ), ARRAY_A);
         $products = self::products_by_id(); $out = array();
@@ -423,12 +419,17 @@ class LISUN_AI_Writer_Inventory_Planner {
 
     /** Explicit opt-in: only checked products with stock take part in draws. */
     public static function set_memberships($language, array $product_ids) {
-        global $wpdb; $inv = self::inventory_table(); $members = self::members_table();
+        global $wpdb; $members = self::members_table();
         $valid = array_map('intval', (array) $wpdb->get_col($wpdb->prepare("SELECT product_id FROM {$members} WHERE language=%s", $language)));
         $checked = array_intersect($valid, array_map('intval', $product_ids));
         $now = gmdate('Y-m-d H:i:s');
         foreach ($valid as $pid) {
-            $wpdb->update($members, array('active' => in_array($pid, $checked, true) ? 1 : 0, 'updated_at_utc' => $now), array('product_id' => $pid, 'language' => $language), array('%d','%s'), array('%d','%s'));
+            if (in_array($pid, $checked, true)) {
+                $wpdb->update($members, array('active' => 1, 'updated_at_utc' => $now), array('product_id' => $pid, 'language' => $language), array('%d','%s'), array('%d','%s'));
+            } else {
+                // Removing from the plan deletes membership only; keyword stock stays for re-adding.
+                $wpdb->delete($members, array('product_id' => $pid, 'language' => $language), array('%d','%s'));
+            }
         }
         return count($checked);
     }

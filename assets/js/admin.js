@@ -505,6 +505,51 @@ jQuery(document).ready(function ($) {
         }
     });
 
+    // ==================== 内容计划：按型号/名称搜索产品 ====================
+    var planSearchTimer, planSearchSeq = 0;
+    $(document).on('keydown', '.lisun-plan-product-search', function(e) {
+        if (e.key === 'Enter' || e.which === 13) e.preventDefault();
+    });
+    $(document).on('input', '.lisun-plan-product-search', function() {
+        var $input = $(this), $results = $('#lisun-plan-search-results'), $selected = $('#lisun-plan-selected-product'), $add = $('#lisun-plan-add-product');
+        var query = $input.val().trim();
+        $selected.val(''); $add.prop('disabled', true);
+        clearTimeout(planSearchTimer);
+        if (query.length < 2) { $results.hide().empty(); return; }
+        planSearchTimer = setTimeout(function() {
+            var seq = ++planSearchSeq;
+            var excluded = String($input.data('exclude') || '').split(',').filter(function(v) { return v !== ''; });
+            $.ajax({
+                url: ajaxUrl, type: 'POST', dataType: 'json',
+                data: { action: 'lisun_ai_search_products', nonce: ajaxNonce, search: query, exclude_ids: excluded },
+                success: function(resp) {
+                    if (seq !== planSearchSeq) return;
+                    $results.empty();
+                    if (!resp.success || !resp.data || !resp.data.products || !resp.data.products.length) {
+                        $results.append('<div class="lisun-search-no-results">' + (i18n.search_no_results || '未找到产品') + '</div>').show();
+                        return;
+                    }
+                    $.each(resp.data.products, function(i, p) {
+                        var $item = $('<div class="lisun-search-result-item"></div>').on('click', function() {
+                            $selected.val(p.id);
+                            $add.prop('disabled', false);
+                            $input.val((p.model ? p.model + ' · ' : '') + p.title);
+                            $results.hide().empty();
+                        });
+                        $('<div class="lisun-sr-title"></div>').text(p.title).appendTo($item);
+                        $('<div class="lisun-sr-meta"></div>').text((p.model ? p.model + ' · ' : '') + 'ID: ' + p.id).appendTo($item);
+                        $results.append($item);
+                    });
+                    $results.show();
+                },
+                error: function() {
+                    if (seq !== planSearchSeq) return;
+                    $results.empty().append('<div class="lisun-search-no-results">' + (i18n.search_error || '搜索失败') + '</div>').show();
+                }
+            });
+        }, 220);
+    });
+
     // ==================== 添加产品到分组 ====================
     $('.lisun-add-btn').on('click', function() {
         var $btn = $(this), gid = $btn.data('group-id');
