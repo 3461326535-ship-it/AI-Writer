@@ -239,9 +239,9 @@ class LISUN_AI_Writer_Inventory_Planner {
     public static function stock_rows($language) {
         global $wpdb; $table = self::inventory_table(); $members = self::members_table();
         $raw = $wpdb->get_results($wpdb->prepare(
-            "SELECT i.product_id, SUM(i.status='available') available, SUM(i.status='reserved') reserved, SUM(i.status='used') used, COUNT(*) total, MAX(COALESCE(m.active,0)) included, MAX(i.is_sample) is_sample
-             FROM {$table} i LEFT JOIN {$members} m ON m.product_id=i.product_id AND m.language=i.language
-             WHERE i.language=%s GROUP BY i.product_id ORDER BY available ASC, i.product_id ASC",
+            "SELECT m.product_id, m.active included, COALESCE(SUM(i.status='available'),0) available, COALESCE(SUM(i.status='reserved'),0) reserved, COALESCE(SUM(i.status='used'),0) used, COUNT(i.id) total, COALESCE(MAX(i.is_sample),0) is_sample
+             FROM {$members} m LEFT JOIN {$table} i ON i.product_id=m.product_id AND i.language=m.language
+             WHERE m.language=%s GROUP BY m.product_id, m.active ORDER BY available ASC, m.product_id ASC",
             $language
         ), ARRAY_A);
         $products = self::products_by_id(); $out = array();
@@ -424,14 +424,38 @@ class LISUN_AI_Writer_Inventory_Planner {
     /** Explicit opt-in: only checked products with stock take part in draws. */
     public static function set_memberships($language, array $product_ids) {
         global $wpdb; $inv = self::inventory_table(); $members = self::members_table();
-        $valid = array_map('intval', (array) $wpdb->get_col($wpdb->prepare("SELECT DISTINCT product_id FROM {$inv} WHERE language=%s", $language)));
+        $valid = array_map('intval', (array) $wpdb->get_col($wpdb->prepare("SELECT product_id FROM {$members} WHERE language=%s", $language)));
         $checked = array_intersect($valid, array_map('intval', $product_ids));
         $now = gmdate('Y-m-d H:i:s');
         foreach ($valid as $pid) {
-            $wpdb->query($wpdb->prepare("INSERT IGNORE INTO {$members} (product_id,language,active,created_at_utc,updated_at_utc) VALUES (%d,%s,0,%s,%s)", $pid, $language, $now, $now));
             $wpdb->update($members, array('active' => in_array($pid, $checked, true) ? 1 : 0, 'updated_at_utc' => $now), array('product_id' => $pid, 'language' => $language), array('%d','%s'), array('%d','%s'));
         }
         return count($checked);
+    }
+
+    /** Add any published catalog product to the plan, even before it has keywords. */
+    public static function add_product_to_plan($language, $product_id) {
+        global $wpdb; $product_id = (int) $product_id;
+        if (!in_array($language, array('zh', 'en'), true)) return new WP_Error('invalid_language', __('语言无效。', 'lisun-ai-writer'));
+        $products = self::products_by_id();
+        if (!isset($products[$product_id])) return new WP_Error('product_not_found', __('产品不存在或未发布。', 'lisun-ai-writer'));
+        $members = self::members_table(); $now = gmdate('Y-m-d H:i:s');
+        $ok = $wpdb->query($wpdb->prepare("INSERT INTO {$members} (product_id,language,active,created_at_utc,updated_at_utc) VALUES (%d,%s,1,%s,%s) ON DUPLICATE KEY UPDATE active=1,updated_at_utc=VALUES(updated_at_utc)", $product_id, $language, $now, $now));
+        if ($ok === false) return new WP_Error('membership_failed', __('加入计划失败。', 'lisun-ai-writer'));
+        return true;
+    }
+
+    /** Published products not yet present in the plan/membership table. */
+    public static function picker_products($language) {
+        global $wpdb; $members = self::members_table();
+        $existing = array_map('intval', (array) $wpdb->get_col($wpdb->prepare("SELECT product_id FROM {$members} WHERE language=%s", $language)));
+        $out = array();
+        foreach (self::products_by_id() as $pid => $p) {
+            if (in_array((int) $pid, $existing, true)) continue;
+            $out[] = array('id' => (int) $pid, 'title' => (string) ($p['title'] ?? get_the_title($pid)), 'model' => (string) ($p['model'] ?? ''));
+        }
+        usort($out, function ($a, $b) { return strcasecmp($a['title'], $b['title']); });
+        return $out;
     }
 
     /**
