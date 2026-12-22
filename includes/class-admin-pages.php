@@ -53,7 +53,104 @@ class LISUN_AI_Writer_Admin_Pages {
         $provider = $settings->get_default_provider();
         $provider_label = LISUN_AI_Writer_AI_Provider::get_available_providers()[$provider] ?? $provider;
         $range = $settings->get_article_word_range();
+        $insights = $this->dashboard_insights($settings);
         include LISUN_AI_WRITER_DIR . 'templates/dashboard.php';
+    }
+
+    /**
+     * Operational dashboard: today / this week / this month plus a 14-day
+     * daily-output series. All-time totals stay available separately as ledger
+     * history rather than dominating the working screen.
+     */
+    private function dashboard_insights($settings) {
+        global $wpdb;
+        $tz = wp_timezone();
+        $now = new DateTimeImmutable('now', $tz);
+        $today = $now->setTime(0, 0, 0);
+        $week = $today->modify('-' . ((int) $now->format('N') - 1) . ' days');
+        $month = $now->modify('first day of this month')->setTime(0, 0, 0);
+        $starts = array('today' => $today, 'week' => $week, 'month' => $month);
+        $periods = array();
+        foreach ($starts as $key => $start) {
+            $api = LISUN_AI_Writer_Api_Ledger::summary(gmdate('Y-m-d H:i:s', $start->getTimestamp()), null);
+            $periods[$key] = array(
+                'made' => 0, 'published' => 0, 'draft' => 0,
+                'cost' => (float) $api['estimated_cost'], 'calls' => (int) $api['calls'],
+                'failed' => max(0, (int) $api['calls'] - (int) $api['succeeded']),
+                'tokens' => (int) $api['total_tokens'],
+            );
+        }
+
+        $days = array();
+        for ($i = 13; $i >= 0; $i--) {
+            $d = $today->modify('-' . $i . ' days');
+            $days[$d->format('Y-m-d')] = array('date' => $d->format('Y-m-d'), 'label' => $d->format('m/d'), 'total' => 0, 'published' => 0, 'draft' => 0, 'cost' => 0.0, 'calls' => 0);
+        }
+        $posts_table = $wpdb->posts;
+        $meta_table = $wpdb->postmeta;
+        $rows = $wpdb->get_results(
+            "SELECT p.ID, p.post_status, COALESCE(NULLIF(gen.meta_value,''), p.post_date) AS made_at
+             FROM {$posts_table} p
+             INNER JOIN {$meta_table} pid ON pid.post_id = p.ID AND pid.meta_key = '_lisun_product_id'
+             LEFT JOIN {$meta_table} gen ON gen.post_id = p.ID AND gen.meta_key = '_lisun_generated_at'
+             WHERE p.post_status NOT IN ('trash','auto-draft','inherit')
+             GROUP BY p.ID, p.post_status, made_at",
+            ARRAY_A
+        );
+        foreach ((array) $rows as $row) {
+            try {
+                $when = new DateTimeImmutable((string) $row['made_at'], $tz);
+            } catch (Exception $e) {
+                continue;
+            }
+            $ts = $when->getTimestamp();
+            foreach ($starts as $key => $start) {
+                if ($ts >= $start->getTimestamp() && $ts <= $now->getTimestamp()) {
+                    $periods[$key]['made']++;
+                    if ($row['post_status'] === 'publish') {
+                        $periods[$key]['published']++;
+                    } else {
+                        $periods[$key]['draft']++;
+                    }
+                }
+            }
+            $day = $when->format('Y-m-d');
+            if (isset($days[$day]) && $ts <= $now->getTimestamp()) {
+                $days[$day]['total']++;
+                if ($row['post_status'] === 'publish') {
+                    $days[$day]['published']++;
+                } else {
+                    $days[$day]['draft']++;
+                }
+            }
+        }
+
+        $ledger = LISUN_AI_Writer_Api_Ledger::table();
+        $first_day = $today->modify('-13 days')->setTime(0, 0, 0);
+        $api_rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT created_at_utc, estimated_cost_cny, status FROM {$ledger} WHERE created_at_utc >= %s AND created_at_utc <= %s",
+            gmdate('Y-m-d H:i:s', $first_day->getTimestamp()),
+            gmdate('Y-m-d H:i:s', $now->getTimestamp())
+        ), ARRAY_A);
+        foreach ((array) $api_rows as $call) {
+            try {
+                $local = (new DateTimeImmutable((string) $call['created_at_utc'], new DateTimeZone('UTC')))->setTimezone($tz);
+            } catch (Exception $e) {
+                continue;
+            }
+            $day = $local->format('Y-m-d');
+            if (isset($days[$day])) {
+                $days[$day]['cost'] += (float) $call['estimated_cost_cny'];
+                $days[$day]['calls']++;
+            }
+        }
+        foreach ($periods as $key => $period) {
+            $budget = $key === 'today' ? (float) $settings->get('daily_budget_cny', 0) : ($key === 'month' ? (float) $settings->get('monthly_budget_cny', 0) : 0.0);
+            $periods[$key]['budget'] = $budget;
+            $periods[$key]['budget_pct'] = $budget > 0 ? round($period['cost'] / $budget * 100, 1) : null;
+        }
+        $total14 = array_sum(array_column($days, 'total'));
+        return array('periods' => $periods, 'days' => array_values($days), 'max' => max(array_merge(array(0), array_column($days, 'total'))), 'total14' => $total14, 'avg14' => round($total14 / 14, 1), 'first_day' => $first_day, 'now_ts' => $now->getTimestamp(), 'today_ts' => $today->getTimestamp(), 'week_ts' => $week->getTimestamp());
     }
 
     private static function job_labels() {
