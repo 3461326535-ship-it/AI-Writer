@@ -814,6 +814,18 @@ body:has(.lisun-ai-writer-wrap) { background: #f5f7fb; }
 .aiw-file-drop-text strong { font-size:13px; color:#263652; }
 .aiw-file-drop-text small { font-size:12px; color:#6b7b93; }
 .aiw-file-filename { margin-left:auto; max-width:48%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:#52617b; }
+.aiw-model-import { margin:0 0 14px; padding:10px 12px; border:1px solid #dbe3ef; border-radius:8px; background:#fafcff; }
+.aiw-model-import > summary { cursor:pointer; color:#33425b; font-weight:600; font-size:13px; }
+.aiw-model-import[open] > summary { margin-bottom:10px; }
+.aiw-model-import textarea { width:100%; margin-bottom:8px; }
+.aiw-model-import-foot { display:flex; align-items:center; gap:8px; }
+.aiw-model-import-foot .aiw-file-drop { flex:1; min-width:0; padding:9px 11px; }
+.aiw-file-drop-compact .aiw-file-drop-icon { width:28px; height:28px; flex-basis:28px; }
+.aiw-file-drop-compact .aiw-file-drop-text { flex-direction:row; align-items:baseline; gap:6px; white-space:nowrap; }
+.aiw-file-drop-compact .aiw-file-filename { max-width:34%; }
+.aiw-model-preview { margin-top:14px; }
+.aiw-model-preview > p { margin:0 0 8px; }
+.aiw-model-preview .lisun-product-mini-table { margin-bottom:8px; }
 @media (max-width: 1100px) {
     .aiw-columns { grid-template-columns: minmax(0,1fr); }
     .aiw-metrics .dashicons { display: none; }

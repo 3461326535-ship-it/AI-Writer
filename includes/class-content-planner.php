@@ -459,6 +459,69 @@ class LISUN_AI_Writer_Inventory_Planner {
         return $out;
     }
 
+    /** Parse a one-model-per-line list (or first column of CSV/TSV). */
+    public static function parse_model_list($text) {
+        $text = (string) $text;
+        if (substr($text, 0, 3) === "\xEF\xBB\xBF") $text = substr($text, 3);
+        $text = str_replace(array("\r\n", "\r"), "\n", $text);
+        $out = array(); $line_no = 0;
+        foreach (explode("\n", $text) as $line) {
+            $line_no++;
+            if (trim($line) === '') continue;
+            $delim = strpos($line, "\t") !== false ? "\t" : ',';
+            $cols = str_getcsv($line, $delim, '"', '\\');
+            $model = trim((string) ($cols[0] ?? ''));
+            if ($model === '') continue;
+            if ($line_no === 1 && preg_match('/^(型号|产品型号|型号清单|model|model no\.?|models)$/iu', $model)) continue;
+            if (function_exists('mb_substr')) $model = mb_substr($model, 0, 160);
+            $out[] = array('line' => $line_no, 'model' => $model);
+            if (count($out) >= self::MAX_BATCH) break;
+        }
+        return $out;
+    }
+
+    /** Preview model matching for adding products to the plan. Nothing is saved here. */
+    public static function preview_model_import($text, $language) {
+        global $wpdb; $parsed = self::parse_model_list($text); $products = self::products_by_id(); $members = self::members_table();
+        $bymodel = array();
+        foreach ($products as $id => $p) {
+            $raw = trim((string) ($p['model'] ?? ''));
+            if ($raw === '') continue;
+            $m = self::normalize_model($raw, $id);
+            $bymodel[$m][] = (int) $id;
+        }
+        $active = array_flip(array_map('intval', (array) $wpdb->get_col($wpdb->prepare("SELECT product_id FROM {$members} WHERE language=%s AND active=1", $language))));
+        $seen = array(); $rows = array(); $counts = array('new' => 0, 'included' => 0, 'invalid' => 0, 'valid' => array());
+        foreach ($parsed as $r) {
+            $input = $r['model']; $pid = 0; $outcome = 'new'; $message = '';
+            $matches = $bymodel[self::normalize_model($input)] ?? array();
+            if (count($matches) === 1) $pid = (int) $matches[0];
+            elseif (count($matches) > 1) { $outcome = 'invalid'; $message = '匹配到多个产品，请改用产品ID或检查型号'; }
+            elseif (ctype_digit($input) && isset($products[(int) $input])) $pid = (int) $input;
+            else { $outcome = 'invalid'; $message = '未找到该型号'; }
+            $title = $pid ? (string) ($products[$pid]['title'] ?? get_the_title($pid)) : '';
+            $real_model = $pid ? (string) ($products[$pid]['model'] ?? '') : '';
+            if ($pid) {
+                if (isset($seen[$pid])) { $outcome = 'included'; $message = '清单内重复'; }
+                elseif (isset($active[$pid])) { $outcome = 'included'; $message = '已在计划'; }
+                else { $seen[$pid] = true; $counts['valid'][] = $pid; }
+            }
+            if ($outcome === 'new') $counts['new']++;
+            elseif ($outcome === 'included') $counts['included']++;
+            else $counts['invalid']++;
+            $rows[] = array('line' => $r['line'], 'input' => $input, 'product_id' => $pid, 'title' => $title, 'model' => $real_model, 'outcome' => $outcome, 'message' => $message);
+        }
+        return array('language' => $language, 'rows' => $rows, 'counts' => $counts, 'created' => time());
+    }
+
+    public static function commit_model_import($preview) {
+        if (!is_array($preview) || empty($preview['counts']['valid'])) return 0;
+        $added = 0; foreach (array_unique(array_map('intval', (array) $preview['counts']['valid'])) as $pid) {
+            if (!is_wp_error(self::add_product_to_plan((string) ($preview['language'] ?? 'zh'), $pid))) $added++;
+        }
+        return $added;
+    }
+
     /**
      * Read-only schedule simulation. It never reserves/deletes inventory or
      * creates jobs; it models the same cooldown, distinct-model and stock rules.

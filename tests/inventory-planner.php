@@ -15,6 +15,10 @@ inv_t(LISUN_AI_Writer_Inventory_Planner::keyword_hash('EMC Tester') !== LISUN_AI
 inv_t(LISUN_AI_Writer_Inventory_Planner::keyword_hash('EMC Tester') === LISUN_AI_Writer_Inventory_Planner::keyword_hash('emc tester'), 'keyword deduplication is case-insensitive');
 inv_t(LISUN_AI_Writer_Inventory_Planner::normalize_model('gdjs-015b') === LISUN_AI_Writer_Inventory_Planner::normalize_model('GDJS 015B'), 'model variants normalize to one cooldown key');
 inv_t(LISUN_AI_Writer_Inventory_Planner::normalize_model('', 88) === 'PRODUCT88', 'missing model falls back to product id');
+$model_list = LISUN_AI_Writer_Inventory_Planner::parse_model_list("型号\nLMS-9000C\n LMS-8000A \n\nGDJS-015B,备注\n");
+inv_t(count($model_list) === 3 && $model_list[1]['model'] === 'LMS-8000A' && $model_list[2]['model'] === 'GDJS-015B', 'model list accepts pasted column, CSV first column and optional header');
+$tab_models = LISUN_AI_Writer_Inventory_Planner::parse_model_list("型号\t说明\nLPCE-2(LMS-9000)\tLED\n");
+inv_t(count($tab_models) === 1 && $tab_models[0]['model'] === 'LPCE-2(LMS-9000)', 'tab-separated spreadsheet model column is accepted');
 $src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-content-planner.php');
 inv_t(strpos($src, "status='reserved'") !== false && strpos($src, 'random_int(0, count($eligible) - 1)') !== false, 'random draw without replacement reserves inventory');
 inv_t(strpos($src, 'get_next_run_timestamp') === false && strpos(file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-cron.php'), 'run_due()') !== false, 'cutover cron uses content plan rather than legacy group cycles');
