@@ -155,6 +155,16 @@
 .lisun-article-updated { color:#6b7b93; font-size:12px; white-space:nowrap; }
 .lisun-article-updated.is-error { color:#b42318; }
 .lisun-load-articles.is-loading { opacity:.55; }
+.lisun-ui-icon { display:block !important; width:18px !important; height:18px !important; min-width:18px; flex:0 0 18px; margin:0 !important; padding:0 !important; vertical-align:middle; overflow:visible; }
+.lisun-icon-btn .lisun-ui-icon { width:18px !important; height:18px !important; flex-basis:18px; }
+.aiw-dashboard-actions .lisun-ui-icon { width:16px !important; height:16px !important; flex-basis:16px; }
+.lisun-group-chevron .lisun-ui-icon { width:16px !important; height:16px !important; flex-basis:16px; }
+.lisun-group-action.button { gap:5px; }
+.lisun-group-action .lisun-ui-icon { width:15px !important; height:15px !important; flex-basis:15px; }
+.lisun-group-schedule-badge .lisun-ui-icon { width:12px !important; height:12px !important; flex-basis:12px; }
+.lisun-group-icon-btn.is-loading { opacity:.5; pointer-events:none; }
+.lisun-button-with-icon.button { display:inline-flex !important; align-items:center !important; justify-content:center; gap:5px; line-height:1; }
+.lisun-button-with-icon.button > .lisun-ui-icon { width:15px !important; height:15px !important; flex-basis:15px; }
 
 .lisun-result { display: inline-block; margin-left: 6px; font-size: 12px; }
 .lisun-result.success { color: var(--lisun-success); }

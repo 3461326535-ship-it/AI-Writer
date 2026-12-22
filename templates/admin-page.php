@@ -98,9 +98,9 @@ $status = $status ?? $current_status ?? 'draft';
                             <span class="lisun-result" id="result-<?php echo esc_attr($product['id']); ?>"></span>
                         </td>
                         <td style="white-space:nowrap">
-                            <button class="button lisun-icon-btn lisun-toggle-ext" data-product-id="<?php echo esc_attr($product['id']); ?>" title="<?php esc_attr_e('外站链接', 'lisun-ai-writer'); ?>" aria-label="<?php esc_attr_e('外站链接', 'lisun-ai-writer'); ?>"><span class="dashicons dashicons-admin-links" aria-hidden="true"></span></button>
-                            <button class="button lisun-icon-btn lisun-toggle-fv" data-product-id="<?php echo esc_attr($product['id']); ?>" title="<?php esc_attr_e('备用视频', 'lisun-ai-writer'); ?>" aria-label="<?php esc_attr_e('备用视频', 'lisun-ai-writer'); ?>"><span class="dashicons dashicons-format-video" aria-hidden="true"></span></button>
-                            <button class="button lisun-icon-btn lisun-toggle-kw" data-product-id="<?php echo esc_attr($product['id']); ?>" title="<?php esc_attr_e('产品关键词', 'lisun-ai-writer'); ?>" aria-label="<?php esc_attr_e('产品关键词', 'lisun-ai-writer'); ?>"><span class="dashicons dashicons-tag" aria-hidden="true"></span></button>
+                            <button class="button lisun-icon-btn lisun-toggle-ext" data-product-id="<?php echo esc_attr($product['id']); ?>" title="<?php esc_attr_e('外站链接', 'lisun-ai-writer'); ?>" aria-label="<?php esc_attr_e('外站链接', 'lisun-ai-writer'); ?>"><?php echo LISUN_AI_Writer_Admin_Pages::icon('link'); ?></button>
+                            <button class="button lisun-icon-btn lisun-toggle-fv" data-product-id="<?php echo esc_attr($product['id']); ?>" title="<?php esc_attr_e('备用视频', 'lisun-ai-writer'); ?>" aria-label="<?php esc_attr_e('备用视频', 'lisun-ai-writer'); ?>"><?php echo LISUN_AI_Writer_Admin_Pages::icon('video'); ?></button>
+                            <button class="button lisun-icon-btn lisun-toggle-kw" data-product-id="<?php echo esc_attr($product['id']); ?>" title="<?php esc_attr_e('产品关键词', 'lisun-ai-writer'); ?>" aria-label="<?php esc_attr_e('产品关键词', 'lisun-ai-writer'); ?>"><?php echo LISUN_AI_Writer_Admin_Pages::icon('tag'); ?></button>
                         </td>
                     </tr>
 

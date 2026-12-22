@@ -18,9 +18,9 @@ $weekday_labels = array(1 => __('周一', 'lisun-ai-writer'), 2 => __('周二', 
         </div>
         <div class="aiw-dashboard-actions">
             <?php if (current_user_can(LISUN_AI_Writer_Capabilities::GENERATE)): ?>
-                <a class="button button-primary" href="<?php echo esc_url(admin_url('admin.php?page=lisun-ai-writer-products')); ?>"><span class="dashicons dashicons-edit"></span><?php esc_html_e('生成文章', 'lisun-ai-writer'); ?></a>
+                <a class="button button-primary" href="<?php echo esc_url(admin_url('admin.php?page=lisun-ai-writer-products')); ?>"><?php echo LISUN_AI_Writer_Admin_Pages::icon('edit'); ?><?php esc_html_e('生成文章', 'lisun-ai-writer'); ?></a>
             <?php endif; ?>
-            <a class="button" href="<?php echo esc_url(admin_url('admin.php?page=lisun-ai-writer-topics')); ?>"><span class="dashicons dashicons-search"></span><?php esc_html_e('研究选题', 'lisun-ai-writer'); ?></a>
+            <a class="button" href="<?php echo esc_url(admin_url('admin.php?page=lisun-ai-writer-topics')); ?>"><?php echo LISUN_AI_Writer_Admin_Pages::icon('search'); ?><?php esc_html_e('研究选题', 'lisun-ai-writer'); ?></a>
             <a class="button" href="<?php echo esc_url(admin_url('admin.php?page=lisun-ai-writer-logs&view=usage')); ?>"><?php esc_html_e('用量明细', 'lisun-ai-writer'); ?></a>
         </div>
     </div>

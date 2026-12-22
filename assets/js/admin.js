@@ -10,6 +10,14 @@ jQuery(document).ready(function ($) {
     var ajaxUrl = (typeof ajaxurl !== 'undefined') ? ajaxurl : (window.LISUN_AI_Writer && window.LISUN_AI_Writer.ajax_url) || '';
     var ajaxNonce = (window.LISUN_AI_Writer && window.LISUN_AI_Writer.nonce) || '';
     var i18n = window.LISUN_AI_Writer && window.LISUN_AI_Writer.i18n ? window.LISUN_AI_Writer.i18n : {};
+    var AIW_UI_ICONS = {
+        view: '<svg class="lisun-ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12Z"/><circle cx="12" cy="12" r="3"/></svg>',
+        edit: '<svg class="lisun-ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>',
+        close: '<svg class="lisun-ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>',
+        plus: '<svg class="lisun-ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
+        check: '<svg class="lisun-ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><polyline points="20 6 9 17 4 12"/></svg>'
+    };
+    function aiwIcon(name) { return AIW_UI_ICONS[name] || ''; }
 
     $('.aiw-workflow select').on('change', function () {
         var publishing = this.value === 'web_publish';
@@ -291,7 +299,7 @@ jQuery(document).ready(function ($) {
         var $btn = $(this), gid = $btn.data('group-id');
         var kw = $btn.siblings('.lisun-kw-input').val();
         var $res = $('#kw-result-' + gid);
-        $btn.prop('disabled', true).text('Saving...');
+        $btn.prop('disabled', true).addClass('is-loading');
         $.ajax({
             url: ajaxUrl, type: 'POST', dataType: 'json',
             data: { action: 'lisun_save_keywords', nonce: ajaxNonce, group_id: gid, keywords: kw },
@@ -300,7 +308,7 @@ jQuery(document).ready(function ($) {
                     .text(resp.success ? '✓ ' + (i18n.saved || '已保存') : '✗ ' + (i18n.save_failed || '失败')).fadeIn().delay(1500).fadeOut();
             },
             error: function () { $res.css('color', '#d63638').text('✗ ' + (i18n.network_error || 'Network error')).fadeIn().delay(1500).fadeOut(); },
-            complete: function () { $btn.prop('disabled', false).text(i18n.save_keywords || '保存关键词'); }
+            complete: function () { $btn.prop('disabled', false).removeClass('is-loading'); }
         });
     });
 
@@ -415,9 +423,9 @@ jQuery(document).ready(function ($) {
             html += '<td class="col-model">' + (p.model ? '<code>' + $('<span>').text(p.model).html() + '</code>' : '<span style="color:#adb5bd">—</span>') + '</td>';
             html += '<td class="col-actions">' +
                 '<span class="lisun-row-actions">' +
-                '<a href="' + (p.view_url || '#') + '" target="_blank" class="button button-small lisun-icon-btn" title="查看" aria-label="查看"><span class="dashicons dashicons-visibility" aria-hidden="true"></span></a>' +
-                '<a href="' + (p.edit_url || '#') + '" target="_blank" class="button button-small lisun-icon-btn" title="编辑" aria-label="编辑"><span class="dashicons dashicons-edit" aria-hidden="true"></span></a>' +
-                '<button type="button" class="button button-small lisun-icon-btn lisun-action-remove lisun-remove-product" data-gid="' + gid + '" data-pid="' + p.id + '" title="移出分组" aria-label="移出分组"><span class="dashicons dashicons-no-alt" aria-hidden="true"></span></button>' +
+                '<a href="' + (p.view_url || '#') + '" target="_blank" class="button button-small lisun-icon-btn" title="查看" aria-label="查看">' + aiwIcon('view') + '</a>' +
+                '<a href="' + (p.edit_url || '#') + '" target="_blank" class="button button-small lisun-icon-btn" title="编辑" aria-label="编辑">' + aiwIcon('edit') + '</a>' +
+                '<button type="button" class="button button-small lisun-icon-btn lisun-action-remove lisun-remove-product" data-gid="' + gid + '" data-pid="' + p.id + '" title="移出分组" aria-label="移出分组">' + aiwIcon('close') + '</button>' +
                 '</span>' +
                 '</td>';
             html += '</tr>';
@@ -520,19 +528,19 @@ jQuery(document).ready(function ($) {
                 if (resp.success) {
                     $selected.val('');
                     $input.val('');
-                    $btn.prop('disabled', true).text((i18n.add_success || '已添加') + ' ✓');
+                    $btn.prop('disabled', true).html(aiwIcon('check') + (i18n.add_success || '已添加'));
                     loadGroupProducts(gid);
                     setTimeout(function() {
-                        $btn.prop('disabled', true).text('➕ ' + (i18n.add_to_group_btn || '加入分组'));
+                        $btn.prop('disabled', true).html(aiwIcon('plus') + (i18n.add_to_group_btn || '加入分组'));
                     }, 1500);
                 } else {
                     alert((i18n.error || '错误') + ': ' + (resp.data && resp.data.message || (i18n.unknown_error || '未知错误')));
-                    $btn.prop('disabled', false).text('➕ ' + (i18n.add_to_group_btn || '加入分组'));
+                    $btn.prop('disabled', false).html(aiwIcon('plus') + (i18n.add_to_group_btn || '加入分组'));
                 }
             },
             error: function() {
                 alert(i18n.network_error || '网络错误，请重试');
-                $btn.prop('disabled', false).text('➕ ' + (i18n.add_to_group_btn || '加入分组'));
+                $btn.prop('disabled', false).html(aiwIcon('plus') + (i18n.add_to_group_btn || '加入分组'));
             }
         });
     });
@@ -617,8 +625,8 @@ jQuery(document).ready(function ($) {
     // ==================== 删除分组 ====================
     $(document).on('click', '.lisun-delete-group', function() {
         if (!confirm(i18n.confirm_delete || '确认删除？此操作不可恢复。')) return;
-        var $btn = $(this), gid = $btn.data('group-id');
-        $btn.prop('disabled', true).text(i18n.deleting || '删除中...');
+        var $btn = $(this), gid = $btn.data('group-id'), originalIcon = $btn.html();
+        $btn.prop('disabled', true).addClass('is-loading').attr('aria-busy', 'true');
         $.ajax({
             url: ajaxUrl,
             type: 'POST',
@@ -630,15 +638,16 @@ jQuery(document).ready(function ($) {
             },
             success: function(resp) {
                 if (resp.success) {
+                    if (currentOpenGroupId === parseInt(gid, 10)) { currentOpenGroupId = null; rememberOpenGroup(null); }
                     $('#group-card-' + gid).fadeOut(400, function() { $(this).remove(); });
                 } else {
                     alert((i18n.error || '错误') + ': ' + (resp.data && resp.data.message || (i18n.unknown_error || '未知错误')));
-                    $btn.prop('disabled', false).text('🗑️ ' + (i18n.delete_btn || '删除'));
+                    $btn.prop('disabled', false).removeClass('is-loading').removeAttr('aria-busy').html(originalIcon);
                 }
             },
             error: function() {
                 alert(i18n.network_error || '网络错误，请重试');
-                $btn.prop('disabled', false).text('🗑️ ' + (i18n.delete_btn || '删除'));
+                $btn.prop('disabled', false).removeClass('is-loading').removeAttr('aria-busy').html(originalIcon);
             }
         });
     });
@@ -796,8 +805,8 @@ jQuery(document).ready(function ($) {
                     html += '<td class="col-model">' + langLabel + '</td>';
                     html += '<td class="col-actions">';
                     html += '<span class="lisun-row-actions">';
-                    if (a.edit_url) html += '<a href="' + a.edit_url + '" target="_blank" class="button button-small lisun-icon-btn" title="编辑" aria-label="编辑"><span class="dashicons dashicons-edit" aria-hidden="true"></span></a>';
-                    if (a.view_url) html += '<a href="' + a.view_url + '" target="_blank" class="button button-small lisun-icon-btn" title="查看" aria-label="查看"><span class="dashicons dashicons-visibility" aria-hidden="true"></span></a>';
+                    if (a.edit_url) html += '<a href="' + a.edit_url + '" target="_blank" class="button button-small lisun-icon-btn" title="编辑" aria-label="编辑">' + aiwIcon('edit') + '</a>';
+                    if (a.view_url) html += '<a href="' + a.view_url + '" target="_blank" class="button button-small lisun-icon-btn" title="查看" aria-label="查看">' + aiwIcon('view') + '</a>';
                     html += '</span>';
                     html += '</td></tr>';
                 });
@@ -875,7 +884,7 @@ jQuery(document).ready(function ($) {
         var json = $('#lisun-import-json').val().trim();
         if (!json) { $res.css('color','#d63638').text(i18n.paste_json || '请粘贴 JSON 数据'); return; }
 
-        $btn.prop('disabled', true).text(i18n.importing || '导入中...');
+        $btn.prop('disabled', true).addClass('is-loading');
         $.ajax({
             url: ajaxUrl,
             type: 'POST',
@@ -893,11 +902,11 @@ jQuery(document).ready(function ($) {
                 } else {
                     $res.css('color', '#d63638').text('✗ ' + (resp.data && resp.data.message || (i18n.import_fail || '失败')));
                 }
-                $btn.prop('disabled', false).text('✅ ' + (i18n.import_btn || '导入'));
+                $btn.prop('disabled', false).removeClass('is-loading');
             },
             error: function() {
                 $res.css('color', '#d63638').text('✗ ' + (i18n.network_error || '网络错误'));
-                $btn.prop('disabled', false).text('✅ ' + (i18n.import_btn || '导入'));
+            $btn.prop('disabled', false).removeClass('is-loading');
             }
         });
     });
