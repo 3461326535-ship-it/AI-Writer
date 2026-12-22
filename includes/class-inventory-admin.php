@@ -141,7 +141,7 @@ class LISUN_AI_Writer_Inventory_Admin {
         }
         echo '</section>';
         echo '<section class="aiw-panel"><h2>' . esc_html__('关键词库存', 'lisun-ai-writer') . '</h2>';
-        $excluded_ids = implode(',', array_column($planner::picker_products($plan['language']), 'id'));
+        $excluded_ids = implode(',', array_map('intval', array_column($summary['rows'], 'product_id')));
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="aiw-plan-picker">';
         wp_nonce_field('lisun_aiw_inventory_action', 'lisun_aiw_inventory_nonce');
         echo '<input type="hidden" name="action" value="lisun_aiw_inventory_action"><input type="hidden" name="aiw_action" value="add_product">';
