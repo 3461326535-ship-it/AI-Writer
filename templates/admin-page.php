@@ -41,7 +41,6 @@ $playlist_mode = (bool) (new LISUN_AI_Writer_Settings())->get('youtube_rotation_
                 <option value="zh" <?php selected($lang, 'zh'); ?>><?php esc_html_e('中文', 'lisun-ai-writer'); ?></option>
                 <option value="en" <?php selected($lang, 'en'); ?>><?php esc_html_e('英文', 'lisun-ai-writer'); ?></option>
             </select>
-            <span class="description"><?php echo $status === 'publish' ? '通过校验后直接发布' : '生成待审草稿'; ?></span>
             <button type="submit" class="button"><?php esc_html_e('筛选', 'lisun-ai-writer'); ?></button>
         </form>
         <div class="lisun-stats">
@@ -56,7 +55,7 @@ $playlist_mode = (bool) (new LISUN_AI_Writer_Settings())->get('youtube_rotation_
         <thead>
             <tr>
                 <th><?php if ($manage): ?><input type="checkbox" id="aiw-all" aria-label="全选本页"><?php endif; ?> ID</th>
-                <th>产品名称</th><th>型号</th><th>可用关键词</th><th>文章</th><th>自动计划</th><th>操作</th>
+                <th>产品名称</th><th>型号</th><th>可用关键词</th><th>文章</th><th>计划状态</th><th>操作</th>
             </tr>
         </thead>
         <tbody>
@@ -90,9 +89,12 @@ $playlist_mode = (bool) (new LISUN_AI_Writer_Settings())->get('youtube_rotation_
                             <?php else: ?><span class="aiw-generated"><?php echo in_array($pid, $processed_ids) ? '已生成' : '未生成'; ?></span><?php endif; ?>
                         </td>
                         <td>
-                            <?php if ($manage && $lang === $plan['language']): ?>
-                                <button type="button" class="button-link aiw-member" data-id="<?php echo $pid; ?>" data-op="<?php echo $included ? 'remove_selected' : 'add_selected'; ?>"><?php echo $included ? '已加入 · 移出' : '加入计划'; ?></button>
-                            <?php elseif ($manage): echo $included ? '已加入' : '未加入'; else: ?>—<?php endif; ?>
+                            <?php if ($manage): ?>
+                                <span class="aiw-plan-badge <?php echo $included ? 'is-joined' : 'is-unjoined'; ?>"><?php echo $included ? '已加入' : '未加入'; ?></span>
+                                <?php if ($lang === $plan['language']): ?>
+                                    <button type="button" class="button button-small aiw-member<?php echo $included ? ' is-remove' : ''; ?>" data-id="<?php echo $pid; ?>" data-op="<?php echo $included ? 'remove_selected' : 'add_selected'; ?>"><?php echo $included ? '移出计划' : '加入计划'; ?></button>
+                                <?php endif; ?>
+                            <?php else: ?>—<?php endif; ?>
                         </td>
                         <td>
                             <button class="button button-primary aiw-write" aria-controls="compose-<?php echo $pid; ?>" aria-expanded="false">写文章</button>

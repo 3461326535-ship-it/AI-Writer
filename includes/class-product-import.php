@@ -57,18 +57,29 @@ final class LISUN_AI_Writer_Product_Import {
         }
         $rows = array();
         $seen = array();
+        $wide_template = false; $header_checked = false;
         foreach (preg_split('/\R/u', ltrim($text, "\xEF\xBB\xBF")) as $line) {
             if (trim($line) === '') continue;
             $cols = str_getcsv($line, strpos($line, "\t") === false ? ',' : "\t", '"', '');
             $input = trim($cols[0] ?? '');
-            if (!$rows && $input === '产品ID') continue;
+            if (!$header_checked) {
+                $header_checked = true;
+                if ($input === '产品ID') {
+                    $wide_template = count($cols) >= 4;
+                    continue;
+                }
+            }
+            if (count($cols) >= 4) $wide_template = true;
             $id = ctype_digit($input) ? (int) $input : 0;
-            $value = trim($cols[1] ?? '');
+            $value = trim($cols[$wide_template ? 3 : 1] ?? '');
+            // Blank value cells in the downloaded all-product template are
+            // intentionally unfilled rows, not import errors/skipped records.
+            if ($wide_template && $value === '') continue;
             $allowed = isset($catalog[$id]) && current_user_can('edit_post', $id);
             $old = $allowed ? get_post_meta($id, self::FIELDS[$type], true) : '';
-            $valid = $allowed && count($cols) === 2 && self::valid($type, $value) && !isset($seen[$id]) && $old !== $value;
+            $valid = $allowed && ($wide_template || count($cols) === 2) && self::valid($type, $value) && !isset($seen[$id]) && $old !== $value;
             if ($valid) $seen[$id] = true;
-            $rows[] = compact('id', 'value', 'valid', 'old');
+            $rows[] = compact('id', 'value', 'valid', 'old') + array('title' => (string) ($catalog[$id]['title'] ?? ''));
             if (count($rows) > 500) return array('product_error' => '每次最多 500 行。');
         }
         if (!$rows) return array('product_error' => '请粘贴或上传数据。');

@@ -52,13 +52,11 @@ jQuery(document).ready(function ($) {
 
     var dialog = document.getElementById('aiw-import');
     if (dialog) {
-        var samples = {
-            keywords: '产品ID,关键词\n123,温湿度箱校准',
-            models: 'GDJS-015B\nLMS-9000C',
-            external: '产品ID,外站链接\n123,https://example.com/product',
-            video: '产品ID,备用视频\n123,abcdefghijk',
-            playlist: '产品ID,播放列表\n123,PL1234567890'
-        };
+        var importTemplates = {};
+        var templateNode = document.getElementById('aiw-import-templates');
+        if (templateNode) {
+            try { importTemplates = JSON.parse(templateNode.textContent || '{}'); } catch (e) { importTemplates = {}; }
+        }
         $('#aiw-bulk, #aiw-import form').each(function () {
             this.appendChild(document.getElementById('aiw-context').content.cloneNode(true));
         });
@@ -78,7 +76,10 @@ jQuery(document).ready(function ($) {
                 if (field.val()) $(dialog).find('[data-preview]').remove();
                 field.val(kind);
             }
-            $('#aiw-example').attr('href', 'data:text/csv;charset=utf-8,' + encodeURIComponent('\uFEFF' + samples[kind]));
+            $('#aiw-example').attr({
+                href: 'data:text/csv;charset=utf-8,' + encodeURIComponent('\uFEFF' + (importTemplates[kind] || '')),
+                download: 'import-' + kind + '.csv'
+            });
             dialog.showModal();
         }
         $('#aiw-import-type').on('change', function () {

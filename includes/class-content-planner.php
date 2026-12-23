@@ -138,20 +138,82 @@ class LISUN_AI_Writer_Inventory_Planner {
         $text = str_replace(array("\r\n", "\r"), "\n", $text);
         $lines = explode("\n", $text);
         $rows = array(); $errors = array(); $line_no = 0;
+        $wide_template = false; $header_checked = false;
         foreach ($lines as $line) {
             $line_no++;
             if (trim($line) === '') continue;
             $delim = strpos($line, "\t") !== false ? "\t" : ',';
             $cols = str_getcsv($line, $delim, '"', '\\');
-            $product = trim((string) ($cols[0] ?? ''));
-            $keyword = self::normalize_keyword($cols[1] ?? '');
-            if ($line_no === 1 && preg_match('/^(产品|产品id|型号|product|product id|model)$/iu', preg_replace('/^\xEF\xBB\xBF/', '', $product))) continue;
-            if (count($cols) < 2 || $product === '' || $keyword === '') { $errors[] = array('line' => $line_no, 'message' => '产品与关键词不能为空'); continue; }
+            $first = trim((string) ($cols[0] ?? ''));
+            if (!$header_checked) {
+                $header_checked = true;
+                if (preg_match('/^(产品|产品id|型号|product|product id|model)$/iu', $first)) {
+                    // Downloaded templates list every product and leave only the
+                    // value column blank. Old two-column headers still work.
+                    $wide_template = count($cols) >= 4;
+                    continue;
+                }
+            }
+            if (count($cols) >= 4) $wide_template = true;
+            if ($wide_template) {
+                $product = $first !== '' ? $first : trim((string) ($cols[1] ?? ''));
+                $keyword = self::normalize_keyword($cols[3] ?? '');
+                // An unfilled row in the all-products template is not an error.
+                if ($keyword === '') continue;
+            } else {
+                $product = $first;
+                $keyword = self::normalize_keyword($cols[1] ?? '');
+            }
+            if (($wide_template ? $product === '' : count($cols) < 2 || $product === '') || $keyword === '') { $errors[] = array('line' => $line_no, 'message' => '产品与关键词不能为空'); continue; }
             if ($keyword === '' || strlen($keyword) > 240) { $errors[] = array('line' => $line_no, 'message' => '关键词无效或过长'); continue; }
             $rows[] = array('line' => $line_no, 'product' => $product, 'keyword' => $keyword);
             if (count($rows) >= self::MAX_BATCH) break;
         }
         return array('rows' => $rows, 'errors' => $errors);
+    }
+
+    /** UTF-8 CSV text for a table of rows, without an output/side effect. */
+    private static function csv_text(array $rows) {
+        $stream = fopen('php://temp', 'r+');
+        foreach ($rows as $row) fputcsv($stream, $row, ',', '"', '');
+        rewind($stream);
+        $text = (string) stream_get_contents($stream);
+        fclose($stream);
+        return $text;
+    }
+
+    /**
+     * Build downloadable import sheets from the complete product catalogue.
+     * IDs, models and names are prefilled so operators only fill value cells.
+     */
+    public static function build_import_templates($products) {
+        $products = (array) $products;
+        ksort($products, SORT_NUMERIC);
+        $value_heads = array(
+            'keywords' => '关键词',
+            'external' => '外站链接',
+            'video' => '备用视频',
+            'playlist' => 'YouTube 播放列表',
+        );
+        $sheets = array();
+        foreach ($value_heads as $kind => $value_head) $sheets[$kind] = array(array('产品ID', '型号', '产品名称', $value_head));
+        $sheets['models'] = array(array('产品ID', '型号', '产品名称'));
+        foreach ($products as $id => $p) {
+            $title = trim((string) preg_replace('/\s+/u', ' ', (string) ($p['title'] ?? '')));
+            $model = trim((string) preg_replace('/\s+/u', ' ', (string) ($p['model'] ?? '')));
+            if ($model !== '' && preg_match('/^[=+\-@]/', $model)) $model = "'" . $model;
+            if ($title !== '' && preg_match('/^[=+\-@]/', $title)) $title = "'" . $title;
+            $base = array((int) $id, $model, $title);
+            foreach ($value_heads as $kind => $value_head) $sheets[$kind][] = array_merge($base, array(''));
+            $sheets['models'][] = $base;
+        }
+        $out = array();
+        foreach ($sheets as $kind => $rows) $out[$kind] = self::csv_text($rows);
+        return $out;
+    }
+
+    public static function import_templates() {
+        return self::build_import_templates(self::products_by_id());
     }
 
     public static function preview_import($text, $language) {
@@ -582,7 +644,7 @@ class LISUN_AI_Writer_Inventory_Planner {
             $cols = str_getcsv($line, $delim, '"', '\\');
             $model = trim((string) ($cols[0] ?? ''));
             if ($model === '') continue;
-            if ($line_no === 1 && preg_match('/^(型号|产品型号|型号清单|model|model no\.?|models)$/iu', $model)) continue;
+            if ($line_no === 1 && preg_match('/^(型号|产品型号|型号清单|产品id|产品名称|model|model no\.?|models)$/iu', $model)) continue;
             if (function_exists('mb_substr')) $model = mb_substr($model, 0, 160);
             $out[] = array('line' => $line_no, 'model' => $model);
             if (count($out) >= self::MAX_BATCH) break;

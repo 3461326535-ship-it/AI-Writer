@@ -329,7 +329,10 @@ class LISUN_AI_Writer_Admin_Pages {
             'post_status' => $state === 'review' ? array('draft', 'pending') : ($state ?: $statuses),
             'meta_query' => array(array('key' => '_lisun_product_id', 'compare' => 'EXISTS')),
             'posts_per_page' => 20,
-            'perm' => 'editable',
+            // The page is capability-gated and each row is checked with
+            // edit_post below. `perm=editable` additionally restricts the
+            // query to posts authored by the current user, hiding successful
+            // scheduled articles published under another administrator.
         );
     }
 

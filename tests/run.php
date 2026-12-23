@@ -482,6 +482,17 @@ assert_true(strpos(file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-artic
 $article_row_template_src = file_get_contents(LISUN_AI_WRITER_DIR . 'templates/admin-page.php');
 $planner_source = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-content-planner.php');
 assert_true(strpos($article_row_template_src, 'foreach ($words as $word)') !== false && strpos($article_row_template_src, 'class="aiw-choose"') !== false && strpos($article_row_template_src, 'class="aiw-keyword"') !== false && strpos($planner_source, 'available_keywords_for_products') !== false, 'article rows offer all available keywords and a separate editable target');
+$admin_css_src = file_get_contents(LISUN_AI_WRITER_DIR . 'assets/css/admin.css');
+assert_true(strpos($article_row_template_src, '通过校验后直接发布') === false && strpos($article_row_template_src, '计划状态') !== false && strpos($article_row_template_src, 'aiw-plan-badge') !== false && strpos($article_row_template_src, '移出计划') !== false && strpos($admin_css_src, '.aiw-plan-badge.is-joined') !== false, 'product rows clearly separate joined/unjoined status from the add/remove action and the stale publish-mode wording is gone');
+$inventory_admin_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-inventory-admin.php');
+assert_true(strpos($inventory_admin_src, 'import_templates()') !== false && strpos($inventory_admin_src, 'id="aiw-import-templates"') !== false && strpos($admin_js_src, 'JSON.parse(templateNode.textContent') !== false && strpos($admin_js_src, 'importTemplates[kind]') !== false && strpos($admin_js_src, '123,温湿度箱校准') === false, 'download links use server-generated all-product templates instead of tiny fake-ID samples');
+$articles_template_src = file_get_contents(LISUN_AI_WRITER_DIR . 'templates/articles.php');
+assert_true(strpos($admin_pages_src, "'perm' => 'editable'") === false && strpos($articles_template_src, 'current_user_can(\'edit_post\', $id)') !== false, 'article manager lists scheduled articles by every administrator while retaining per-row edit capability checks');
+$zh_system = $builder->build_system_prompt('zh');
+$en_system = $builder->build_system_prompt('en');
+assert_true(strpos($zh_system, '代表力汕直接向客户和行业读者写工程应用文章') !== false && strpos($zh_system, '根据LISUN公开资料') !== false && strpos($zh_system, '不构成建议或承诺') !== false && strpos($en_system, 'according to LISUN public materials') !== false && strpos($en_system, 'this article does not constitute advice') !== false, 'built-in system prompts identify the writer as LISUN itself and forbid public-material third-party phrasing and disclaimers');
+$gen_voice_norm = str_replace(array("\r\n", "\r"), "\n", $gen_quality_src);
+assert_true(strpos($gen_quality_src, '根据LISUN公开资料') !== false && strpos($gen_quality_src, '不构成建议／不构成承诺') !== false && preg_match('/if \(\$researched_topic\) \{.*?\n        }\n        \/\/ These rules apply to every generated article.*?MANDATORY EDITORIAL VOICE/s', $gen_voice_norm) === 1 && substr_count($gen_quality_src, 'MANDATORY EDITORIAL VOICE AND VALUE RULES') === 1, 'LISUN-own first-person voice rules are appended to every article, not only researched topics');
 
 echo "\n{$tests} checks, {$failed} failed\n";
 exit($failed ? 1 : 0);

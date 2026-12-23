@@ -268,11 +268,15 @@ class LISUN_AI_Writer_Inventory_Admin {
                 <option value="playlist">导入 YouTube 播放列表</option>
             </select>
         </div>
+        <?php
+        $templates = LISUN_AI_Writer_Inventory_Planner::import_templates();
+        echo '<script type="application/json" id="aiw-import-templates">' . wp_json_encode($templates, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . '</script>';
+        ?>
         <dialog id="aiw-import" aria-label="批量导入" data-active="<?php echo esc_attr($active); ?>">
             <button type="button" class="button aiw-close">关闭</button>
             <strong>产品资料 · <?php echo esc_html(strtoupper($lang)); ?></strong>
             <div data-part="models" hidden>
-                <h2>按型号加入计划</h2><p>每行一个型号，仅匹配已有产品。</p>
+                <h2>按型号加入计划</h2><p>模板已列出全部产品（产品ID、型号、名称）；删掉不想加入的行后上传即可，也兼容每行一个型号。</p>
         <?php
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" enctype="multipart/form-data">';
         wp_nonce_field('lisun_aiw_inventory_action', 'lisun_aiw_inventory_nonce');
@@ -299,7 +303,7 @@ class LISUN_AI_Writer_Inventory_Admin {
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" enctype="multipart/form-data">';
         wp_nonce_field('lisun_aiw_inventory_action', 'lisun_aiw_inventory_nonce');
         echo '<input type="hidden" name="action" value="lisun_aiw_inventory_action"><input type="hidden" name="aiw_action" value="preview_import">';
-        echo '<p>每行填写产品 ID 或型号和关键词，用逗号分隔。纯数字按产品 ID 匹配。导入不会自动加入计划。</p>';
+        echo '<p>下载的模板已列出全部产品的 ID、型号和名称，只需在对应行的“关键词”列填写内容。也支持旧的“产品ID或型号,关键词”格式。导入不会自动加入计划。</p>';
         echo '<textarea name="inventory_csv" rows="7" class="large-text code" placeholder="GDJS-015B,温湿度箱校准&#10;GDJS-015B,温湿度箱露点&#10;750,温湿度箱计量"></textarea>';
         echo '<label class="aiw-file-drop" for="aiw-inventory-file">';
         echo '<input type="file" id="aiw-inventory-file" class="aiw-file-input" name="inventory_file" accept=".csv,.tsv,.txt">';
@@ -324,7 +328,7 @@ class LISUN_AI_Writer_Inventory_Admin {
         echo '</div>';
         include LISUN_AI_WRITER_DIR . 'templates/media-import.php';
         ?>
-            <a id="aiw-example" download="template.csv">下载导入模板</a>
+            <a id="aiw-example" download="import-template.csv">下载导入模板（已含全部产品名单）</a>
         </dialog>
         <template id="aiw-context">
             <?php foreach (array('lang' => $lang, 'search' => $search, 'stock' => $stock, 'paged' => $page) as $key => $value): ?>

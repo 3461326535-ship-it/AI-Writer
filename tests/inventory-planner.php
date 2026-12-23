@@ -33,5 +33,14 @@ inv_t(preg_match('/public static function reconcile\(\).*?Admission_Lock::acquir
 $job_service_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-job-service.php');
 inv_t(strpos($job_service_src, 'published_generated_checkpoint($job)') !== false && strpos($job_service_src, '$marked_failed = LISUN_AI_Writer_Job_Repository::mark_failed') !== false && preg_match('/\$marked_failed = .*?;.*?if \(!\$marked_failed\).*?return array\(.*?release_job\(\$job/s', $job_service_src) === 1, 'recovery checks published checkpoints before generation and only releases inventory after a successful failure transition');
 inv_t(strpos($src, 'SELECT product_id FROM {$members} WHERE language=%s AND active=1') !== false && strpos($src, 'ON DUPLICATE KEY UPDATE active=1') !== false, 'the add-product picker includes inactive migrated memberships and re-adding them reactivates the same row');
+$wide_csv = "产品ID,型号,产品名称,关键词\n10163,AC-3M,3米半电波暗室,\n12234,SQCO-300,1200小时试验箱,温湿度箱校准\n13374,LS-GBT14644-2,45°火焰试验仪,\n";
+$wide = LISUN_AI_Writer_Inventory_Planner::parse_csv($wide_csv);
+inv_t(count($wide['rows']) === 1 && $wide['rows'][0]['product'] === '12234' && $wide['rows'][0]['keyword'] === '温湿度箱校准' && count($wide['errors']) === 0, 'all-product keyword template accepts filled rows and silently ignores blank value cells');
+$template_rows = array(12234 => array('model' => 'SQCO-300', 'title' => '1200小时试验箱'), 10163 => array('model' => 'AC-3M', 'title' => '3米半电波暗室'));
+$templates = LISUN_AI_Writer_Inventory_Planner::build_import_templates($template_rows);
+inv_t(strpos($templates['keywords'], '产品ID,型号,产品名称,关键词') === 0 && strpos($templates['keywords'], "12234,SQCO-300,1200小时试验箱,\n") !== false && strpos($templates['keywords'], '10163,AC-3M,3米半电波暗室,') !== false && strpos($templates['keywords'], '123,') === false, 'keyword template prefills every product identifier with a blank value column');
+inv_t(strpos($templates['models'], '产品ID,型号,产品名称') === 0 && strpos($templates['external'], '外站链接') !== false && strpos($templates['video'], '备用视频') !== false && strpos($templates['playlist'], 'YouTube 播放列表') !== false && strpos($templates['external'], '12234,SQCO-300,1200小时试验箱,') !== false, 'media and model templates also contain the complete product catalogue');
+$template_models = LISUN_AI_Writer_Inventory_Planner::parse_model_list($templates['models']);
+inv_t(count($template_models) === 2 && $template_models[0]['model'] === '10163' && $template_models[1]['model'] === '12234', 'all-product model template skips its header and retains numeric product IDs');
 echo "$checks checks, $failed failed\n";
 exit($failed ? 1 : 0);
