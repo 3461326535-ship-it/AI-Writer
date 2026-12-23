@@ -507,48 +507,71 @@ class LISUN_AI_Writer_Post_Type {
      *
      * @return string|WP_Error 'publish' when WordPress confirms the status.
      */
-    public static function publish_generated_article($post_id) {
+    public static function publish_generated_article($post_id, $job, $lease_owner) {
         $post_id = (int) $post_id;
-        // SEO generation may have taken minutes. Discard post/meta objects
-        // cached earlier in this worker so a concurrent editorial change is
-        // checked against the current database state, not a stale snapshot.
-        clean_post_cache($post_id);
-        wp_cache_delete($post_id, 'posts');
-        wp_cache_delete($post_id, 'post_meta');
-        $post = get_post($post_id);
-        if (!$post || !in_array($post->post_type, array('post', 'news'), true)) {
-            return new WP_Error('publish_post_missing', __('待发布文章不存在。', 'lisun-ai-writer'));
+        $job_id = is_object($job) ? (int) ($job->id ?? 0) : 0;
+        if ($job_id <= 0 || !is_string($lease_owner) || $lease_owner === '') {
+            return new WP_Error('lease_lost', __('任务租约信息缺失，未发布文章。', 'lisun-ai-writer'));
         }
-        if ($post->post_status === 'publish') return 'publish';
-        if ($post->post_status !== 'draft' || $post->post_password !== ''
-            || get_post_meta($post_id, '_lisun_review_status', true) !== 'pending_review') {
-            return new WP_Error('publish_not_draft', __('文章已不是待审草稿，已停止直接发布。', 'lisun-ai-writer'));
+        if (!LISUN_AI_Writer_Admission_Lock::acquire(5)) {
+            return new WP_Error('publish_busy', __('发布检查正忙，请稍后重试。', 'lisun-ai-writer'), array('retryable' => true));
         }
-        if (self::is_article_manually_modified($post_id)) {
-            return new WP_Error('manual_edit_detected', __('生成的草稿已被人工修改，已保留为草稿。', 'lisun-ai-writer'));
+        try {
+            if (!LISUN_AI_Writer_Job_Repository::owns_lease($job_id, $lease_owner)) {
+                return new WP_Error('lease_lost', __('任务租约已失效，未发布文章。', 'lisun-ai-writer'));
+            }
+            // SEO generation may have taken minutes. Discard post/meta objects
+            // cached earlier in this worker so a concurrent editorial change is
+            // checked against the current database state, not a stale snapshot.
+            clean_post_cache($post_id);
+            wp_cache_delete($post_id, 'posts');
+            wp_cache_delete($post_id, 'post_meta');
+            $post = get_post($post_id);
+            if (!$post || !in_array($post->post_type, array('post', 'news'), true)) {
+                return new WP_Error('publish_post_missing', __('待发布文章不存在。', 'lisun-ai-writer'));
+            }
+            if ($post->post_status === 'publish') return 'publish';
+            if ($post->post_status !== 'draft' || $post->post_password !== ''
+                || get_post_meta($post_id, '_lisun_review_status', true) !== 'pending_review') {
+                return new WP_Error('publish_not_draft', __('文章已不是待审草稿，已停止直接发布。', 'lisun-ai-writer'));
+            }
+            if (self::is_article_manually_modified($post_id)) {
+                return new WP_Error('manual_edit_detected', __('生成的草稿已被人工修改，已保留为草稿。', 'lisun-ai-writer'));
+            }
+            $runtime = LISUN_AI_Writer_Settings::fresh_runtime();
+            if (empty($runtime['worker_enabled']) || ($runtime['target_post_type'] ?? '') !== $post->post_type) {
+                LISUN_AI_Writer_Logger::warning('Worker 已暂停或文章类型已变更，保留生成的草稿为待审状态。', array('job_id' => $job_id, 'post_id' => $post_id));
+                return 'draft';
+            }
+            $author_id = (int) $post->post_author;
+            if ($author_id <= 0) {
+                $admins = get_users(array('role' => 'administrator', 'number' => 1, 'orderby' => 'ID', 'order' => 'ASC', 'fields' => 'ID'));
+                $author_id = !empty($admins) ? (int) $admins[0] : 0;
+            }
+            if ($author_id <= 0) {
+                return new WP_Error('publish_missing_author', __('没有可用的文章发布作者，已保留为草稿。', 'lisun-ai-writer'));
+            }
+            // Final ownership check immediately before the irreversible publish.
+            if (!LISUN_AI_Writer_Job_Repository::owns_lease($job_id, $lease_owner)) {
+                return new WP_Error('lease_lost', __('任务租约已失效，未发布文章。', 'lisun-ai-writer'));
+            }
+            $now = current_time('mysql');
+            $updated = wp_update_post(array(
+                'ID' => $post_id, 'post_status' => 'publish', 'post_author' => $author_id,
+                'post_date' => $now, 'post_date_gmt' => get_gmt_from_date($now),
+            ), true);
+            clean_post_cache($post_id);
+            if (is_wp_error($updated)) {
+                return new WP_Error('publish_failed', __('未能确认文章已发布，已保留为草稿。', 'lisun-ai-writer'), array('retryable' => true));
+            }
+            if (get_post_status($post_id) !== 'publish') {
+                return new WP_Error('publish_failed', __('未能确认文章已发布，已保留为草稿。', 'lisun-ai-writer'), array('retryable' => true));
+            }
+            update_post_meta($post_id, '_lisun_review_status', 'published');
+            return 'publish';
+        } finally {
+            LISUN_AI_Writer_Admission_Lock::release();
         }
-        $author_id = (int) $post->post_author;
-        if ($author_id <= 0) {
-            $admins = get_users(array('role' => 'administrator', 'number' => 1, 'orderby' => 'ID', 'order' => 'ASC', 'fields' => 'ID'));
-            $author_id = !empty($admins) ? (int) $admins[0] : 0;
-        }
-        if ($author_id <= 0) {
-            return new WP_Error('publish_missing_author', __('没有可用的文章发布作者，已保留为草稿。', 'lisun-ai-writer'));
-        }
-        $now = current_time('mysql');
-        $updated = wp_update_post(array(
-            'ID' => $post_id, 'post_status' => 'publish', 'post_author' => $author_id,
-            'post_date' => $now, 'post_date_gmt' => get_gmt_from_date($now),
-        ), true);
-        clean_post_cache($post_id);
-        if (is_wp_error($updated)) {
-            return new WP_Error('publish_failed', __('未能确认文章已发布，已保留为草稿。', 'lisun-ai-writer'), array('retryable' => true));
-        }
-        if (get_post_status($post_id) !== 'publish') {
-            return new WP_Error('publish_failed', __('未能确认文章已发布，已保留为草稿。', 'lisun-ai-writer'), array('retryable' => true));
-        }
-        update_post_meta($post_id, '_lisun_review_status', 'published');
-        return 'publish';
     }
 
     /**

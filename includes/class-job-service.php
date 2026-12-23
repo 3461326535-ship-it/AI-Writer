@@ -584,9 +584,9 @@ class LISUN_AI_Writer_Job_Service {
                         $post_status = LISUN_AI_Writer_Scheduled_Topics::finish($job, $owner, $config, (int) $result['post_id']);
                         if (is_wp_error($post_status)) $result = $post_status;
                     } elseif (($config['post_status'] ?? 'draft') === 'publish') {
-                        $published_status = LISUN_AI_Writer_Post_Type::publish_generated_article((int) $result['post_id']);
+                        $published_status = LISUN_AI_Writer_Post_Type::publish_generated_article((int) $result['post_id'], $job, $owner);
                         if (is_wp_error($published_status)) $result = $published_status;
-                        else {
+                        elseif ($published_status === 'publish') {
                             $post_status = 'publish';
                             $result['status'] = 'publish';
                             $result['view_url'] = get_permalink((int) $result['post_id']);

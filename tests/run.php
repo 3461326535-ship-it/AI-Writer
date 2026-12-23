@@ -464,7 +464,8 @@ $settings_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-settings
 $admin_pages_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-admin-pages.php');
 assert_true(strpos($admin_pages_src, 'name="default_status"') !== false && strpos($admin_pages_src, 'value="publish"') !== false, 'publish mode is available in the settings UI');
 assert_true(strpos($job_service_src, "'post_status'  => \$settings->get_default_status()") !== false, 'new jobs freeze the configured publish mode at enqueue time');
-assert_true(strpos($job_service_src, 'publish_generated_article((int) $result[\'post_id\'])') !== false && strpos($post_type, 'function publish_generated_article') !== false, 'successful validated jobs publish only when the frozen mode requests it');
+assert_true(strpos($job_service_src, 'publish_generated_article((int) $result[\'post_id\'], $job, $owner)') !== false && strpos($post_type, 'function publish_generated_article($post_id, $job, $lease_owner)') !== false, 'successful validated jobs publish with their live job and lease context');
+assert_true(strpos($post_type, "fresh_runtime();") !== false && strpos($post_type, "owns_lease(\$job_id, \$lease_owner)") !== false, 'direct publish rechecks worker runtime state and lease ownership under the admission lock');
 assert_true(strpos($settings_src, "get('default_status', 'draft') === 'publish'") !== false && strpos($settings_src, "=== 'publish' ? 'publish' : 'draft'") !== false, 'settings getter and sanitizer preserve both explicit draft and publish modes');
 $article_css_src = file_get_contents(LISUN_AI_WRITER_DIR . 'assets/css/article.css');
 $prompt_builder_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-prompt-builder.php');

@@ -68,17 +68,17 @@ class LISUN_AI_Writer_Capabilities {
     public static function can_manage() { return true; }
 }
 class LISUN_AI_Writer_Settings {
-    public static function fresh_runtime() { return array('worker_enabled' => true, 'target_post_type' => 'post'); }
+    public static function fresh_runtime() { return isset($GLOBALS['fresh_runtime']) ? $GLOBALS['fresh_runtime'] : array('worker_enabled' => true, 'target_post_type' => 'post'); }
     public function get($key, $default = null) { return $key === 'seo_metadata_enabled' ? true : $default; }
     public static function flush_cache() {}
     public static function get_active_post_type() { return 'post'; }
 }
 class LISUN_AI_Writer_Admission_Lock {
-    public static function acquire($seconds) { return true; }
+    public static function acquire($seconds) { return isset($GLOBALS['admission_ok']) ? $GLOBALS['admission_ok'] : true; }
     public static function release() {}
 }
 class LISUN_AI_Writer_Job_Repository {
-    public static function owns_lease($id, $owner) { return true; }
+    public static function owns_lease($id, $owner) { return isset($GLOBALS['owns_lease']) ? $GLOBALS['owns_lease'] : true; }
 }
 class LISUN_AI_Writer_Product_Group {
     public static function get($id) { return (object) array('cron_enabled' => true); }
@@ -101,6 +101,9 @@ function prime_worker_cache($job, $config) {
     $profile = $config['topic_workflow'];
     $GLOBALS['db_options'] = array(LISUN_AI_Writer_Scheduled_Topics::OPTION => array(2 => $profile));
     $GLOBALS['wp_publish_ok'] = true;
+    $GLOBALS['owns_lease'] = true;
+    $GLOBALS['admission_ok'] = true;
+    $GLOBALS['fresh_runtime'] = array('worker_enabled' => true, 'target_post_type' => 'post');
     $GLOBALS['publication_calls'] = 0;
     $GLOBALS['db_posts'] = array(
         1 => (object) array('ID' => 1, 'post_type' => 'products', 'post_status' => 'publish', 'post_password' => ''),
@@ -167,19 +170,43 @@ chk($result === 'draft' && $GLOBALS['publication_calls'] === 0 && get_post_statu
 list($job, $config) = make_job();
 prime_worker_cache($job, $config);
 $GLOBALS['db_posts'][3]->post_title = 'Title edited by a human during SEO generation';
-$result = LISUN_AI_Writer_Post_Type::publish_generated_article(3);
+$result = LISUN_AI_Writer_Post_Type::publish_generated_article(3, $job, 'worker');
 chk(is_wp_error($result) && $result->get_error_code() === 'manual_edit_detected' && $GLOBALS['publication_calls'] === 0 && get_post_status(3) === 'draft', 'direct publish refreshes the post cache and refuses a concurrent title edit');
 
 list($job, $config) = make_job();
 prime_worker_cache($job, $config);
 $GLOBALS['db_meta'][3]['articles-text'] = '<div class="lisun-ai-article"><p>Human-edited visible body during SEO generation.</p></div>';
-$result = LISUN_AI_Writer_Post_Type::publish_generated_article(3);
+$result = LISUN_AI_Writer_Post_Type::publish_generated_article(3, $job, 'worker');
 chk(is_wp_error($result) && $result->get_error_code() === 'manual_edit_detected' && $GLOBALS['publication_calls'] === 0 && get_post_status(3) === 'draft', 'direct publish refreshes metadata caches and refuses a concurrent body edit');
 
 list($job, $config) = make_job();
 prime_worker_cache($job, $config);
-$result = LISUN_AI_Writer_Post_Type::publish_generated_article(3);
+$result = LISUN_AI_Writer_Post_Type::publish_generated_article(3, $job, 'worker');
 chk($result === 'publish' && $GLOBALS['publication_calls'] === 1 && get_post_status(3) === 'publish' && get_post_meta(3, '_lisun_review_status', true) === 'published', 'direct publish still publishes an untouched generated draft after refreshing caches');
+
+list($job, $config) = make_job();
+prime_worker_cache($job, $config);
+$GLOBALS['owns_lease'] = false;
+$result = LISUN_AI_Writer_Post_Type::publish_generated_article(3, $job, 'expired-worker');
+chk(is_wp_error($result) && $result->get_error_code() === 'lease_lost' && $GLOBALS['publication_calls'] === 0 && get_post_status(3) === 'draft', 'direct publish refuses publication after the worker lease has been lost');
+
+list($job, $config) = make_job();
+prime_worker_cache($job, $config);
+$GLOBALS['fresh_runtime'] = array('worker_enabled' => false, 'target_post_type' => 'post');
+$result = LISUN_AI_Writer_Post_Type::publish_generated_article(3, $job, 'worker');
+chk($result === 'draft' && $GLOBALS['publication_calls'] === 0 && get_post_status(3) === 'draft' && get_post_meta(3, '_lisun_review_status', true) === 'pending_review', 'direct publish rereads worker_enabled and retains the pending draft when paused');
+
+list($job, $config) = make_job();
+prime_worker_cache($job, $config);
+$GLOBALS['fresh_runtime'] = array('worker_enabled' => true, 'target_post_type' => 'news');
+$result = LISUN_AI_Writer_Post_Type::publish_generated_article(3, $job, 'worker');
+chk($result === 'draft' && $GLOBALS['publication_calls'] === 0 && get_post_status(3) === 'draft', 'direct publish retains the draft if target post type changed while generating');
+
+list($job, $config) = make_job();
+prime_worker_cache($job, $config);
+$GLOBALS['admission_ok'] = false;
+$result = LISUN_AI_Writer_Post_Type::publish_generated_article(3, $job, 'worker');
+chk(is_wp_error($result) && $result->get_error_code() === 'publish_busy' && $GLOBALS['publication_calls'] === 0, 'direct publication waits for the admission lock instead of publishing concurrently');
 
 // Direct-publish crash recovery: publication succeeded, but mark_succeeded was not written.
 $direct_config = array('post_status' => 'publish', 'inventory_item_id' => 55);
