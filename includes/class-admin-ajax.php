@@ -77,7 +77,7 @@ class LISUN_AI_Writer_Admin_Ajax {
 
         $result = LISUN_AI_Writer_Job_Service::enqueue_manual($pid, $lang, array(
             'force' => $force,
-            'keyword' => mb_substr($this->post_text('keyword'), 0, 100),
+            'keyword' => mb_substr($this->post_textarea('keyword'), 0, 4000),
         ));
         if (is_wp_error($result)) {
             wp_send_json_error(array(

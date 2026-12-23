@@ -34,6 +34,8 @@ class LISUN_AI_Writer_Settings {
         'article_min_words'       => 800,
         'article_max_words'       => 1500,
         'custom_prompt_template'  => '',
+        'system_prompt_zh'         => '',
+        'system_prompt_en'         => '',
         'enable_logging'          => true,
         'seo_metadata_enabled'    => true,
         'default_temperature'    => 0.8,
@@ -243,6 +245,13 @@ class LISUN_AI_Writer_Settings {
      */
     public function get_custom_prompt_template() {
         return $this->get('custom_prompt_template', '');
+    }
+
+    public function get_system_prompt_template($language = 'zh') {
+        $language = $language === 'en' ? 'en' : 'zh';
+        $saved = (string) $this->get('system_prompt_' . $language, '');
+        if (trim($saved) !== '') return $saved;
+        return class_exists('LISUN_AI_Writer_Prompt_Builder') ? LISUN_AI_Writer_Prompt_Builder::built_in_system_prompt($language) : '';
     }
 
     /**
@@ -501,6 +510,12 @@ class LISUN_AI_Writer_Settings {
         if (isset($data['custom_prompt_template'])) {
             $sanitized['custom_prompt_template'] = sanitize_textarea_field($data['custom_prompt_template']);
         }
+        foreach (array('system_prompt_zh', 'system_prompt_en') as $system_key) {
+            if (!isset($data[$system_key])) continue;
+            $prompt = wp_check_invalid_utf8((string) $data[$system_key]);
+            $prompt = str_replace(array("\r\n", "\r"), "\n", $prompt);
+            $sanitized[$system_key] = trim(preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $prompt));
+        }
 
         // 日志开关
         $sanitized['enable_logging'] = !empty($data['enable_logging']);
@@ -598,7 +613,7 @@ class LISUN_AI_Writer_Settings {
                     'gemini_api_key', 'openrouter_api_key', 'default_temperature', 'default_top_p'),
                 'products' => array('product_source_mode', 'product_source_category_id', 'product_model_source', 'internal_link_mode'),
                 'media' => array('youtube_api_key', 'youtube_rotation_enabled', 'youtube_video_fallback'),
-                'prompt' => array('custom_prompt_template', 'reference_notes'),
+            'prompt' => array('custom_prompt_template', 'reference_notes', 'system_prompt_zh', 'system_prompt_en'),
                 'budget' => array('daily_budget_cny', 'monthly_budget_cny', 'daily_job_limit', 'monthly_job_limit',
                     'auto_restart_after_complete', 'pricing_deepseek', 'pricing_openai', 'pricing_claude', 'pricing_gemini', 'pricing_openrouter'),
                 'advanced' => array('external_cron_token', 'external_cron_token_hash', 'worker_enabled', 'enable_logging'),

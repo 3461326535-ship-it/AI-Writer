@@ -18,6 +18,13 @@ jQuery(document).ready(function ($) {
         check: '<svg class="lisun-ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><polyline points="20 6 9 17 4 12"/></svg>'
     };
     function aiwIcon(name) { return AIW_UI_ICONS[name] || ''; }
+    function autosizeKeyword(el) {
+        if (!el || el.tagName !== 'TEXTAREA') return;
+        el.style.height = 'auto';
+        el.style.height = Math.max(32, el.scrollHeight + 2) + 'px';
+    }
+    $('.aiw-keyword').each(function() { autosizeKeyword(this); });
+    $(document).on('input', '.aiw-keyword', function() { autosizeKeyword(this); });
 
     $('.aiw-workflow select').on('change', function () {
         var publishing = this.value === 'web_publish';
@@ -1033,10 +1040,14 @@ jQuery(document).ready(function ($) {
         $('#lisun-ph-arrow').text($('#lisun-ph-body').is(':visible') ? '▲' : '▼');
     });
 
-    // 一键插入：将占位符插入到 textarea 的光标位置
+    // 一键插入：将占位符插入到最近编辑的 Prompt textarea 光标位置
+    var $lastPromptField = $('#custom_prompt_template');
+    $(document).on('focusin', '#system_prompt_zh,#system_prompt_en,#custom_prompt_template', function() {
+        $lastPromptField = $(this);
+    });
     $(document).on('click', '.lisun-insert-ph', function() {
         var ph = $(this).data('placeholder');
-        var $ta = $('#custom_prompt_template');
+        var $ta = $lastPromptField && $lastPromptField.length ? $lastPromptField : $('#custom_prompt_template');
         if (!$ta.length) return;
 
         var start = $ta[0].selectionStart;

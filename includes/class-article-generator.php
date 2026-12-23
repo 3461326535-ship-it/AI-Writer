@@ -45,9 +45,13 @@ class LISUN_AI_Writer_Article_Generator {
      */
     public function select_target_keyword($product_id, $options = array()) {
         $all_keywords = array();
-        $product_kw = get_post_meta($product_id, '_lisun_ai_keywords', true);
-        if (!empty($product_kw)) {
-            $all_keywords = array_map('trim', explode(',', (string) $product_kw));
+        if (!empty($options['candidate_keywords']) && is_array($options['candidate_keywords'])) {
+            $all_keywords = array_map('trim', $options['candidate_keywords']);
+        } else {
+            $product_kw = get_post_meta($product_id, '_lisun_ai_keywords', true);
+            if (!empty($product_kw)) {
+                $all_keywords = array_map('trim', explode(',', (string) $product_kw));
+            }
         }
 
         $all_keywords = array_values(array_unique(array_filter($all_keywords, 'strlen')));
@@ -163,7 +167,7 @@ class LISUN_AI_Writer_Article_Generator {
                 $verified_citation_ids[] = $id;
             }
         }
-        $system_prompt = $this->prompt_builder->build_system_prompt($language);
+        $system_prompt = $this->prompt_builder->build_system_prompt($language, $product, $keyword, $options);
         $user_prompt = $this->prompt_builder->build_user_prompt($product, $language, array(
             'word_min'        => $word_min,
             'word_max'        => $word_max,

@@ -715,6 +715,7 @@ body:has(.lisun-ai-writer-wrap) { background: #f5f7fb; }
 .aiw-topics ol h3 { margin-top: 0; }
 .aiw-topics .lisun-ai-selected-topic { color: #107358; }
 .lisun-ai-writer-wrap input.aiw-keyword { width: 132px; min-height: 32px; font-size: 13px; }
+.lisun-ai-writer-wrap textarea.aiw-keyword { width: 240px; max-width: 100%; min-height: 32px; padding: 5px 8px; font-size: 13px; line-height: 1.45; resize: none; overflow: hidden; }
 .lisun-ai-writer-wrap .widefat { border-color: var(--lisun-gray-200); box-shadow: none; }
 .lisun-ai-writer-wrap .widefat th { font-weight: 600; color: #52617b; background: #f8faff; }
 .lisun-ai-writer-wrap .widefat td { vertical-align: middle; padding-block: 13px; }

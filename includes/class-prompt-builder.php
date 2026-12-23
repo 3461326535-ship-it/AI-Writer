@@ -22,8 +22,22 @@ class LISUN_AI_Writer_Prompt_Builder {
             . '" allow="autoplay; encrypted-media" allowfullscreen></iframe></div>';
     }
 
-    public function build_system_prompt($language = 'zh') {
-        return 'en' === $language ? $this->get_system_prompt_en() : $this->get_system_prompt_zh();
+    public static function built_in_system_prompt($language = 'zh') {
+        return 'en' === $language ? self::get_system_prompt_en() : self::get_system_prompt_zh();
+    }
+
+    public function build_system_prompt($language = 'zh', $product = array(), $keywords = '', $options = array()) {
+        $language = 'en' === $language ? 'en' : 'zh';
+        $template = ''; $post_type = '';
+        if (class_exists('LISUN_AI_Writer_Settings')) {
+            $settings = new LISUN_AI_Writer_Settings();
+            $template = (string) $settings->get_system_prompt_template($language);
+            $post_type = (string) $settings->get('target_post_type', 'post');
+        }
+        if (trim($template) === '') $template = self::built_in_system_prompt($language);
+        $product = is_array($product) ? $product : array();
+        $image_url = (string) ($options['image_url'] ?? ($product['image_url'] ?? ''));
+        return $this->render_custom_template($template, $product, (string) $keywords, $image_url, $language, $post_type);
     }
 
     /**
@@ -111,12 +125,9 @@ class LISUN_AI_Writer_Prompt_Builder {
         }
 
         if ($custom_template !== '') {
+            $post_type = class_exists('LISUN_AI_Writer_Settings') ? (string) (new LISUN_AI_Writer_Settings())->get('target_post_type', 'post') : '';
             $custom = $this->render_custom_template(
-                $custom_template,
-                $product,
-                $keyword,
-                $options['image_url'] ?? '',
-                $language
+                $custom_template, $product, $keyword, $options['image_url'] ?? '', $language, $post_type
             );
             $prompt = $custom . "\n\n---\n\n" . $prompt;
         }
@@ -124,7 +135,7 @@ class LISUN_AI_Writer_Prompt_Builder {
         return $prompt;
     }
 
-    private function get_system_prompt_zh() {
+    private static function get_system_prompt_zh() {
         return <<<'PROMPT'
 你是 LISUN 检测仪器行业的技术编辑。你要写可直接进入编辑审核的工程应用文章，准确性优先于篇幅和格式。
 
@@ -146,7 +157,7 @@ class LISUN_AI_Writer_Prompt_Builder {
 PROMPT;
     }
 
-    private function get_system_prompt_en() {
+    private static function get_system_prompt_en() {
         return <<<'PROMPT'
 You are a technical editor for LISUN test and measurement instruments. Write compact academic-style engineering papers in LISUN's house style for human editorial review; accuracy and traceability matter more than length or sales copy.
 
@@ -235,14 +246,16 @@ PROMPT;
 
     // ==================== 自定义模板渲染 ====================
 
-    private function render_custom_template($template, $product, $keywords, $image_url, $language) {
+    private function render_custom_template($template, $product, $keywords, $image_url, $language, $post_type = '') {
         $video_url = $product['video_url'] ?? '';
         $video_thumb = $product['video_thumb'] ?? '';
 
         return preg_replace_callback(
-            '/\{\{(title|model|category|subcategory|description|url|keywords|image_url|video_url|video_thumb|meta\.[a-zA-Z0-9_-]+)\}\}/',
-            function ($m) use ($product, $keywords, $image_url, $video_url, $video_thumb) {
+            '/\{\{(title|model|category|subcategory|description|url|keywords|image_url|video_url|video_thumb|language|post_type|meta\.[a-zA-Z0-9_-]+)\}\}/',
+            function ($m) use ($product, $keywords, $image_url, $video_url, $video_thumb, $language, $post_type) {
                 switch ($m[1]) {
+                    case 'language':    return sanitize_key((string) $language);
+                    case 'post_type':   return sanitize_key((string) $post_type);
                     case 'title':       return $product['title'] ?? '';
                     case 'model':       return $product['model'] ?? '';
                     case 'category':    return $product['lisun_cats']['category_name'] ?? '';

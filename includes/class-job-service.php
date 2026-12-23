@@ -153,11 +153,21 @@ class LISUN_AI_Writer_Job_Service {
         if (is_wp_error($config)) {
             return $config;
         }
-        // This override belongs only to the job snapshot, never product metadata.
+        // The editable row can contain the product's full keyword list. Pick
+        // one deterministic target from it; this never edits or consumes stock.
         $override = trim((string) ($args['keyword'] ?? ''));
-        $keyword = $override !== '' ? $override : self::keyword_helper()->select_target_keyword((int) $product_id, array(
+        $candidates = array();
+        if ($override !== '') {
+            foreach ((array) preg_split('/[\r\n,，]+/u', $override, -1, PREG_SPLIT_NO_EMPTY) as $candidate) {
+                $candidate = mb_substr(trim((string) $candidate), 0, 240);
+                if ($candidate !== '') $candidates[] = $candidate;
+            }
+            $candidates = array_values(array_unique($candidates));
+        }
+        $keyword = self::keyword_helper()->select_target_keyword((int) $product_id, array(
             'language' => $language,
             'cycle_no' => $cycle_no,
+            'candidate_keywords' => $candidates,
         ));
         $config['target_keyword'] = $keyword;
 

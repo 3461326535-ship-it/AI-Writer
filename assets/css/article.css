@@ -39,11 +39,15 @@
     clear: both;
     margin: 20px auto;
     max-width: 640px;
+    width: 100%;
+    overflow: hidden;
 }
 
 .lisun-ai-article .lisun-ai-video iframe {
     display: block;
+    float: none !important;
     width: 100%;
+    max-width: 100%;
     aspect-ratio: 16 / 9;
     border: 0;
 }

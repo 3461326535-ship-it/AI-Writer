@@ -517,6 +517,32 @@ class LISUN_AI_Writer_Inventory_Planner {
         return $out;
     }
 
+    /** All available plan keywords for the given products and language. */
+    public static function available_keywords_for_products($product_ids, $language) {
+        global $wpdb; $ids = array_values(array_unique(array_filter(array_map('intval', (array) $product_ids))));
+        if (!$ids) return array();
+        $table = self::inventory_table();
+        $placeholders = implode(',', array_fill(0, count($ids), '%d'));
+        $params = array_merge(array((string) $language), $ids);
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT product_id,keyword FROM {$table} WHERE language=%s AND status='available' AND product_id IN ({$placeholders}) ORDER BY product_id ASC,id ASC",
+            $params
+        ), ARRAY_A);
+        $out = array();
+        foreach ((array) $rows as $row) {
+            $kw = trim((string) $row['keyword']); if ($kw === '') continue;
+            $out[(int) $row['product_id']][] = $kw;
+        }
+        // Keep legacy per-product keywords readable until they are imported.
+        foreach ($ids as $id) {
+            if (!empty($out[$id])) continue;
+            $legacy = (string) get_post_meta($id, '_lisun_ai_keywords', true);
+            if ($legacy === '') continue;
+            $out[$id] = array_values(array_unique(array_filter(array_map('trim', explode(',', $legacy)), 'strlen')));
+        }
+        return $out;
+    }
+
     /** Parse a one-model-per-line list (or first column of CSV/TSV). */
     public static function parse_model_list($text) {
         $text = (string) $text;

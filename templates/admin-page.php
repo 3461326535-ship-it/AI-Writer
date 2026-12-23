@@ -85,9 +85,9 @@ $playlist_mode = (bool) (new LISUN_AI_Writer_Settings())->get('youtube_rotation_
                             <?php endif; ?>
                         </td>
                         <td>
-                            <input class="aiw-keyword" type="text" maxlength="100"
-                                   aria-label="<?php esc_attr_e('本次生成使用的关键词', 'lisun-ai-writer'); ?>"
-                                   placeholder="<?php esc_attr_e('关键词（可选）', 'lisun-ai-writer'); ?>">
+                            <textarea class="aiw-keyword" rows="2" maxlength="4000"
+                                      aria-label="<?php esc_attr_e('本次生成使用的关键词', 'lisun-ai-writer'); ?>"
+                                      placeholder="<?php esc_attr_e('关键词（可选）', 'lisun-ai-writer'); ?>"><?php echo esc_textarea(implode("\n", $product_keywords[(int) $product['id']] ?? array())); ?></textarea>
                             <button class="button button-primary lisun-generate-btn"
                                     data-product-id="<?php echo esc_attr($product['id']); ?>"
                                     data-language="<?php echo esc_attr($lang); ?>"
