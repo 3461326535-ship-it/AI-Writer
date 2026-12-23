@@ -527,10 +527,13 @@ class LISUN_AI_Writer_Inventory_Planner {
         return true;
     }
 
-    /** Published products not yet present in the plan/membership table. */
+    /** Published products not yet actively included in the plan. */
     public static function picker_products($language) {
         global $wpdb; $members = self::members_table();
-        $existing = array_map('intval', (array) $wpdb->get_col($wpdb->prepare("SELECT product_id FROM {$members} WHERE language=%s", $language)));
+        // Legacy keyword migration may create an inactive (active=0) membership
+        // row. Such a product is not shown in the plan table yet and must stay
+        // selectable here; add_product_to_plan() reactivates that same row.
+        $existing = array_map('intval', (array) $wpdb->get_col($wpdb->prepare("SELECT product_id FROM {$members} WHERE language=%s AND active=1", $language)));
         $out = array();
         foreach (self::products_by_id() as $pid => $p) {
             if (in_array((int) $pid, $existing, true)) continue;

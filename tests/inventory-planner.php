@@ -32,5 +32,6 @@ inv_t(strpos($src, 'release_failed_reservation') !== false && strpos($job_repo_s
 inv_t(preg_match('/public static function reconcile\(\).*?Admission_Lock::acquire\(5\).*?try \{.*?finally \{.*?Admission_Lock::release\(\)/s', $src) === 1, 'reconciliation runs under the same admission lock as inventory reservation and enqueueing');
 $job_service_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-job-service.php');
 inv_t(strpos($job_service_src, 'published_generated_checkpoint($job)') !== false && strpos($job_service_src, '$marked_failed = LISUN_AI_Writer_Job_Repository::mark_failed') !== false && preg_match('/\$marked_failed = .*?;.*?if \(!\$marked_failed\).*?return array\(.*?release_job\(\$job/s', $job_service_src) === 1, 'recovery checks published checkpoints before generation and only releases inventory after a successful failure transition');
+inv_t(strpos($src, 'SELECT product_id FROM {$members} WHERE language=%s AND active=1') !== false && strpos($src, 'ON DUPLICATE KEY UPDATE active=1') !== false, 'the add-product picker includes inactive migrated memberships and re-adding them reactivates the same row');
 echo "$checks checks, $failed failed\n";
 exit($failed ? 1 : 0);
