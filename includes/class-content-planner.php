@@ -651,7 +651,7 @@ class LISUN_AI_Writer_Inventory_Planner {
         global $wpdb; $tz = wp_timezone(); $now = new DateTimeImmutable('now', $tz); $date = $now->format('Y-m-d');
         $table = self::slots_table(); $jobs = self::jobs_table();
         $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT s.*, j.status job_status, p.post_status output_status FROM {$table} s LEFT JOIN {$jobs} j ON j.id=s.job_id LEFT JOIN {$wpdb->posts} p ON p.ID=j.post_id WHERE s.plan_date=%s ORDER BY s.slot_time ASC",
+            "SELECT s.*, j.status job_status, j.last_error_message job_error, p.post_status output_status FROM {$table} s LEFT JOIN {$jobs} j ON j.id=s.job_id LEFT JOIN {$wpdb->posts} p ON p.ID=j.post_id WHERE s.plan_date=%s ORDER BY s.slot_time ASC",
             $date
         ), ARRAY_A);
         return array('date' => $date, 'rows' => (array) $rows);

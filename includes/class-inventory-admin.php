@@ -139,6 +139,12 @@ class LISUN_AI_Writer_Inventory_Admin {
             $empty_names = array(); foreach (array_slice($summary['empty'], 0, 6) as $r) $empty_names[] = ($r['model'] ?: $r['title']);
             echo '<div class="notice notice-warning"><p>' . esc_html__('已纳入但无可用关键词：', 'lisun-ai-writer') . esc_html(implode('、', $empty_names)) . '</p></div>';
         }
+        foreach ($today['rows'] as $today_row) {
+            if (($today_row['job_status'] ?? '') === 'failed') {
+                $msg = trim((string) ($today_row['job_error'] ?? '')) ?: __('生成失败', 'lisun-ai-writer');
+                echo '<div class="notice notice-error"><p><strong>' . esc_html((string) $today_row['slot_time']) . '</strong> ' . esc_html($msg) . '</p></div>';
+            }
+        }
         echo '<div class="aiw-plan-cards">';
         echo '<section class="aiw-panel"><span>' . esc_html__('可排天数', 'lisun-ai-writer') . '</span><strong>' . (int) $summary['days'] . ' <small>' . esc_html__('天', 'lisun-ai-writer') . '</small></strong></section>';
         echo '<section class="aiw-panel"><span>' . esc_html__('可用关键词', 'lisun-ai-writer') . '</span><strong>' . (int) $summary['available'] . ' <small>' . esc_html__('条', 'lisun-ai-writer') . '</small></strong></section>';
@@ -181,9 +187,9 @@ class LISUN_AI_Writer_Inventory_Admin {
         echo '<table class="widefat striped lisun-product-mini-table aiw-today-table"><thead><tr><th>时间</th><th>状态</th><th>产品</th><th>关键词</th><th>任务</th></tr></thead><tbody>';
         foreach ($today_rows as $item) {
             $row = $item['row']; $state = $item['state'];
-            $labels = array('paused' => __('已暂停', 'lisun-ai-writer'), 'upcoming' => __('待运行', 'lisun-ai-writer'), 'idle' => __('未触发', 'lisun-ai-writer'));
+            $labels = array('paused' => __('已暂停', 'lisun-ai-writer'), 'upcoming' => __('待运行', 'lisun-ai-writer'), 'idle' => __('等待调度', 'lisun-ai-writer'));
             $label = $labels[$state] ?? self::status_label($state);
-            $detail = in_array($state, array('shortage', 'blocked', 'missed'), true) ? (string) $row['reason'] : '';
+            $detail = in_array($state, array('shortage', 'blocked', 'missed'), true) ? (string) $row['reason'] : (($state === 'failed' && !empty($row['job_error'])) ? (string) $row['job_error'] : '');
             $kw = $row['inventory_id'] ? (string) $wpdb->get_var($wpdb->prepare('SELECT keyword FROM ' . $planner::inventory_table() . ' WHERE id=%d', (int) $row['inventory_id'])) : '';
             echo '<tr><td><strong>' . esc_html((string) $row['slot_time']) . '</strong></td><td><span class="aiw-slot-status ' . esc_attr(self::status_tone($state)) . '">' . esc_html($label) . '</span>' . ($detail ? '<br><small>' . esc_html($detail) . '</small>' : '') . '</td><td>' . ($row['product_id'] ? esc_html(get_the_title((int) $row['product_id'])) : '—') . '</td><td>' . ($kw !== '' ? esc_html($kw) : '—') . '</td><td>' . ($row['job_id'] ? '#' . (int) $row['job_id'] : '—') . '</td></tr>';
         }
