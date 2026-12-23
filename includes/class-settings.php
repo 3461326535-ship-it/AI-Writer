@@ -499,7 +499,11 @@ class LISUN_AI_Writer_Settings {
 
         // 自定义 Prompt 模板
         if (isset($data['custom_prompt_template'])) {
-            $sanitized['custom_prompt_template'] = sanitize_textarea_field($data['custom_prompt_template']);
+            // This field is a system prompt when supplied: keep its line breaks,
+            // JSON examples and HTML heading examples intact for the model.
+            $prompt = wp_check_invalid_utf8((string) wp_unslash($data['custom_prompt_template']));
+            $prompt = str_replace(array("\r\n", "\r"), "\n", $prompt);
+            $sanitized['custom_prompt_template'] = trim(preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $prompt));
         }
 
         // 日志开关

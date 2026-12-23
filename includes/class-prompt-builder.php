@@ -26,8 +26,16 @@ class LISUN_AI_Writer_Prompt_Builder {
         return 'en' === $language ? self::get_system_prompt_en() : self::get_system_prompt_zh();
     }
 
-    public function build_system_prompt($language = 'zh') {
-        return self::built_in_system_prompt($language);
+    public function build_system_prompt($language = 'zh', $product = array(), $keywords = '', $options = array()) {
+        $language = 'en' === $language ? 'en' : 'zh';
+        $template = '';
+        if (class_exists('LISUN_AI_Writer_Settings')) {
+            $template = trim((string) (new LISUN_AI_Writer_Settings())->get_custom_prompt_template());
+        }
+        if ($template === '') $template = self::built_in_system_prompt($language);
+        $product = is_array($product) ? $product : array();
+        $image_url = (string) ($options['image_url'] ?? ($product['image_url'] ?? ''));
+        return $this->render_custom_template($template, $product, (string) $keywords, $image_url, $language);
     }
 
     /**
@@ -106,19 +114,11 @@ class LISUN_AI_Writer_Prompt_Builder {
         $evidence = isset($options['evidence']) && is_array($options['evidence']) ? $options['evidence'] : $this->build_evidence_pack($product, $options);
         $has_image = !empty($options['image_url']);
         $has_video = !empty($options['video_url']);
-        $custom_template = (string) ($options['custom_template'] ?? '');
 
         if ('en' === $language) {
             $prompt = $this->get_user_prompt_en($evidence, $keyword, $word_min, $word_max, $has_image, $has_video);
         } else {
             $prompt = $this->get_user_prompt_zh($evidence, $keyword, $word_min, $word_max, $has_image, $has_video);
-        }
-
-        if ($custom_template !== '') {
-            $custom = $this->render_custom_template(
-                $custom_template, $product, $keyword, $options['image_url'] ?? '', $language
-            );
-            $prompt = $custom . "\n\n---\n\n" . $prompt;
         }
 
         return $prompt;

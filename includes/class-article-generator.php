@@ -167,7 +167,7 @@ class LISUN_AI_Writer_Article_Generator {
                 $verified_citation_ids[] = $id;
             }
         }
-        $system_prompt = $this->prompt_builder->build_system_prompt($language);
+        $system_prompt = $this->prompt_builder->build_system_prompt($language, $product, $keyword, $options);
         $user_prompt = $this->prompt_builder->build_user_prompt($product, $language, array(
             'word_min'        => $word_min,
             'word_max'        => $word_max,
@@ -176,7 +176,6 @@ class LISUN_AI_Writer_Article_Generator {
             'video_url'       => $product['video_url'] ?? '',
             'video_thumb'     => $product['video_thumb'] ?? '',
             'video_platform'  => $product['video_platform'] ?? '',
-            'custom_template' => $settings->get_custom_prompt_template(),
             'evidence'        => $evidence,
         ));
         if ($researched_topic) {

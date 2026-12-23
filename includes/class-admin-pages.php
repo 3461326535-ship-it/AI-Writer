@@ -1231,7 +1231,7 @@ class LISUN_AI_Writer_Admin_Pages {
                             <div class="lisun-custom-prompt-guide" style="margin-top:10px;background:#f0f4ff;border:1px solid #b8d0f0;border-radius:6px;padding:10px 14px;font-size:12px;color:#3b5bdb;line-height:1.6">
                                 <strong>📌 <?php esc_html_e('填写说明', 'lisun-ai-writer'); ?></strong>
                                 <ul style="margin:6px 0 0 16px;padding:0;list-style:disc">
-                                    <li><?php esc_html_e('灰色提示是系统指令；此框仅填写补充要求，会放在用户数据之前，基础要求仍追加在末尾。', 'lisun-ai-writer'); ?></li>
+                                    <li><?php esc_html_e('灰色提示是系统指令；此框留空时使用灰色提示内容，填写后替代内置系统指令。', 'lisun-ai-writer'); ?></li>
                                     <li><?php esc_html_e('占位符会先替换为对应值，再发送给 AI。', 'lisun-ai-writer'); ?></li>
                                 </ul>
                             </div>
