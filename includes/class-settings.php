@@ -62,6 +62,10 @@ class LISUN_AI_Writer_Settings {
         'monthly_job_limit'          => 0,
         'article_category_id'        => 0,
         'reference_notes'            => '',
+        // Global media credentials/switches. Per-group pools live on the group.
+        'youtube_api_key'            => '',
+        'youtube_rotation_enabled'   => false,
+        'youtube_video_fallback'     => true,
     );
 
     /**
@@ -214,8 +218,7 @@ class LISUN_AI_Writer_Settings {
      * 获取默认发布状态
      */
     public function get_default_status() {
-        // v2.8: automatic publishing is disabled. Editors publish after review.
-        return 'draft';
+        return $this->get('default_status', 'draft') === 'publish' ? 'publish' : 'draft';
     }
 
     /**
@@ -477,8 +480,7 @@ class LISUN_AI_Writer_Settings {
 
         // 默认状态
         if (isset($data['default_status']) && in_array($data['default_status'], array('draft', 'publish'), true)) {
-            // 2.8: automated publishing is disabled. Review and publish in WordPress.
-            $sanitized['default_status'] = 'draft';
+            $sanitized['default_status'] = $data['default_status'] === 'publish' ? 'publish' : 'draft';
         }
 
         // Cron 间隔
@@ -497,7 +499,11 @@ class LISUN_AI_Writer_Settings {
 
         // 自定义 Prompt 模板
         if (isset($data['custom_prompt_template'])) {
-            $sanitized['custom_prompt_template'] = sanitize_textarea_field($data['custom_prompt_template']);
+            // This field is a system prompt when supplied: keep its line breaks,
+            // JSON examples and HTML heading examples intact for the model.
+            $prompt = wp_check_invalid_utf8((string) wp_unslash($data['custom_prompt_template']));
+            $prompt = str_replace(array("\r\n", "\r"), "\n", $prompt);
+            $sanitized['custom_prompt_template'] = trim(preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $prompt));
         }
 
         // 日志开关
@@ -513,6 +519,15 @@ class LISUN_AI_Writer_Settings {
         if (isset($data['default_top_p'])) {
             $sanitized['default_top_p'] = max(0, min(1, (float) $data['default_top_p']));
         }
+
+        // Global media credentials/switches. Image pools are configured per group.
+        if (isset($data['youtube_api_key']) && trim((string) $data['youtube_api_key']) !== '') {
+            $sanitized['youtube_api_key'] = sanitize_text_field(trim((string) $data['youtube_api_key']));
+        } else {
+            $sanitized['youtube_api_key'] = $this->get('youtube_api_key', '');
+        }
+        $sanitized['youtube_rotation_enabled'] = !empty($data['youtube_rotation_enabled']);
+        $sanitized['youtube_video_fallback'] = !empty($data['youtube_video_fallback']);
 
         // External Cron Token: store only a one-way hash, never render it back.
         $sanitized['external_cron_token'] = '';
@@ -586,7 +601,8 @@ class LISUN_AI_Writer_Settings {
                 'ai' => array('default_provider', 'deepseek_api_key', 'openai_api_key', 'claude_api_key',
                     'gemini_api_key', 'openrouter_api_key', 'default_temperature', 'default_top_p'),
                 'products' => array('product_source_mode', 'product_source_category_id', 'product_model_source', 'internal_link_mode'),
-                'prompt' => array('custom_prompt_template', 'reference_notes'),
+                'media' => array('youtube_api_key', 'youtube_rotation_enabled', 'youtube_video_fallback'),
+            'prompt' => array('custom_prompt_template', 'reference_notes'),
                 'budget' => array('daily_budget_cny', 'monthly_budget_cny', 'daily_job_limit', 'monthly_job_limit',
                     'auto_restart_after_complete', 'pricing_deepseek', 'pricing_openai', 'pricing_claude', 'pricing_gemini', 'pricing_openrouter'),
                 'advanced' => array('external_cron_token', 'external_cron_token_hash', 'worker_enabled', 'enable_logging'),

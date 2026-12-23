@@ -262,6 +262,9 @@ class LISUN_AI_Writer_Post_Type {
         // 根据内链模式选择链接来源：本站链接 或 外站产品映射链接
         $settings_obj = new LISUN_AI_Writer_Settings();
         $product_url = self::resolve_product_url($product_id);
+        if (class_exists('LISUN_AI_Writer_RankMath_Aligner')) {
+            $content = LISUN_AI_Writer_RankMath_Aligner::enhance_body($content, $focus_keyword, $language);
+        }
         if ($focus_keyword && $product_url) {
             $content = self::add_internal_links($content, $focus_keyword, $product_url);
         }
@@ -280,7 +283,6 @@ class LISUN_AI_Writer_Post_Type {
         if (!$is_news) {
             $post_data['post_content'] = $content;
         }
-
         $tracking = array(
             '_lisun_product_id' => (int) $product_id,
             '_lisun_language' => $language,
@@ -409,8 +411,11 @@ class LISUN_AI_Writer_Post_Type {
         }
 
         // 5. 封面图
-        $image_id = $cover_image_id;
-        if (!$image_id) {
+        // Null means "use the product's original image" (legacy/manual path).
+        // Zero is an explicit "no cover" chosen when pool fallback is disabled.
+        $has_explicit_cover = $cover_image_id !== null;
+        $image_id = $has_explicit_cover ? max(0, (int) $cover_image_id) : 0;
+        if (!$has_explicit_cover) {
             $fetcher = new LISUN_AI_Writer_Product_Fetcher();
             $image_id = $fetcher->get_product_image_id($product_id);
         }
@@ -425,7 +430,7 @@ class LISUN_AI_Writer_Post_Type {
             if (!$is_news) {
                 self::update_theme_acf_field('articles-image', (int) $image_id, $post_id);
             }
-        } else {
+        } elseif (!$has_explicit_cover) {
             LISUN_AI_Writer_Logger::warning(
                 "封面图未找到: post_id={$post_id}, product_id={$product_id}，请检查产品 ACF product-image 字段",
                 array('post_id' => $post_id, 'product_id' => $product_id)
@@ -494,6 +499,106 @@ class LISUN_AI_Writer_Post_Type {
                 LISUN_AI_Writer_Admission_Lock::release();
             }
         }
+    }
+
+    /**
+     * Publish one completed, validated generated draft according to the job's
+     * frozen post_status. Failures keep the draft and are retryable.
+     *
+     * @return string|WP_Error 'publish' when WordPress confirms the status.
+     */
+    public static function publish_generated_article($post_id, $job, $lease_owner) {
+        $post_id = (int) $post_id;
+        $job_id = is_object($job) ? (int) ($job->id ?? 0) : 0;
+        if ($job_id <= 0 || !is_string($lease_owner) || $lease_owner === '') {
+            return new WP_Error('lease_lost', __('任务租约信息缺失，未发布文章。', 'lisun-ai-writer'));
+        }
+        if (!LISUN_AI_Writer_Admission_Lock::acquire(5)) {
+            return new WP_Error('publish_busy', __('发布检查正忙，请稍后重试。', 'lisun-ai-writer'), array('retryable' => true));
+        }
+        try {
+            if (!LISUN_AI_Writer_Job_Repository::owns_lease($job_id, $lease_owner)) {
+                return new WP_Error('lease_lost', __('任务租约已失效，未发布文章。', 'lisun-ai-writer'));
+            }
+            // SEO generation may have taken minutes. Discard post/meta objects
+            // cached earlier in this worker so a concurrent editorial change is
+            // checked against the current database state, not a stale snapshot.
+            clean_post_cache($post_id);
+            wp_cache_delete($post_id, 'posts');
+            wp_cache_delete($post_id, 'post_meta');
+            $post = get_post($post_id);
+            if (!$post || !in_array($post->post_type, array('post', 'news'), true)) {
+                return new WP_Error('publish_post_missing', __('待发布文章不存在。', 'lisun-ai-writer'));
+            }
+            if ($post->post_status === 'publish') return 'publish';
+            if ($post->post_status !== 'draft' || $post->post_password !== ''
+                || get_post_meta($post_id, '_lisun_review_status', true) !== 'pending_review') {
+                return new WP_Error('publish_not_draft', __('文章已不是待审草稿，已停止直接发布。', 'lisun-ai-writer'));
+            }
+            if (self::is_article_manually_modified($post_id)) {
+                return new WP_Error('manual_edit_detected', __('生成的草稿已被人工修改，已保留为草稿。', 'lisun-ai-writer'));
+            }
+            $runtime = LISUN_AI_Writer_Settings::fresh_runtime();
+            if (empty($runtime['worker_enabled']) || ($runtime['target_post_type'] ?? '') !== $post->post_type) {
+                LISUN_AI_Writer_Logger::warning('Worker 已暂停或文章类型已变更，保留生成的草稿为待审状态。', array('job_id' => $job_id, 'post_id' => $post_id));
+                return 'draft';
+            }
+            $author_id = (int) $post->post_author;
+            if ($author_id <= 0) {
+                $admins = get_users(array('role' => 'administrator', 'number' => 1, 'orderby' => 'ID', 'order' => 'ASC', 'fields' => 'ID'));
+                $author_id = !empty($admins) ? (int) $admins[0] : 0;
+            }
+            if ($author_id <= 0) {
+                return new WP_Error('publish_missing_author', __('没有可用的文章发布作者，已保留为草稿。', 'lisun-ai-writer'));
+            }
+            // Final ownership check immediately before the irreversible publish.
+            if (!LISUN_AI_Writer_Job_Repository::owns_lease($job_id, $lease_owner)) {
+                return new WP_Error('lease_lost', __('任务租约已失效，未发布文章。', 'lisun-ai-writer'));
+            }
+            $now = current_time('mysql');
+            $updated = wp_update_post(array(
+                'ID' => $post_id, 'post_status' => 'publish', 'post_author' => $author_id,
+                'post_date' => $now, 'post_date_gmt' => get_gmt_from_date($now),
+            ), true);
+            clean_post_cache($post_id);
+            if (is_wp_error($updated)) {
+                return new WP_Error('publish_failed', __('未能确认文章已发布，已保留为草稿。', 'lisun-ai-writer'), array('retryable' => true));
+            }
+            if (get_post_status($post_id) !== 'publish') {
+                return new WP_Error('publish_failed', __('未能确认文章已发布，已保留为草稿。', 'lisun-ai-writer'), array('retryable' => true));
+            }
+            update_post_meta($post_id, '_lisun_review_status', 'published');
+            return 'publish';
+        } finally {
+            LISUN_AI_Writer_Admission_Lock::release();
+        }
+    }
+
+    /**
+     * A recovered direct-publish job may have already published successfully
+     * before its success checkpoint was written. Recognize only that exact
+     * generated article, with its original title/body fingerprints intact.
+     * Topic-workflow jobs keep their own separate publication checkpoint.
+     */
+    public static function published_generated_checkpoint($job) {
+        if (!is_object($job) || empty($job->id)) return 0;
+        $config = json_decode((string) ($job->config_snapshot ?? ''), true);
+        if (!is_array($config) || ($config['post_status'] ?? '') !== 'publish' || !empty($config['topic_workflow'])) return 0;
+        $post_id = (int) ($job->post_id ?? 0);
+        if ($post_id <= 0) return 0;
+        clean_post_cache($post_id);
+        wp_cache_delete($post_id, 'posts');
+        wp_cache_delete($post_id, 'post_meta');
+        $post = get_post($post_id);
+        if (!$post || $post->post_status !== 'publish' || !in_array($post->post_type, array('post', 'news'), true)) return 0;
+        if ((int) get_post_meta($post_id, '_lisun_job_id', true) !== (int) $job->id) return 0;
+        if ((int) get_post_meta($post_id, '_lisun_product_id', true) !== (int) ($job->product_id ?? 0)
+            || (string) get_post_meta($post_id, '_lisun_language', true) !== (string) ($job->language ?? '')) return 0;
+        $review = (string) get_post_meta($post_id, '_lisun_review_status', true);
+        if (!in_array($review, array('pending_review', 'published'), true)) return 0;
+        if ((string) get_post_meta($post_id, '_lisun_generated_title_hash', true) === ''
+            || (string) get_post_meta($post_id, '_lisun_generated_content_hash', true) === '') return 0;
+        return self::generated_fingerprints_modified($post) ? 0 : $post_id;
     }
 
     /**
@@ -635,6 +740,11 @@ class LISUN_AI_Writer_Post_Type {
         if ($post->post_status !== 'draft') {
             return true;
         }
+        return self::generated_fingerprints_modified($post);
+    }
+
+    /** Compare stored generation fingerprints with the current title/body. */
+    private static function generated_fingerprints_modified($post) {
         $title_hash = (string) get_post_meta($post->ID, '_lisun_generated_title_hash', true);
         $content_hash = (string) get_post_meta($post->ID, '_lisun_generated_content_hash', true);
         if ($title_hash === '' || $content_hash === '') {

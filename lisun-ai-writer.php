@@ -69,6 +69,8 @@ require_once LISUN_AI_WRITER_DIR . 'includes/class-capabilities.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-logger.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-settings.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-api-ledger.php';
+require_once LISUN_AI_WRITER_DIR . 'includes/class-content-planner.php';
+require_once LISUN_AI_WRITER_DIR . 'includes/class-inventory-admin.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-budget-guard.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-admission-lock.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-job-repository.php';
@@ -84,6 +86,8 @@ require_once LISUN_AI_WRITER_DIR . 'includes/class-gemini-api.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-openrouter-api.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-prompt-builder.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-content-validator.php';
+require_once LISUN_AI_WRITER_DIR . 'includes/class-rankmath-aligner.php';
+require_once LISUN_AI_WRITER_DIR . 'includes/class-media-pool.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-media.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-article-generator.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-group-scheduler.php';
@@ -144,6 +148,7 @@ class LISUN_AI_Writer {
             $this->product_fetcher
         );
         $this->media             = new LISUN_AI_Writer_Media();
+        LISUN_AI_Writer_Inventory_Admin::init();
     }
 
     private function register_hooks() {

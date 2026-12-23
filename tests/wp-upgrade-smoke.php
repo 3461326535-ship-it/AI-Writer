@@ -29,7 +29,7 @@ up_check($group && $group->last_scheduled_at_utc === '2026-12-16 04:00:00', 'leg
 $settings = get_option('lisun_ai_writer_settings', array());
 up_check(empty($settings['external_cron_token']), 'raw legacy cron token is removed from options');
 up_check(($settings['external_cron_token_hash'] ?? '') === hash('sha256', 'legacy-token-123456'), 'legacy cron token is retained as a SHA-256 hash');
-up_check(($settings['default_status'] ?? '') === 'draft', 'legacy publish-by-default setting is migrated to draft');
+up_check(($settings['default_status'] ?? '') === 'publish', 'configured publish setting is preserved during upgrades');
 
 $product = $wpdb->get_row("SELECT ID FROM {$wpdb->posts} WHERE post_type='products' ORDER BY ID ASC LIMIT 1");
 $pid = $product ? (int) $product->ID : 0;

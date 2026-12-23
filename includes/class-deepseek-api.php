@@ -121,6 +121,9 @@ class LISUN_AI_Writer_Deepseek_API extends LISUN_AI_Writer_AI_Provider {
             'total_tokens'      => $data['usage']['total_tokens'] ?? 0,
             'model'             => $data['model'] ?? self::DEFAULT_MODEL,
         );
+        if (isset($data['usage']['prompt_cache_hit_tokens'])) {
+            $usage['cached_tokens'] = max(0, (int) $data['usage']['prompt_cache_hit_tokens']);
+        }
         if ($finish_reason === 'length') {
             LISUN_AI_Writer_Logger::warning('DeepSeek 响应被截断 (finish_reason=length)');
             return new WP_Error('truncated_response', __('AI 输出被截断，草稿未保存。', 'lisun-ai-writer'), array(

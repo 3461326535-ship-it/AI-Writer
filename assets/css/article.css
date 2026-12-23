@@ -39,11 +39,49 @@
     clear: both;
     margin: 20px auto;
     max-width: 640px;
+    width: 100%;
+    overflow: hidden;
 }
 
 .lisun-ai-article .lisun-ai-video iframe {
     display: block;
+    float: none !important;
     width: 100%;
+    max-width: 100%;
     aspect-ratio: 16 / 9;
     border: 0;
+}
+
+/* Extra same-model images selected from the curated attachment pool. */
+.lisun-ai-article .lisun-ai-supporting-gallery {
+    clear: both;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    align-items: start;
+    max-width: 760px;
+    margin: 20px auto;
+}
+.lisun-ai-article .lisun-ai-supporting-figure,
+.lisun-ai-article .lisun-ai-supporting-gallery > figure {
+    margin: 0;
+    text-align: center;
+}
+.lisun-ai-article .lisun-ai-supporting-figure img,
+.lisun-ai-article .lisun-ai-supporting-gallery > figure img {
+    display: inline-block;
+    max-width: 100%;
+    height: auto;
+}
+.lisun-ai-article .lisun-ai-supporting-figure figcaption,
+.lisun-ai-article .lisun-ai-supporting-gallery > figure figcaption {
+    margin-top: 6px;
+    color: #555;
+    font-size: 14px;
+    line-height: 1.45;
+}
+@media (max-width: 600px) {
+    .lisun-ai-article .lisun-ai-supporting-gallery {
+        grid-template-columns: 1fr;
+    }
 }

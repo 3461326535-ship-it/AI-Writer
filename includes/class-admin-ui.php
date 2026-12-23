@@ -56,11 +56,14 @@ class LISUN_AI_Writer_Admin_UI {
         add_action('wp_ajax_lisun_get_external_link',      array($this->ajax, 'ajax_get_external_link'));
         add_action('wp_ajax_lisun_save_fallback_video',    array($this->ajax, 'ajax_save_fallback_video'));
         add_action('wp_ajax_lisun_get_fallback_video',     array($this->ajax, 'ajax_get_fallback_video'));
+        add_action('wp_ajax_lisun_save_product_youtube_playlist', array($this->ajax, 'ajax_save_product_youtube_playlist'));
+        add_action('wp_ajax_lisun_get_product_youtube_playlist',  array($this->ajax, 'ajax_get_product_youtube_playlist'));
         add_action('wp_ajax_lisun_get_jobs',                array($this->ajax, 'ajax_get_jobs'));
         add_action('wp_ajax_lisun_retry_job',               array($this->ajax, 'ajax_retry_job'));
         add_action('wp_ajax_lisun_cancel_job',              array($this->ajax, 'ajax_cancel_job'));
         add_action('wp_ajax_lisun_job_status',              array($this->ajax, 'ajax_job_status'));
         add_action('wp_ajax_lisun_restart_group_cycle',     array($this->ajax, 'ajax_restart_group_cycle'));
+        add_action('wp_ajax_lisun_run_group_now',            array($this->ajax, 'ajax_run_group_now'));
 
         add_action('admin_enqueue_scripts', array($this, 'enqueue_assets'));
         add_action('admin_init', array($this, 'ensure_tables'));
@@ -71,6 +74,7 @@ class LISUN_AI_Writer_Admin_UI {
             remove_submenu_page('lisun-ai-writer', 'lisun-ai-writer-topics');
         }
         remove_submenu_page('lisun-ai-writer', 'lisun-ai-writer-logs');
+        remove_submenu_page('lisun-ai-writer', 'lisun-ai-writer-groups');
     }
 
     public function highlight_section($file) {
@@ -106,6 +110,13 @@ class LISUN_AI_Writer_Admin_UI {
         );
 
         // 产品列表 + 生成
+        add_submenu_page(
+            'lisun-ai-writer', __('内容计划', 'lisun-ai-writer'),
+            __('内容计划', 'lisun-ai-writer'),
+            LISUN_AI_Writer_Capabilities::MANAGE, 'lisun-ai-writer-plan',
+            array('LISUN_AI_Writer_Inventory_Admin', 'render')
+        );
+
         add_submenu_page(
             'lisun-ai-writer', __('文章创作', 'lisun-ai-writer'),
             __('文章创作', 'lisun-ai-writer'),
@@ -174,12 +185,14 @@ class LISUN_AI_Writer_Admin_UI {
                 'existing_keyword' => __('该产品已有进行中的任务，本次关键词未生效。', 'lisun-ai-writer'),
                 'confirm_resume_publish' => __('此组已授权自动发布，恢复计划后将按已保存的流程直接公开发布。确认恢复？', 'lisun-ai-writer'),
                 'confirm_generate' => __('确认为该产品生成文章吗？', 'lisun-ai-writer'),
-                'confirm_regenerate' => __('该产品此语言已经生成过文章。仍要新建一篇待审草稿吗？', 'lisun-ai-writer'),
+            'confirm_regenerate' => __('该产品此语言已经生成过文章。仍要再生成一篇吗？', 'lisun-ai-writer'),
                 'queued'           => __('已加入队列，等待生成…', 'lisun-ai-writer'),
                 'retrying'         => __('等待自动重试…', 'lisun-ai-writer'),
                 'job_missing'      => __('缺少任务 ID。', 'lisun-ai-writer'),
                 'confirm_cancel_job' => __('确定取消这个任务吗？', 'lisun-ai-writer'),
                 'confirm_restart_cycle' => __('确定开始这个分组的下一轮吗？', 'lisun-ai-writer'),
+                'confirm_run_group_now' => __('确定立即生成下一篇？将消耗 AI 额度；已授权自动发布时会直接公开。', 'lisun-ai-writer'),
+                'running'          => __('正在入队…', 'lisun-ai-writer'),
                 'confirm_delete'   => __('确认删除？此操作不可恢复。', 'lisun-ai-writer'),
                 'view_article'     => __('查看', 'lisun-ai-writer'),
                 'edit_article'     => __('编辑', 'lisun-ai-writer'),
@@ -197,9 +210,9 @@ class LISUN_AI_Writer_Admin_UI {
                 'adding'             => __('添加中...', 'lisun-ai-writer'),
                 'save'               => __('保存', 'lisun-ai-writer'),
                 'saved'              => __('已保存', 'lisun-ai-writer'),
-                'save_keywords'      => __('保存关键词', 'lisun-ai-writer'),
+                'save_keywords'      => __('保存', 'lisun-ai-writer'),
                 'saving'             => __('保存中...', 'lisun-ai-writer'),
-                'save_schedule'      => __('保存调度', 'lisun-ai-writer'),
+                'save_schedule'      => __('保存', 'lisun-ai-writer'),
                 'loading'            => __('加载中...', 'lisun-ai-writer'),
                 'load_failed'        => __('加载失败', 'lisun-ai-writer'),
                 'no_products'        => __('暂无产品，请搜索添加', 'lisun-ai-writer'),

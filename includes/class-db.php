@@ -13,9 +13,12 @@ class LISUN_AI_Writer_DB {
     const TABLE_GROUP_PRODUCTS = 'lisun_ai_writer_group_products';
     const TABLE_LOGS           = 'lisun_ai_writer_logs';
     const TABLE_JOBS           = 'lisun_ai_writer_jobs';
-    const TABLE_API_CALLS      = 'lisun_ai_writer_api_calls';
+const TABLE_API_CALLS      = 'lisun_ai_writer_api_calls';
+const TABLE_INVENTORY      = 'lisun_ai_writer_inventory';
+const TABLE_PLAN_SLOTS     = 'lisun_ai_writer_plan_slots';
+const TABLE_PLAN_PRODUCTS  = 'lisun_ai_writer_plan_products';
 
-    const DB_VERSION = '2.8.0';
+const DB_VERSION = '2.15.0';
 
     public static function table($name) {
         global $wpdb;
@@ -32,8 +35,10 @@ class LISUN_AI_Writer_DB {
                 'columns' => array(
                     'id', 'name', 'slug', 'description', 'keywords', 'sort_order',
                     'cron_enabled', 'cron_interval', 'cron_max_posts', 'cron_last_run',
+                    'schedule_time', 'schedule_weekday',
                     'cycle_no', 'cycle_completed_at_utc', 'last_scheduled_at_utc',
                     'ai_provider', 'ai_model', 'ai_temperature', 'ai_top_p', 'ai_max_tokens',
+                    'image_source_mode', 'image_folder_fallback', 'youtube_playlist',
                     'created_at', 'updated_at',
                 ),
                 'indexes' => array('PRIMARY', 'slug'),
@@ -66,6 +71,21 @@ class LISUN_AI_Writer_DB {
                 ),
                 'indexes' => array('PRIMARY', 'job_id', 'post_id', 'provider_model', 'created_at_utc', 'operation_status'),
             ),
+            self::TABLE_INVENTORY => array(
+                'columns' => array(
+                    'id', 'product_id', 'language', 'keyword', 'keyword_hash', 'status', 'is_sample',
+                    'reserved_job_id', 'used_post_id', 'used_at_utc', 'created_at_utc', 'updated_at_utc',
+                ),
+                'indexes' => array('PRIMARY', 'product_language_hash', 'status_product'),
+            ),
+            self::TABLE_PLAN_SLOTS => array(
+                'columns' => array('id', 'plan_date', 'slot_key', 'slot_time', 'status', 'reason', 'job_id', 'product_id', 'inventory_id', 'retry_count', 'last_retry_at_utc', 'created_at_utc', 'updated_at_utc'),
+                'indexes' => array('PRIMARY', 'date_slot', 'job_id'),
+            ),
+            self::TABLE_PLAN_PRODUCTS => array(
+                'columns' => array('id', 'product_id', 'language', 'active', 'created_at_utc', 'updated_at_utc'),
+                'indexes' => array('PRIMARY', 'product_language', 'active_language'),
+            ),
         );
     }
 
@@ -95,6 +115,8 @@ class LISUN_AI_Writer_DB {
             cron_interval VARCHAR(20) DEFAULT 'daily',
             cron_max_posts INT DEFAULT 0,
             cron_last_run DATETIME DEFAULT NULL,
+            schedule_time VARCHAR(5) NOT NULL DEFAULT '09:00',
+            schedule_weekday TINYINT UNSIGNED NOT NULL DEFAULT 1,
             cycle_no INT UNSIGNED NOT NULL DEFAULT 1,
             cycle_completed_at_utc DATETIME DEFAULT NULL,
             last_scheduled_at_utc DATETIME DEFAULT NULL,
@@ -103,6 +125,9 @@ class LISUN_AI_Writer_DB {
             ai_temperature DECIMAL(3,2) DEFAULT NULL,
             ai_top_p DECIMAL(3,2) DEFAULT NULL,
             ai_max_tokens INT DEFAULT NULL,
+            image_source_mode VARCHAR(20) NOT NULL DEFAULT 'product',
+            image_folder_fallback TINYINT(1) NOT NULL DEFAULT 1,
+            youtube_playlist VARCHAR(500) NOT NULL DEFAULT '',
             created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
             updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             PRIMARY KEY  (id),
@@ -198,11 +223,64 @@ class LISUN_AI_Writer_DB {
             KEY  operation_status (operation, status)
         ) {$charset_collate}";
 
+        $inventory_table = $wpdb->prefix . self::TABLE_INVENTORY;
+        $slots_table = $wpdb->prefix . self::TABLE_PLAN_SLOTS;
+        $sql_inventory = "CREATE TABLE {$inventory_table} (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            product_id BIGINT UNSIGNED NOT NULL,
+            language VARCHAR(10) NOT NULL DEFAULT 'zh',
+            keyword VARCHAR(255) NOT NULL,
+            keyword_hash CHAR(64) NOT NULL,
+            status VARCHAR(20) NOT NULL DEFAULT 'available',
+            is_sample TINYINT(1) NOT NULL DEFAULT 0,
+            reserved_job_id BIGINT UNSIGNED DEFAULT NULL,
+            used_post_id BIGINT UNSIGNED DEFAULT NULL,
+            used_at_utc DATETIME DEFAULT NULL,
+            created_at_utc DATETIME NOT NULL,
+            updated_at_utc DATETIME NOT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY product_language_hash (product_id, language, keyword_hash),
+            KEY status_product (status, product_id)
+        ) {$charset_collate}";
+        $sql_slots = "CREATE TABLE {$slots_table} (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            plan_date DATE NOT NULL,
+            slot_key VARCHAR(32) NOT NULL,
+            slot_time VARCHAR(8) NOT NULL,
+            status VARCHAR(20) NOT NULL DEFAULT 'planning',
+            reason VARCHAR(255) DEFAULT NULL,
+            job_id BIGINT UNSIGNED DEFAULT NULL,
+            product_id BIGINT UNSIGNED DEFAULT NULL,
+            inventory_id BIGINT UNSIGNED DEFAULT NULL,
+            retry_count TINYINT UNSIGNED NOT NULL DEFAULT 0,
+            last_retry_at_utc DATETIME DEFAULT NULL,
+            created_at_utc DATETIME NOT NULL,
+            updated_at_utc DATETIME NOT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY date_slot (plan_date, slot_key),
+            KEY job_id (job_id)
+        ) {$charset_collate}";
+        $members_table = $wpdb->prefix . self::TABLE_PLAN_PRODUCTS;
+        $sql_members = "CREATE TABLE {$members_table} (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            product_id BIGINT UNSIGNED NOT NULL,
+            language VARCHAR(10) NOT NULL DEFAULT 'zh',
+            active TINYINT(1) NOT NULL DEFAULT 0,
+            created_at_utc DATETIME NOT NULL,
+            updated_at_utc DATETIME NOT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY product_language (product_id, language),
+            KEY active_language (active, language)
+        ) {$charset_collate}";
+
         dbDelta($sql_groups);
         dbDelta($sql_group_products);
         dbDelta($sql_logs);
         dbDelta($sql_jobs);
         dbDelta($sql_calls);
+        dbDelta($sql_inventory);
+        dbDelta($sql_slots);
+        dbDelta($sql_members);
 
         delete_transient('lisun_ai_writer_tables_ok');
         return self::verify_schema();
@@ -365,16 +443,73 @@ class LISUN_AI_Writer_DB {
                     $options['external_cron_token'] = '';
                     $changed = true;
                 }
-                if (!empty($options['default_status']) && $options['default_status'] !== 'draft') {
-                    $options['default_status'] = 'draft';
-                    $changed = true;
-                }
                 if ($changed) {
                     update_option('lisun_ai_writer_settings', $options);
                 }
             }
 
             self::backfill_group_meta();
+        }
+
+        if (version_compare($from_version, '2.10.0', '<')) {
+            // Move the former global image-pool choice onto each existing group
+            // once, preserving what the operator had already selected.
+            $options = get_option('lisun_ai_writer_settings', array());
+            if (!is_array($options)) {
+                $options = array();
+            }
+            $mode = isset($options['image_source_mode']) && in_array($options['image_source_mode'], array('product', 'wpmf_model'), true)
+                ? $options['image_source_mode'] : 'product';
+            $fallback = array_key_exists('image_folder_fallback', $options) ? (!empty($options['image_folder_fallback']) ? 1 : 0) : 1;
+            $groups_table = $wpdb->prefix . self::TABLE_GROUPS;
+            $wpdb->query($wpdb->prepare(
+                "UPDATE `{$groups_table}` SET image_source_mode = %s, image_folder_fallback = %d",
+                $mode,
+                $fallback
+            ));
+            unset($options['image_source_mode'], $options['image_folder_fallback']);
+            update_option('lisun_ai_writer_settings', $options);
+        }
+        if (version_compare($from_version, '2.12.0', '<') && class_exists('LISUN_AI_Writer_Api_Ledger')) {
+            LISUN_AI_Writer_Api_Ledger::refresh_estimated_costs();
+        }
+        if (version_compare($from_version, '2.13.0', '<')) {
+            update_option('lisun_ai_writer_inventory_cutover', '1', false);
+            if (class_exists('LISUN_AI_Writer_Inventory_Planner')) {
+                LISUN_AI_Writer_Inventory_Planner::migrate_legacy_product_keywords();
+            }
+        }
+        if (version_compare($from_version, '2.14.0', '<')) {
+            // Existing inventory must be explicitly opted into the plan.
+            $inv = $wpdb->prefix . self::TABLE_INVENTORY;
+            $members = $wpdb->prefix . self::TABLE_PLAN_PRODUCTS;
+            $existing = $wpdb->get_results("SELECT DISTINCT product_id, language FROM {$inv}", ARRAY_A);
+            $now = gmdate('Y-m-d H:i:s');
+            foreach ((array) $existing as $r) {
+                $wpdb->query($wpdb->prepare("INSERT IGNORE INTO {$members} (product_id,language,active,created_at_utc,updated_at_utc) VALUES (%d,%s,0,%s,%s)", (int) $r['product_id'], $r['language'], $now, $now));
+            }
+        }
+        if (version_compare($from_version, '2.15.0', '<')) {
+            self::migrate_legacy_group_playlists();
+        }
+    }
+
+    /** Carry retired group playlists to each member product, without overwriting product-specific values. */
+    public static function migrate_legacy_group_playlists() {
+        global $wpdb;
+        $groups = $wpdb->prefix . self::TABLE_GROUPS;
+        $members = $wpdb->prefix . self::TABLE_GROUP_PRODUCTS;
+        $rows = $wpdb->get_results("SELECT id,youtube_playlist FROM {$groups} WHERE youtube_playlist IS NOT NULL AND youtube_playlist <> ''", ARRAY_A);
+        foreach ((array) $rows as $group) {
+            $playlist = trim((string) $group['youtube_playlist']);
+            if ($playlist === '') continue;
+            $ids = (array) $wpdb->get_col($wpdb->prepare("SELECT product_id FROM {$members} WHERE group_id=%d", (int) $group['id']));
+            foreach ($ids as $pid) {
+                $pid = (int) $pid;
+                if ($pid <= 0 || get_post_meta($pid, '_lisun_ai_youtube_playlist', true) === '') {
+                    if ($pid > 0 && get_post($pid)) update_post_meta($pid, '_lisun_ai_youtube_playlist', $playlist);
+                }
+            }
         }
     }
 

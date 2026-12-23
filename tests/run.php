@@ -5,6 +5,9 @@
 
 require __DIR__ . '/bootstrap.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-content-validator.php';
+require_once LISUN_AI_WRITER_DIR . 'includes/class-rankmath-aligner.php';
+require_once LISUN_AI_WRITER_DIR . 'includes/class-media-pool.php';
+require_once LISUN_AI_WRITER_DIR . 'includes/class-media.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-prompt-builder.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-ai-provider.php';
 require_once LISUN_AI_WRITER_DIR . 'includes/class-post-type.php';
@@ -82,6 +85,14 @@ assert_same('unknown_claim_evidence', LISUN_AI_Writer_Content_Validator::validat
 $short = array('title' => 'Widget', 'html' => '<h2>A</h2><h2>B</h2><h2>C</h2><p>short</p>', 'claims' => array(), 'used_evidence_ids' => array());
 $short_ctx = array('language' => 'en', 'word_min' => 80, 'target_keyword' => 'Widget', 'evidence_ids' => array());
 assert_same('content_too_short', LISUN_AI_Writer_Content_Validator::validate_draft($short, $short_ctx)->get_error_code(), 'too-short draft rejected');
+assert_same(6, LISUN_AI_Writer_Content_Validator::count_words('湿热循环 test words', 'zh'), 'Chinese length counts Han characters plus English words, matching the user-facing 字 range');
+$zh_len_short = array('title' => '测试', 'html' => '<h2>摘要</h2><h2>正文</h2><h2>结论</h2><p>' . str_repeat('质', 2900) . '</p>', 'claims' => array(), 'used_evidence_ids' => array());
+$zh_len_ctx = array('language' => 'zh', 'word_min' => 3000, 'word_max' => 3500, 'target_keyword' => '', 'evidence_ids' => array());
+assert_same('content_too_short', LISUN_AI_Writer_Content_Validator::validate_draft($zh_len_short, $zh_len_ctx)->get_error_code(), 'a Chinese draft materially below the 2940-unit tolerance floor is rejected, never accepted at the old 80% discount');
+$zh_len_ok = $zh_len_short;
+$zh_len_ok['html'] = '<h2>摘要</h2><h2>正文</h2><h2>结论</h2><p>' . str_repeat('质', 2985) . '</p>';
+assert_true(!is_wp_error(LISUN_AI_Writer_Content_Validator::validate_draft($zh_len_ok, $zh_len_ctx)), 'a Chinese draft within the small 2% variance tolerance of the configured 3000-character minimum passes instead of being failed for a few characters');
+assert_same('<h3 class="lisun-ai-heading">铜块位置与测温升</h3><h3>热风影响</h3>', LISUN_AI_Writer_Content_Validator::strip_h3_numbering('<h3 class="lisun-ai-heading">1. 铜块位置与测温升</h3><h3>2、热风影响</h3>'), 'model-written H3 numbering is normalized so it cannot block an otherwise valid long article');
 
 $missing = LISUN_AI_Writer_Content_Validator::parse_article_response('not json');
 assert_true(is_wp_error($missing), 'non-JSON article response rejected');
@@ -110,6 +121,17 @@ $job_service_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-job-s
 $settings_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-settings.php');
 assert_true(strpos($admin_pages_src, 'name="default_max_tokens"') === false && strpos($admin_pages_src, 'lisun-ai-maxtk') === false && strpos($admin_js_src, 'ai_max_tokens') === false && strpos($admin_js_src, 'aiMaxTk') === false, 'global and group settings no longer render or submit manual max-token controls');
 assert_true(strpos($job_service_src, "'max_tokens'") === false && strpos($job_service_src, 'ai_max_tokens') === false && strpos($settings_src, 'default_max_tokens') === false, 'new job configs and settings do not carry a manual max-token override');
+assert_true(strpos($admin_pages_src, "'media' => __('媒体来源'") !== false && strpos($admin_pages_src, "render_secret_input('youtube_api_key'") !== false && strpos($admin_pages_src, 'name="youtube_rotation_enabled"') !== false && strpos($settings_src, 'youtube_playlist_map') === false && strpos($settings_src, 'image_source_mode') === false && strpos($admin_pages_src, 'name="image_source_mode"') === false && strpos($admin_pages_src, 'name="image_folder_fallback"') === false, 'global media settings keep only shared YouTube credentials/switches; image pools and playlists are not global');
+$admin_ajax_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-admin-ajax.php');
+$product_group_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-product-group.php');
+$db_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-db.php');
+assert_true(strpos($admin_pages_src, 'class="large-text lisun-group-youtube-playlist"') !== false && strpos($admin_js_src, 'youtube_playlist: youtubePlaylist') !== false && strpos($admin_ajax_src, "'youtube_playlist' => \$youtube_playlist") !== false && strpos($product_group_src, "\$update_data['youtube_playlist']") !== false, 'each group renders and auto-saves its own YouTube playlist through the group AJAX path');
+assert_true(strpos($admin_pages_src, 'class="lisun-group-image-mode"') !== false && strpos($admin_pages_src, 'class="lisun-group-image-fallback"') !== false && strpos($admin_js_src, 'image_source_mode: imageMode') !== false && strpos($admin_js_src, 'image_folder_fallback: imageFallback') !== false && strpos($admin_ajax_src, "'image_source_mode' => \$image_mode") !== false && strpos($product_group_src, "\$update_data['image_source_mode']") !== false, 'each group renders and auto-saves its own image source mode and folder fallback');
+assert_true(strpos($db_src, "const DB_VERSION = '2.15.0'") !== false && strpos($db_src, 'youtube_playlist VARCHAR(500)') !== false && strpos($db_src, 'image_source_mode VARCHAR(20)') !== false && strpos($db_src, 'image_folder_fallback TINYINT(1)') !== false && strpos($db_src, "schedule_time VARCHAR(5) NOT NULL DEFAULT '09:00'") !== false && strpos($db_src, 'schedule_weekday TINYINT UNSIGNED NOT NULL DEFAULT 1') !== false && strpos($db_src, "version_compare(\$from_version, '2.10.0', '<')") !== false, 'group playlist/image-pool columns and fixed schedule time/weekday columns are persisted by schema upgrades');
+$topic_admin_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-topic-admin.php');
+assert_true(strpos($admin_pages_src, 'lisun-run-group-now') !== false && strpos($admin_js_src, "action: 'lisun_run_group_now'") !== false && strpos($admin_ajax_src, 'function ajax_run_group_now') !== false && strpos($job_service_src, 'function run_group_once') !== false && strpos($job_service_src, '$ignore_schedule = false') !== false, 'each group exposes an authorized run-once action backed by the scheduler queue and bypassing only due-date/paused-schedule gates');
+assert_true(strpos($admin_pages_src, 'name="lisun_group_action" value="update"') !== false && strpos($admin_pages_src, "\$action === 'update'") !== false && strpos($admin_pages_src, '分组资料已更新') !== false, 'existing groups expose and persist an edit form for name, description and keywords');
+assert_true(strpos($topic_admin_src, '$authorized_publish') !== false && strpos($topic_admin_src, 'aiw-publish-authorized') !== false && strpos($topic_admin_src, '<?php else: ?>') !== false, 'workflow form replaces the unchecked confirmation opt-in with an authorized status after saving confirmation');
 $bare_paper = '<h2>Abstract</h2><p>Summary of Widget Testing.</p><h2>1. Introduction</h2><p>Context.</p><h2>2. Measurement Principle</h2><p>Principle.</p><h3>Supply stability</h3><p>Detail.</p><h2>3. Experimental Configuration and Results</h2><p>Evidence.</p><h2>4. Conclusion</h2><p>The Widget Testing method is repeatable.</p><h2>References</h2><p>Researcher, A. Sustainability, 2024, Example study.</p>';
 $paper_html = LISUN_AI_Writer_Post_Type::add_generated_heading_classes($bare_paper);
 assert_true(strpos($paper_html, '<h2 class="lisun-ai-heading">Abstract</h2>') !== false && strpos($paper_html, '<h3 class="lisun-ai-heading">Supply stability</h3>') !== false, 'generated headings always receive the explicit lisun-ai-heading class');
@@ -296,6 +318,170 @@ assert_true(strpos($post_type, "metadata_exists('post', \$post->ID, \$meta_key)"
 assert_true(strpos($media_php, '$theme_handles_video') !== false && strpos($media_php, 'preserve their working iframe') !== false, 'unwrapped legacy articles keep direct iframe fallback on themes without the LISUN handler');
 assert_true(strpos($post_type, 'function resolve_product_url') !== false && strpos($post_type, "get_post_meta(\$product_id, '_lisun_external_link', true)") !== false, 'product destination resolution honors external-link mode with local fallback');
 assert_true(strpos($media_php, 'LISUN_AI_Writer_Post_Type::resolve_product_url') !== false && strpos($media_php, '? LISUN_AI_Writer_Post_Type::resolve_product_url') !== false, 'theme image caption link uses the shared product destination resolver');
+$generator_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-article-generator.php');
+$repository_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-job-repository.php');
+assert_true(strpos($generator_src, '$cover_image_id = (int) $product[\'selected_image_id\']') !== false && strpos($post_type, '$has_explicit_cover = $cover_image_id !== null') !== false && strpos($post_type, 'set_post_thumbnail($post_id, $image_id)') !== false, 'the selected model-folder image becomes the article cover/thumbnail instead of leaving the old product image as hero');
+assert_true(strpos($generator_src, "\$resolved_image_source = \$product['_lisun_resolved_media']['image']['source']") !== false && strpos($generator_src, "elseif (\$resolved_image_source === 'none')") !== false && strpos($generator_src, 'audit_meta($options[\'media_selection\'], $product)') !== false, 'cover selection and audit metadata use the resolved image outcome, so a missing frozen attachment with fallback disabled yields no cover and no false selected-id audit');
+assert_true(strpos($job_service_src, "'group_job_active'") !== false && strpos($job_service_src, "'group_no_remaining'") !== false && strpos($job_service_src, 'active_jobs_for_group') !== false && strpos($repository_src, 'function active_jobs_for_group') !== false && strpos($job_service_src, '当前没有可运行的产品：请检查组内产品') === false, 'run-once distinguishes an already active job from a real limit/completed cycle and no longer emits the misleading upper-limit hint');
+assert_true(strpos($admin_ajax_src, "get_error_code() === 'group_job_active'") !== false && strpos($admin_ajax_src, "wp_send_json_success(array('message' => \$result->get_error_message(), 'existing' => true") !== false, 'clicking run again while a job is active returns an idempotent informational response rather than an error');
+assert_true(strpos($job_service_src, 'maybe_complete_group_cycle_after_success') !== false && strpos($job_service_src, 'self::maybe_complete_group_cycle_after_success($job)') !== false && strpos($job_service_src, "'cycle_completed_at_utc' => \$now") !== false, 'a successful final paused-group run marks its exhausted cycle complete so the next-round button appears without an extra failed run attempt');
+$scheduled_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-scheduled-topics.php');
+assert_true(strpos($job_service_src, "empty(\$snapshot['manual_run_once'])") !== false && strpos($job_service_src, 'if (!empty($group->cron_enabled))') !== false, 'automatic cycle-completion bookkeeping is limited to explicit run-once jobs on paused groups, leaving enabled auto-restart cycles to the scheduler');
+assert_true(strpos($topic_admin_src, 'has_saved_authorization($group_id)') !== false && strpos($topic_admin_src, '$confirmed = true;') !== false && strpos($scheduled_src, 'function has_saved_authorization') !== false, 'an already authorized full-auto workflow can be saved again without a hidden confirmation checkbox while a changed type still requires confirmation');
+
+// ---------- Per-group media pools ----------
+$pool_all = array(22, 11, 44, 33);
+$pick = LISUN_AI_Writer_Media_Pool::rotate_pick(array(), $pool_all, 22);
+assert_true(!empty($pick['new_cycle']) && (int) $pick['chosen'] !== 22 && count($pick['remaining']) === 3, 'a new media cycle shuffles the full pool and avoids the original product image first when an alternative exists');
+$seen = array((int) $pick['chosen'] => true); $remaining = $pick['remaining'];
+while (!empty($remaining)) {
+    $pick = LISUN_AI_Writer_Media_Pool::rotate_pick($remaining, $pool_all, 22);
+    $seen[(int) $pick['chosen']] = true;
+    $remaining = $pick['remaining'];
+}
+ksort($seen);
+assert_same(array(11, 22, 33, 44), array_keys($seen), 'one complete rotation uses every eligible image exactly once before reshuffling');
+$next_cycle = LISUN_AI_Writer_Media_Pool::rotate_pick(array(), $pool_all, null);
+assert_true(!empty($next_cycle['new_cycle']) && count($next_cycle['remaining']) === 3, 'an exhausted media bag starts a fresh shuffled cycle');
+$pruned = LISUN_AI_Writer_Media_Pool::rotate_pick(array(77, 22), array(11, 22, 33), null);
+assert_true(empty($pruned['new_cycle']) && (int) $pruned['chosen'] === 22 && $pruned['remaining'] === array(), 'removed/ineligible media is pruned from the saved rotation state');
+assert_true(!LISUN_AI_Writer_Media_Pool::attachment_text_matches_model('Needle Flame Test Device ZY-3S', 'ZY-3'), 'a directly suffixed sibling model image is excluded from the ZY-3 image pool');
+assert_true(LISUN_AI_Writer_Media_Pool::attachment_text_matches_model('needle_flame_tester_ZY-3_AL.jpg', 'ZY-3') && LISUN_AI_Writer_Media_Pool::attachment_text_matches_model('ZY 3 reset button', 'ZY-3'), 'punctuation/spacing variants of the exact model remain eligible');
+assert_true(LISUN_AI_Writer_Media_Pool::attachment_text_matches_model('Reset button detail', 'ZY-3'), 'model-agnostic detail images in the curated model folder remain eligible');
+$yt_source_url = 'https://youtube.com/playlist?list=PLD4AosKyqIr3YW03WPCf11luXjWoNl3nY&si=tracking-token';
+assert_same('PLD4AosKyqIr3YW03WPCf11luXjWoNl3nY', LISUN_AI_Writer_Media_Pool::playlist_id_from_value($yt_source_url), 'playlist URL is reduced to the API list id and ignores the sharing token');
+assert_same('PLD4AosKyqIr3YW03WPCf11luXjWoNl3nY', LISUN_AI_Writer_Media_Pool::playlist_id_from_value('PLD4AosKyqIr3YW03WPCf11luXjWoNl3nY'), 'a raw playlist id remains supported');
+$selection = array(
+    'image' => array('source' => 'wpmf_model', 'attachment_id' => 6226),
+    'video' => array('source' => 'youtube_playlist', 'video_id' => '-LBp3cQq--0', 'playlist_id' => 'PLD4AosKyqIr3YW03WPCf11luXjWoNl3nY'),
+    'selected_at_utc' => '2026-12-21 03:30:00',
+);
+$audit = LISUN_AI_Writer_Media_Pool::audit_meta($selection);
+assert_true(($audit['_lisun_media_image_source'] ?? '') === 'wpmf_model' && (int) ($audit['_lisun_media_image_id'] ?? 0) === 6226
+    && ($audit['_lisun_media_video_source'] ?? '') === 'youtube_playlist' && ($audit['_lisun_media_video_id'] ?? '') === '-LBp3cQq--0'
+    && ($audit['_lisun_media_playlist_id'] ?? '') === 'PLD4AosKyqIr3YW03WPCf11luXjWoNl3nY', 'chosen media ids, sources and playlist are auditable on the article');
+$video_only = $selection; unset($video_only['image']);
+$applied = LISUN_AI_Writer_Media_Pool::apply_to_product(array('video_id' => '-bnmdo4aySM', 'video_platform' => 'youtube', 'video_url' => 'old', 'video_thumb' => 'old', 'image_url' => 'original'), $video_only);
+assert_true($applied['video_id'] === '-LBp3cQq--0' && strpos($applied['video_url'], '/embed/-LBp3cQq--0?') !== false && $applied['image_url'] === 'original', 'a frozen playlist choice replaces the product video while an unselected image stays original');
+$no_media = LISUN_AI_Writer_Media_Pool::apply_to_product(array('video_id' => 'old', 'video_platform' => 'youtube', 'video_url' => 'old', 'video_thumb' => 'old', 'image_url' => 'old'), array('image' => array('source' => 'none'), 'video' => array('source' => 'none')));
+assert_true($no_media['image_url'] === '' && !empty($no_media['suppress_product_image']) && $no_media['video_id'] === '' && $no_media['video_url'] === '' && LISUN_AI_Writer_Media::product_image_html(array_merge($no_media, array('id' => 1840, 'title' => 'Probe', 'model' => 'ZY-3'))) === '', 'when fallback is explicitly disabled, an unavailable image pool suppresses the original attachment in both cover and body rendering');
+$media_pool_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-media-pool.php');
+assert_true(strpos($job_service_src, "['media_selection']") !== false && strpos($job_service_src, '::select_for_group($group, $product)') !== false && strpos($media_pool_src, 'function select_for_group') !== false, 'group enqueue freezes a media selection in the job config');
+assert_true(strpos($media_pool_src, "'fallback_allowed' => (bool) \$fallback") !== false, 'the image/video fallback policy is frozen into the job media snapshot at selection time');
+$GLOBALS['test_media_urls'] = array(6226 => 'https://demo1.lisungroup.com/wp-content/uploads/2019/07/ZY-3_AL3.jpg');
+$GLOBALS['test_media_is_image'] = array(6226 => true);
+$GLOBALS['test_media_status'] = array(6226 => 'inherit');
+$GLOBALS['test_media_posts'] = array(6226 => (object) array('post_type' => 'attachment', 'post_status' => 'inherit'));
+$frozen = array('image' => array('source' => 'wpmf_model', 'attachment_id' => 6226, 'alt' => 'Chosen', 'caption' => 'Chosen', 'fallback_allowed' => false), 'video' => array('source' => 'product'));
+$resolved = LISUN_AI_Writer_Media_Pool::apply_to_product(array('id' => 1840, 'image_url' => 'https://example.test/original.jpg', 'video_id' => 'orig'), $frozen);
+$resolved_audit = LISUN_AI_Writer_Media_Pool::audit_meta($frozen, $resolved);
+assert_true(($resolved['selected_image_id'] ?? 0) === 6226 && ($resolved['_lisun_resolved_media']['image']['source'] ?? '') === 'wpmf_model' && (int) ($resolved_audit['_lisun_media_image_id'] ?? 0) === 6226 && empty($resolved_audit['_lisun_media_image_requested_id']), 'an available frozen attachment still becomes the selected image and is audited by its real id');
+// Simulate the selected attachment being deleted after enqueue and before a retry.
+unset($GLOBALS['test_media_urls'][6226], $GLOBALS['test_media_is_image'][6226], $GLOBALS['test_media_status'][6226], $GLOBALS['test_media_posts'][6226]);
+$missing_without_fallback = LISUN_AI_Writer_Media_Pool::apply_to_product(array('id' => 1840, 'image_url' => 'https://example.test/original.jpg', 'video_id' => 'orig'), $frozen);
+$missing_audit = LISUN_AI_Writer_Media_Pool::audit_meta($frozen, $missing_without_fallback);
+assert_true($missing_without_fallback['image_url'] === '' && !empty($missing_without_fallback['suppress_product_image']) && empty($missing_without_fallback['selected_image_id']) && LISUN_AI_Writer_Media::product_image_html(array_merge($missing_without_fallback, array('title' => 'Probe', 'model' => 'ZY-3'))) === '', 'a deleted frozen attachment with fallback disabled suppresses the original product image in both body renderer and cover selection');
+assert_true(($missing_audit['_lisun_media_image_source'] ?? '') === 'none' && !isset($missing_audit['_lisun_media_image_id']) && (int) ($missing_audit['_lisun_media_image_requested_id'] ?? 0) === 6226 && ($missing_audit['_lisun_media_image_fallback_reason'] ?? '') === 'attachment_unavailable', 'audit reports no image and records the missing attachment only as the requested id, not as a selected image');
+$frozen_fallback = $frozen; $frozen_fallback['image']['fallback_allowed'] = true;
+$missing_with_fallback = LISUN_AI_Writer_Media_Pool::apply_to_product(array('id' => 1840, 'image_url' => 'https://example.test/original.jpg', 'video_id' => 'orig'), $frozen_fallback);
+$fallback_audit = LISUN_AI_Writer_Media_Pool::audit_meta($frozen_fallback, $missing_with_fallback);
+assert_true(($missing_with_fallback['image_url'] ?? '') === 'https://example.test/original.jpg' && empty($missing_with_fallback['suppress_product_image']) && ($missing_with_fallback['_lisun_resolved_media']['image']['source'] ?? '') === 'product_fallback' && ($fallback_audit['_lisun_media_image_source'] ?? '') === 'product_fallback' && !isset($fallback_audit['_lisun_media_image_id']) && (int) ($fallback_audit['_lisun_media_image_requested_id'] ?? 0) === 6226, 'a deleted frozen attachment with fallback enabled keeps the original product image and audits the real product_fallback source');
+
+// ---------- Rank Math alignment: metadata invariants and structural readability ----------
+assert_same('needle-flame-test-ignition-duration', LISUN_AI_Writer_RankMath_Aligner::slug_from_keyword('Needle Flame Test Ignition Duration'), 'a Latin primary keyword becomes a concise permalink slug');
+assert_same('', LISUN_AI_Writer_RankMath_Aligner::slug_from_keyword('针焰试验点火持续时间'), 'non-Latin keywords do not get a mangled ASCII-only slug');
+assert_same('gdjs-015b', LISUN_AI_Writer_RankMath_Aligner::slug_from_keyword('GDJS-015B选型'), 'mixed Chinese/Latin keywords keep only the real ASCII model fragment in the public slug');
+assert_same('gdjs-015b', LISUN_AI_Writer_RankMath_Aligner::slug_from_keyword('高低温试验箱', 'GDJS-015B 高低温湿热试验箱'), 'pure-Chinese keywords can take a real ASCII model fragment from the article title');
+$zh_headings = '<h2 class="lisun-ai-heading">Abstract</h2><p>中文摘要。</p><h2 class="lisun-ai-heading">1. Introduction</h2><p>中文引言。</p><h3 class="lisun-ai-heading">英文 model 名称不属于结构标签</h3><p>正文。</p><h2 class="lisun-ai-heading">Conclusion</h2><p>中文结论。</p>';
+$zh_body = LISUN_AI_Writer_RankMath_Aligner::enhance_body($zh_headings, 'GDJS-015B选型', 'zh');
+assert_true(strpos($zh_body, '>摘要</h2>') !== false && strpos($zh_body, '>1. 引言</h2>') !== false && strpos($zh_body, '>结论</h2>') !== false && strpos($zh_body, 'Abstract') === false && strpos($zh_body, 'Introduction') === false && strpos($zh_body, 'Conclusion') === false, 'Chinese articles localize only the leaked English structural labels and preserve genuine technical model names');
+assert_same($zh_headings, LISUN_AI_Writer_RankMath_Aligner::enhance_body($zh_headings, 'GDJS-015B选型', 'en'), 'English articles do not get Chinese heading localization');
+$bad_ref = $zh_body . '<h2 class="lisun-ai-heading">参考文献</h2><p>LISUN. GDJS 系列产品资料. LISUN 产品页面, 2025.</p>';
+$clean_ref = LISUN_AI_Writer_RankMath_Aligner::strip_unverified_references($bad_ref);
+assert_true(strpos($clean_ref, '参考文献') === false && strpos($clean_ref, 'LISUN 产品页面') === false && strpos($clean_ref, '>结论</h2>') !== false, 'without verified third-party citations, a fabricated/self product-page references section is removed while the article stays intact');
+$gen_quality_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-article-generator.php');
+assert_true(strpos($gen_quality_src, 'MANDATORY EDITORIAL VOICE AND VALUE RULES') !== false && strpos($gen_quality_src, '你是力汕（LISUN）的应用工程师') !== false && strpos($gen_quality_src, '绝不能把 LISUN 官网、产品页面、说明书或本司新闻列为参考文献') !== false && strpos($gen_quality_src, '不得凭记忆补写或假装已验证') !== false && strpos($gen_quality_src, 'strip_unverified_references') !== false, 'generation prompt now requires first-person manufacturer voice, forbids self-citation, and blocks invented standard procedures');
+$zh_image_product = array('title' => 'GDJS-015B 高低温湿热试验箱', 'model' => 'GDJS-015B', 'id' => 0, 'selected_image_id' => 6226, 'selected_image_alt' => 'environmental chamber GDJS-015', 'selected_image_caption' => 'lab temperature chamber,environmental chamber,thermal chamber,heat chamber,temperature chamber,temperature chambers,walk in environmental chamber price');
+$zh_image_html = LISUN_AI_Writer_Media::product_image_html($zh_image_product, 'GDJS-015B选型', 'zh');
+assert_true(strpos($zh_image_html, 'alt="GDJS-015B选型"') !== false && strpos($zh_image_html, 'GDJS-015B 设备图') !== false && strpos($zh_image_html, 'environmental chamber') === false && strpos($zh_image_html, 'lab temperature chamber') === false, 'Chinese hero images use a Chinese keyword alt and a clean Chinese model caption instead of English attachment SEO spam');
+$zh_image_product['selected_supporting_images'] = array(array('attachment_id' => 6227, 'alt' => 'GDJS_AL11', 'caption' => 'GDJS_AL11'));
+$zh_gallery = LISUN_AI_Writer_Media::supporting_images_html($zh_image_product, 'GDJS-015B选型', 'zh');
+assert_true(strpos($zh_gallery, 'GDJS-015B选型 — GDJS-015B 设备细节图 1') !== false && strpos($zh_gallery, '<figcaption>GDJS-015B 设备细节图 1</figcaption>') !== false && strpos($zh_gallery, 'GDJS_AL11') === false, 'Chinese supporting figures use localized model detail labels rather than English filename captions');
+$primary_kw = 'needle flame test ignition duration';
+$seo_raw = array('meta_title' => 'Needle Flame Test Ignition Duration Explained', 'meta_description' => 'Learn what the needle flame test detects: ignition, afterflame duration and flame spread in insulation materials, and how to read each measurement channel correctly.', 'focus_keyword' => 'changed-by-model');
+$orig_article_title = 'Needle Flame Test Ignition Duration Explained';
+$seo_fixed = LISUN_AI_Writer_RankMath_Aligner::normalize_metadata($seo_raw, $primary_kw, $orig_article_title, '<p>Body</p>', 'en', 'ZY-3');
+assert_true($seo_fixed['focus_keyword'] === $primary_kw && mb_strlen($seo_fixed['meta_title']) <= 60 && mb_stripos($seo_fixed['meta_title'], $primary_kw) !== false && mb_strlen($seo_fixed['meta_description']) <= 160 && mb_stripos($seo_fixed['meta_description'], $primary_kw) !== false, 'the primary keyword is preserved and appears verbatim in both SEO title and the <=160-character description');
+assert_same('Needle Flame Test Ignition Duration: A Clear ZY-3 Guide', $seo_fixed['meta_title'], 'an accurate model-based guide title earns the syntax/sentiment points without clickbait or an invented number');
+$already_good_title = 'Needle Flame Test Ignition Duration: 3 Reliable Checks';
+$kept_title = LISUN_AI_Writer_RankMath_Aligner::normalize_metadata(array('meta_title' => $already_good_title, 'meta_description' => 'Needle Flame Test Ignition Duration explains reliable checks.'), $primary_kw, $orig_article_title, '<p>Body</p>', 'en', 'ZY-3');
+assert_same($already_good_title, $kept_title['meta_title'], 'a concise title that already contains a real number and accurate positive wording is kept as written');
+assert_true($seo_fixed['rank_math_focus_keyword'] === $primary_kw || strpos($seo_fixed['rank_math_focus_keyword'], $primary_kw . ',') === 0, 'Rank Math keyword list keeps the primary phrase first so title/description checks still target it');
+$generic = LISUN_AI_Writer_RankMath_Aligner::normalize_metadata(array('meta_title' => 'A Complete Practical Test Guide', 'meta_description' => 'A short description.', 'focus_keyword' => 'x'), 'Widget Testing', '', '<p>Widget Testing text.</p>', 'en', '');
+assert_true(strpos($generic['meta_title'], 'Widget Testing') === 0 && strpos($generic['meta_description'], 'Widget Testing:') === 0 && $generic['focus_keyword'] === 'Widget Testing', 'missing keyword in generated title/description is repaired by leading with the exact keyword rather than inventing facts');
+$high_content = '<p>' . str_repeat('technical ', 1000) . str_repeat('Needle flame test ignition duration ', 6) . str_repeat('ZY-3 ', 17) . '</p>';
+$rm_list = LISUN_AI_Writer_RankMath_Aligner::rank_math_keywords($primary_kw, $high_content, 'ZY-3');
+assert_true($rm_list === $primary_kw . ', ZY-3', 'the naturally frequent product model is added as Rank Math secondary keyword to move density into the healthy band');
+$stuffed = '<p>' . str_repeat('technical ', 1000) . str_repeat('Needle flame test ignition duration ', 25) . '</p>';
+assert_same($primary_kw, LISUN_AI_Writer_RankMath_Aligner::rank_math_keywords($primary_kw, $stuffed, 'ZY-3'), 'already-high keyword density is never amplified with additional keywords');
+$alt_fixed = LISUN_AI_Writer_RankMath_Aligner::alt_with_keyword('ZY-3 Needle Flame Test', $primary_kw);
+assert_true(mb_stripos($alt_fixed, $primary_kw) !== false && strpos($alt_fixed, 'ZY-3 Needle Flame Test') !== false, 'image alt includes the primary keyword while retaining the attachment-specific description');
+assert_same('Ground resistance test setup', LISUN_AI_Writer_RankMath_Aligner::alt_with_keyword('Ground resistance test setup', 'ground resistance test'), 'an existing keyword-aware alt is not duplicated');
+$long_sentence = 'This carefully written technical sentence adds a precise explanation for engineers and laboratory teams.';
+$long_para = '<p>' . trim(str_repeat($long_sentence . ' ', 8)) . '</p>';
+$split = LISUN_AI_Writer_RankMath_Aligner::split_long_paragraphs($long_para);
+preg_match_all('/<p\b[^>]*>([\s\S]*?)<\/p>/i', $split, $split_matches);
+$split_ok = count($split_matches[1]) > 1;
+foreach ($split_matches[1] as $part) {
+    if (count(preg_split('/\s+/u', trim(wp_strip_all_tags($part)), -1, PREG_SPLIT_NO_EMPTY)) > 120) $split_ok = false;
+}
+assert_true($split_ok && LISUN_AI_Writer_RankMath_Aligner::plain_text($split) === LISUN_AI_Writer_RankMath_Aligner::plain_text($long_para), 'a paragraph over 120 words is split only at sentence boundaries with its wording unchanged');
+$inline_long = '<p><strong>' . trim(str_repeat('alpha ', 60)) . '. ' . trim(str_repeat('beta ', 60)) . '.</strong></p>';
+assert_same($inline_long, LISUN_AI_Writer_RankMath_Aligner::split_long_paragraphs($inline_long), 'long paragraphs containing inline markup are kept intact instead of splitting tags across paragraph boundaries');
+$toc_input = '<h2 class="lisun-ai-heading">Abstract</h2><p>Abstract text.</p><h2 class="lisun-ai-heading">1. Introduction</h2><p>Intro text.</p><h3 class="lisun-ai-heading">Background</h3><p>Background text.</p><h2 class="lisun-ai-heading">2. Method</h2><p>Method text.</p><h2 class="lisun-ai-heading">Conclusion</h2><p>End.</p>';
+$enhanced_headings = LISUN_AI_Writer_RankMath_Aligner::enhance_body($toc_input, $primary_kw, 'en');
+assert_same($toc_input, $enhanced_headings, 'the body pass never injects a second TOC or rewrites headings when no paragraph is overlong');
+$existing_toc = '<div class="ez-toc-container"><nav><ul><li><a href="#intro">Intro</a></li></ul></nav></div><h2>Intro</h2><p>Text.</p>';
+assert_same($existing_toc, LISUN_AI_Writer_RankMath_Aligner::enhance_body($existing_toc, $primary_kw, 'en'), 'the site-owned Easy Table of Contents markup is left untouched');
+$aligner_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-rankmath-aligner.php');
+$seo_generator_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-seo-generator.php');
+assert_true(strpos($aligner_src, 'function add_toc') === false && strpos($aligner_src, 'wp-block-rank-math-toc-block') === false && strpos($aligner_src, 'PARAGRAPH_SOFT_MAX = 105') !== false && strpos($seo_generator_src, 'normalize_metadata(') !== false && strpos($seo_generator_src, 'rank_math_focus_keyword') !== false, 'the generation path stores normalized metadata and Rank Math-specific keywords but never generates a competing TOC');
+assert_true(strpos($generator_src, 'product_image_html($product, $keyword, $language)') !== false && strpos($generator_src, 'supporting_images_html($product, $keyword, $language)') === false && strpos($media_php, 'alt_with_keyword') !== false, 'the renderer inserts exactly one language-aware product image and never a multi-image gallery');
+$house_html = '<p>Intro</p><img src="model.jpg"><table><tr><td>First real table</td></tr></table><p>Body</p><table><tr><td>Second table</td></tr></table><table><tr><td>Third table</td></tr></table>';
+$house_clean = LISUN_AI_Writer_RankMath_Aligner::enforce_house_structure($house_html);
+assert_true(strpos($house_clean, '<img') === false && substr_count($house_clean, '<table') === 1 && strpos($house_clean, 'First real table') !== false && strpos($house_clean, 'Second table') === false, 'model-written images are discarded and at most one table survives the deterministic house-structure pass');
+$table_free = '<h2 class="lisun-ai-heading">摘要</h2><p>内容。</p><h2 class="lisun-ai-heading">结论</h2><p>结尾。</p>';
+$table_added = LISUN_AI_Writer_RankMath_Aligner::ensure_required_table($table_free, array(array('text' => '关键事实一'), array('text' => '关键事实二')), 'zh');
+assert_true(substr_count($table_added, '<table') === 1 && strpos($table_added, '核心要点') !== false && strpos($table_added, '关键事实一') !== false && strpos($table_added, '关键事实二') !== false && strpos($table_added, '<table') < strpos($table_added, '结论'), 'a table-free response gets exactly one program-built key-points table from its own validated claims before the conclusion');
+$table_from_article = LISUN_AI_Writer_RankMath_Aligner::ensure_required_table('<h2 class="lisun-ai-heading">摘要</h2><p>这款EMI接收机覆盖9kHz至3GHz频段，用于电磁兼容传导发射测量。</p><h2 class="lisun-ai-heading">结论</h2><p>设备适合电磁兼容实验室开展标准化测试，并保留完整测量记录。</p>', array(), 'zh');
+assert_true(substr_count($table_from_article, '<table') === 1 && strpos($table_from_article, '9kHz至3GHz') !== false && strpos($table_from_article, '标准化测试') !== false && strpos($table_from_article, '气流') === false && strpos($table_from_article, '样品布置') === false, 'with no claims the fallback table only summarizes actual validated article sentences and invents no chamber-specific advice');
+$tiny_article = '<p>短句。</p>';
+assert_same($tiny_article, LISUN_AI_Writer_RankMath_Aligner::ensure_required_table($tiny_article, array(), 'zh'), 'no invented fallback table is added when the article has no evidence-bearing sentences to summarize');
+$one_table = '<p>Lead</p><table><tr><td>Model-written evidence table</td></tr></table><h2 class="lisun-ai-heading">Conclusion</h2>';
+assert_same($one_table, LISUN_AI_Writer_RankMath_Aligner::ensure_required_table($one_table, array(array('text' => 'Fallback')), 'en'), 'an existing evidence-grounded model table is preserved and no duplicate table is appended');
+assert_true(strpos($generator_src, 'FIXED HOUSE STRUCTURE (hard limits)') !== false && strpos($generator_src, 'exactly ONE body image') !== false && strpos($generator_src, 'exactly TWO in-text internal links') !== false && strpos($generator_src, '内容参考力汕官网既有技术应用文章') !== false, 'every researched article receives the one-image/one-video/one-table/two-keyword-links house structure and production-reference style rules');
+assert_true(strpos($gen_quality_src, 'EXACTLY ONE table is MANDATORY') !== false && strpos($gen_quality_src, 'ensure_required_table') !== false, 'the prompt mandates one useful table and the generator deterministically fills a missing table');
+assert_true(strpos($gen_quality_src, 'HARD LENGTH GATE') !== false && strpos($gen_quality_src, '【硬性篇幅门槛】') !== false && strpos($gen_quality_src, '必须至少 {$word_min}、目标 {$word_max}') !== false && strpos($gen_quality_src, 'LENGTH RETRY') !== false, 'the generator explicitly enforces the configured minimum, gives Chinese section budgets, and tells length retries exactly how much substantive content is still needed');
+$prompt_builder_php = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-prompt-builder.php');
+assert_true(strpos($prompt_builder_php, '<h2 class="lisun-ai-heading">摘要</h2>') !== false && strpos($prompt_builder_php, '<h2 class="lisun-ai-heading">1. 引言</h2>') !== false && strpos($prompt_builder_php, '不要把 App、Guide、Abstract、Introduction、Conclusion 等英文说明性词句混进中文正文') !== false, 'the Chinese writer prompt requires Chinese structural headings and forbids English explanatory boilerplate in Chinese output');
+assert_true(strpos($post_type, '::enhance_body($content, $focus_keyword, $language)') !== false && strpos($post_type, 'post_name') === false, 'new articles keep the readable TOC-enhanced body and defer slug/permalink generation to WordPress site settings');
+$job_service_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-job-service.php');
+$settings_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-settings.php');
+$admin_pages_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-admin-pages.php');
+assert_true(strpos($admin_pages_src, 'name="default_status"') !== false && strpos($admin_pages_src, 'value="publish"') !== false, 'publish mode is available in the settings UI');
+assert_true(strpos($job_service_src, "'post_status'  => \$settings->get_default_status()") !== false, 'new jobs freeze the configured publish mode at enqueue time');
+assert_true(strpos($job_service_src, 'publish_generated_article((int) $result[\'post_id\'], $job, $owner)') !== false && strpos($post_type, 'function publish_generated_article($post_id, $job, $lease_owner)') !== false, 'successful validated jobs publish with their live job and lease context');
+assert_true(strpos($post_type, "fresh_runtime();") !== false && strpos($post_type, "owns_lease(\$job_id, \$lease_owner)") !== false, 'direct publish rechecks worker runtime state and lease ownership under the admission lock');
+assert_true(strpos($settings_src, "get('default_status', 'draft') === 'publish'") !== false && strpos($settings_src, "=== 'publish' ? 'publish' : 'draft'") !== false, 'settings getter and sanitizer preserve both explicit draft and publish modes');
+$article_css_src = file_get_contents(LISUN_AI_WRITER_DIR . 'assets/css/article.css');
+$prompt_builder_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-prompt-builder.php');
+assert_true(strpos($article_css_src, '.lisun-ai-video iframe') !== false && strpos($article_css_src, 'float: none !important') !== false && strpos($article_css_src, 'overflow: hidden') !== false, 'embedded video clears the theme iframe float and its wrapper contains the full height');
+assert_true(strpos($admin_pages_src, 'name="custom_prompt_template"') !== false && strpos($admin_pages_src, 'built_in_system_prompt($settings->get_default_language())') !== false && strpos($admin_pages_src, 'id="system_prompt_zh"') === false && strpos($settings_src, "'system_prompt_zh'") === false, 'the existing custom Prompt field shows the built-in system instruction as its grey placeholder without extra settings');
+assert_true(strpos($prompt_builder_src, 'build_system_prompt($language' ) !== false && strpos($prompt_builder_src, 'get_custom_prompt_template()') !== false && strpos($prompt_builder_src, "['custom_template']") === false, 'a saved custom Prompt replaces the built-in system instruction instead of being appended to the user message');
+assert_true(strpos(file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-article-generator.php'), "build_system_prompt(\$language, \$product, \$keyword, \$options)") !== false && strpos(file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-article-generator.php'), "'custom_template' =>") === false, 'article generation sends the configured system instruction only through the system message');
+$article_row_template_src = file_get_contents(LISUN_AI_WRITER_DIR . 'templates/admin-page.php');
+$planner_source = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-content-planner.php');
+assert_true(strpos($article_row_template_src, '<textarea class="aiw-keyword"') !== false && strpos($article_row_template_src, 'implode("\n", $product_keywords') !== false && strpos($planner_source, 'available_keywords_for_products') !== false, 'article rows echo every available product keyword in an editable field');
 
 echo "\n{$tests} checks, {$failed} failed\n";
 exit($failed ? 1 : 0);

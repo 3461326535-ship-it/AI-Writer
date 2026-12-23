@@ -77,7 +77,7 @@ class LISUN_AI_Writer_Admin_Ajax {
 
         $result = LISUN_AI_Writer_Job_Service::enqueue_manual($pid, $lang, array(
             'force' => $force,
-            'keyword' => mb_substr($this->post_text('keyword'), 0, 100),
+            'keyword' => mb_substr($this->post_textarea('keyword'), 0, 4000),
         ));
         if (is_wp_error($result)) {
             wp_send_json_error(array(
@@ -86,13 +86,14 @@ class LISUN_AI_Writer_Admin_Ajax {
                 'data'    => $result->get_error_data(),
             ), $result->get_error_code() === 'already_generated' ? 409 : 400);
         }
+        $publish_mode = (new LISUN_AI_Writer_Settings())->get_default_status() === 'publish';
         wp_send_json_success(array(
             'job_id'   => (int) $result['job_id'],
             'status'   => $result['status'],
             'existing' => !empty($result['existing']),
             'message'  => !empty($result['existing'])
                 ? __('任务已在进行中。', 'lisun-ai-writer')
-                : __('已加入任务队列，完成后会生成待审草稿。', 'lisun-ai-writer'),
+                : ($publish_mode ? __('已加入任务队列，完成后会直接发布。', 'lisun-ai-writer') : __('已加入任务队列，完成后会生成待审草稿。', 'lisun-ai-writer')),
         ), 202);
     }
 
@@ -138,7 +139,7 @@ class LISUN_AI_Writer_Admin_Ajax {
         $result = $cron->trigger_now();
         $queued = 0;
         foreach ((array) $result as $item) {
-            if (($item['status'] ?? '') === 'queued') {
+            if (in_array($item['status'] ?? '', array('queued', 'retry_queued'), true)) {
                 $queued++;
             }
         }
@@ -148,7 +149,7 @@ class LISUN_AI_Writer_Admin_Ajax {
             'results'   => $result,
             'message'   => $queued > 0
                 ? sprintf(__('已入队 %d 个生成任务。', 'lisun-ai-writer'), $queued)
-                : __('当前没有到期分组或可入队产品。', 'lisun-ai-writer'),
+        : __('当前没有到期任务或可入队产品。', 'lisun-ai-writer'),
         ));
     }
 
@@ -241,6 +242,39 @@ class LISUN_AI_Writer_Admin_Ajax {
 
         $max_posts = (int) ($_POST['cron_max_posts'] ?? 0);
         if ($max_posts < 0) wp_send_json_error(array('message' => __('上限不能为负数。', 'lisun-ai-writer')), 400);
+        $schedule_time = array_key_exists('schedule_time', $_POST)
+            ? $this->post_text('schedule_time', '09:00')
+            : (string) ($group->schedule_time ?? '09:00');
+        if (!preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $schedule_time)) {
+            wp_send_json_error(array('message' => __('执行时间格式必须为 HH:MM。', 'lisun-ai-writer')), 400);
+        }
+        $schedule_weekday = array_key_exists('schedule_weekday', $_POST)
+            ? (int) $_POST['schedule_weekday']
+            : (int) ($group->schedule_weekday ?? 1);
+        if ($schedule_weekday < 1 || $schedule_weekday > 7) {
+            wp_send_json_error(array('message' => __('星期必须为周一到周日。', 'lisun-ai-writer')), 400);
+        }
+
+        $youtube_playlist = array_key_exists('youtube_playlist', $_POST) && is_scalar($_POST['youtube_playlist'])
+            ? trim(sanitize_text_field(wp_unslash((string) $_POST['youtube_playlist'])))
+            : (string) ($group->youtube_playlist ?? '');
+        if (strlen($youtube_playlist) > 500) {
+            wp_send_json_error(array('message' => __('YouTube playlist URL 或 ID 过长。', 'lisun-ai-writer')), 400);
+        }
+        if ($youtube_playlist !== '' && !preg_match('/^[A-Za-z0-9_-]{10,200}$/', $youtube_playlist)
+            && !filter_var($youtube_playlist, FILTER_VALIDATE_URL)) {
+            wp_send_json_error(array('message' => __('YouTube playlist 必须是有效 URL 或播放列表 ID。', 'lisun-ai-writer')), 400);
+        }
+
+        $image_mode = array_key_exists('image_source_mode', $_POST)
+            ? $this->post_text('image_source_mode', 'product')
+            : (string) ($group->image_source_mode ?? 'product');
+        if (!in_array($image_mode, array('product', 'wpmf_model'), true)) {
+            wp_send_json_error(array('message' => __('无效的图片取图方式。', 'lisun-ai-writer')), 400);
+        }
+        $image_fallback = array_key_exists('image_folder_fallback', $_POST)
+            ? (!empty($_POST['image_folder_fallback']) ? 1 : 0)
+            : (int) ($group->image_folder_fallback ?? 1);
 
         $ai_temp  = isset($_POST['ai_temperature']) && is_scalar($_POST['ai_temperature']) ? trim(wp_unslash($_POST['ai_temperature'])) : '';
         $ai_topp  = isset($_POST['ai_top_p']) && is_scalar($_POST['ai_top_p']) ? trim(wp_unslash($_POST['ai_top_p'])) : '';
@@ -271,17 +305,32 @@ class LISUN_AI_Writer_Admin_Ajax {
             'cron_enabled'   => $enabled,
             'cron_interval'  => $interval,
             'cron_max_posts' => $max_posts,
+            'schedule_time' => $schedule_time,
+            'schedule_weekday' => $schedule_weekday,
             'ai_temperature' => $ai_temp === null ? null : round($ai_temp, 2),
             'ai_top_p'        => $ai_topp === null ? null : round($ai_topp, 2),
             'ai_provider'     => $ai_prov,
             'ai_model'        => $ai_model,
+            'youtube_playlist' => $youtube_playlist,
+            'image_source_mode' => $image_mode,
+            'image_folder_fallback' => $image_fallback,
         ));
 
         if (!$ok) {
             wp_send_json_error(array('message' => __('保存失败，请检查数据库表。', 'lisun-ai-writer')));
         }
 
-        wp_send_json_success(array('msg' => $enabled ? __('调度已启用', 'lisun-ai-writer') : __('调度已暂停', 'lisun-ai-writer')));
+        $next_display = '';
+        if ($enabled) {
+            $fresh_group = LISUN_AI_Writer_Product_Group::get($gid);
+            if ($fresh_group) {
+                $next_display = (string) (new LISUN_AI_Writer_Group_Scheduler())->get_next_run_display((array) $fresh_group);
+            }
+        }
+        $message = $enabled
+            ? ($next_display !== '' ? sprintf(__('下次自动生成：%s', 'lisun-ai-writer'), $next_display) : __('自动运行已开启', 'lisun-ai-writer'))
+            : __('自动运行已暂停', 'lisun-ai-writer');
+        wp_send_json_success(array('msg' => $message, 'next_run' => $next_display));
     }
 
     public function ajax_save_product_keywords() {
@@ -512,6 +561,27 @@ class LISUN_AI_Writer_Admin_Ajax {
         wp_send_json_success(array('fallback_video' => $vid));
     }
 
+    public function ajax_save_product_youtube_playlist() {
+        $this->require_generate();
+        $pid = (int) ($_POST['product_id'] ?? 0);
+        $this->require_product_access($pid);
+        $playlist = trim(sanitize_text_field(wp_unslash((string) ($_POST['youtube_playlist'] ?? ''))));
+        if (strlen($playlist) > 500) wp_send_json_error(array('message' => __('播放列表地址过长。', 'lisun-ai-writer')), 400);
+        if ($playlist !== '' && !preg_match('/^[A-Za-z0-9_-]{10,200}$/', $playlist) && !filter_var($playlist, FILTER_VALIDATE_URL)) {
+            wp_send_json_error(array('message' => __('请输入有效的 YouTube 播放列表 URL 或 ID。', 'lisun-ai-writer')), 400);
+        }
+        if ($playlist !== '') update_post_meta($pid, '_lisun_ai_youtube_playlist', $playlist);
+        else delete_post_meta($pid, '_lisun_ai_youtube_playlist');
+        wp_send_json_success(array('youtube_playlist' => $playlist));
+    }
+
+    public function ajax_get_product_youtube_playlist() {
+        $this->require_generate();
+        $pid = (int) ($_POST['product_id'] ?? 0);
+        $this->require_product_access($pid);
+        wp_send_json_success(array('youtube_playlist' => (string) get_post_meta($pid, '_lisun_ai_youtube_playlist', true)));
+    }
+
     // ==================== 分组导入/导出 ====================
 
     public function ajax_export_group() {
@@ -547,6 +617,9 @@ class LISUN_AI_Writer_Admin_Ajax {
                 'ai_model'       => $group->ai_model ?? '',
                 'ai_temperature' => $group->ai_temperature,
                 'ai_top_p'       => $group->ai_top_p,
+                'youtube_playlist' => $group->youtube_playlist ?? '',
+                'image_source_mode' => $group->image_source_mode ?? 'product',
+                'image_folder_fallback' => isset($group->image_folder_fallback) ? (int) $group->image_folder_fallback : 1,
             ),
             'products' => $products,
         );
@@ -599,6 +672,24 @@ class LISUN_AI_Writer_Admin_Ajax {
                 if ($value < 0 || $value > $max) wp_send_json_error(array('message' => __('JSON 中的 AI 参数超出允许范围。', 'lisun-ai-writer')), 400);
                 $update_data[$field] = $value;
             }
+        }
+
+        if (isset($group_data['youtube_playlist']) && is_scalar($group_data['youtube_playlist'])) {
+            $playlist = trim(sanitize_text_field((string) $group_data['youtube_playlist']));
+            if (strlen($playlist) > 500) {
+                wp_send_json_error(array('message' => __('JSON 中的 YouTube playlist URL 或 ID 过长。', 'lisun-ai-writer')), 400);
+            }
+            $update_data['youtube_playlist'] = $playlist;
+        }
+        if (isset($group_data['image_source_mode'])) {
+            $mode = sanitize_key((string) $group_data['image_source_mode']);
+            if (!in_array($mode, array('product', 'wpmf_model'), true)) {
+                wp_send_json_error(array('message' => __('JSON 中的图片取图方式无效。', 'lisun-ai-writer')), 400);
+            }
+            $update_data['image_source_mode'] = $mode;
+        }
+        if (array_key_exists('image_folder_fallback', $group_data)) {
+            $update_data['image_folder_fallback'] = empty($group_data['image_folder_fallback']) ? 0 : 1;
         }
 
         // 创建分组
@@ -688,6 +779,21 @@ class LISUN_AI_Writer_Admin_Ajax {
             $data = $result->get_error_data();
             $cycle_no = is_array($data) ? (int) ($data['cycle_no'] ?? 0) : 0;
             wp_send_json_error(array('message' => $result->get_error_message(), 'code' => $result->get_error_code(), 'cycle_no' => $cycle_no), 400);
+        }
+        wp_send_json_success($result);
+    }
+
+    public function ajax_run_group_now() {
+        $this->require_manage();
+        $this->require_tables();
+        $gid = (int) ($_POST['group_id'] ?? 0);
+        $result = LISUN_AI_Writer_Job_Service::run_group_once($gid, get_current_user_id());
+        if (is_wp_error($result)) {
+            if ($result->get_error_code() === 'group_job_active') {
+                $data = $result->get_error_data();
+                wp_send_json_success(array('message' => $result->get_error_message(), 'existing' => true, 'jobs' => is_array($data) ? ($data['jobs'] ?? array()) : array()));
+            }
+            wp_send_json_error(array('message' => $result->get_error_message(), 'code' => $result->get_error_code()), 400);
         }
         wp_send_json_success($result);
     }

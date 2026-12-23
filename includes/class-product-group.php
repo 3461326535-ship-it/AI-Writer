@@ -172,6 +172,15 @@ class LISUN_AI_Writer_Product_Group {
         if (isset($data['cron_max_posts'])) {
             $update_data['cron_max_posts'] = (int) $data['cron_max_posts'];
         }
+        if (isset($data['schedule_time'])) {
+            $time = trim((string) $data['schedule_time']);
+            if (preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $time)) {
+                $update_data['schedule_time'] = $time;
+            }
+        }
+        if (isset($data['schedule_weekday'])) {
+            $update_data['schedule_weekday'] = max(1, min(7, (int) $data['schedule_weekday']));
+        }
         if (isset($data['cycle_no'])) {
             $update_data['cycle_no'] = max(1, (int) $data['cycle_no']);
         }
@@ -196,6 +205,16 @@ class LISUN_AI_Writer_Product_Group {
         if (isset($data['ai_top_p'])) {
             $val = $data['ai_top_p'];
             $update_data['ai_top_p'] = ($val === '' || $val === null) ? null : round((float) $val, 2);
+        }
+        if (isset($data['youtube_playlist'])) {
+            $update_data['youtube_playlist'] = substr(sanitize_text_field((string) $data['youtube_playlist']), 0, 500);
+        }
+        if (isset($data['image_source_mode'])) {
+            $update_data['image_source_mode'] = in_array($data['image_source_mode'], array('product', 'wpmf_model'), true)
+                ? $data['image_source_mode'] : 'product';
+        }
+        if (array_key_exists('image_folder_fallback', $data)) {
+            $update_data['image_folder_fallback'] = empty($data['image_folder_fallback']) ? 0 : 1;
         }
 
         if (empty($update_data)) {

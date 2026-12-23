@@ -83,6 +83,7 @@ class LISUN_AI_Writer_Job_Service {
             'temperature'  => $temperature,
             'top_p'        => $top_p,
             'cycle_no'     => max(1, (int) $cycle_no),
+            'post_status'  => $settings->get_default_status(),
         );
     }
 
@@ -152,11 +153,21 @@ class LISUN_AI_Writer_Job_Service {
         if (is_wp_error($config)) {
             return $config;
         }
-        // This override belongs only to the job snapshot, never product metadata.
+        // The editable row can contain the product's full keyword list. Pick
+        // one deterministic target from it; this never edits or consumes stock.
         $override = trim((string) ($args['keyword'] ?? ''));
-        $keyword = $override !== '' ? $override : self::keyword_helper()->select_target_keyword((int) $product_id, array(
+        $candidates = array();
+        if ($override !== '') {
+            foreach ((array) preg_split('/[\r\n,，]+/u', $override, -1, PREG_SPLIT_NO_EMPTY) as $candidate) {
+                $candidate = mb_substr(trim((string) $candidate), 0, 240);
+                if ($candidate !== '') $candidates[] = $candidate;
+            }
+            $candidates = array_values(array_unique($candidates));
+        }
+        $keyword = self::keyword_helper()->select_target_keyword((int) $product_id, array(
             'language' => $language,
             'cycle_no' => $cycle_no,
+            'candidate_keywords' => $candidates,
         ));
         $config['target_keyword'] = $keyword;
 
@@ -191,7 +202,7 @@ class LISUN_AI_Writer_Job_Service {
      *
      * @return array|WP_Error|null Null means no job is currently available.
      */
-    public static function enqueue_next_for_group($group, $language = '', $requested_by = 0) {
+    public static function enqueue_next_for_group($group, $language = '', $requested_by = 0, $ignore_schedule = false) {
         $settings = new LISUN_AI_Writer_Settings();
         if (!$settings->get('worker_enabled', true)) {
             return new WP_Error('worker_disabled', __('生成 worker 已暂停。', 'lisun-ai-writer'));
@@ -214,11 +225,17 @@ class LISUN_AI_Writer_Job_Service {
         $group = (array) $fresh_group;
         $language = sanitize_key($language ?: $settings->get_default_language());
         $cycle_no = max(1, (int) ($group['cycle_no'] ?? 1));
-        if (!empty($group['cycle_completed_at_utc'])) {
-            return null;
-        }
         $scheduler = new LISUN_AI_Writer_Group_Scheduler();
-        if (!$scheduler->is_group_due($group)) {
+        if (!empty($group['cycle_completed_at_utc'])) {
+            return $ignore_schedule
+                ? new WP_Error('group_cycle_completed', __('本组已完成当前轮次，请先点击「开始下一轮」再立即运行。', 'lisun-ai-writer'))
+                : null;
+        }
+        if ($ignore_schedule) {
+            if ($scheduler->is_max_posts_reached($group)) {
+                return new WP_Error('group_max_posts', __('本组已达到篇数上限，未入队。', 'lisun-ai-writer'));
+            }
+        } elseif (!$scheduler->is_group_due($group)) {
             return null;
         }
 
@@ -283,6 +300,31 @@ class LISUN_AI_Writer_Job_Service {
             ));
         }
         $config['group_id'] = $group_id;
+        if ($ignore_schedule) {
+            // Explicit run-now may prepare a saved research workflow even when
+            // the recurring schedule is paused. Publication still checks the
+            // live schedule and authorization independently in finish().
+            $config['manual_run_once'] = true;
+        }
+        try {
+            $config['media_selection'] = LISUN_AI_Writer_Media_Pool::select_for_group($group, $product);
+            LISUN_AI_Writer_Logger::info('Group media pool selection frozen for job.', array(
+                'group_id' => $group_id,
+                'product_id' => (int) $product['id'],
+                'image_source' => $config['media_selection']['image']['source'] ?? 'product',
+                'image_fallback_reason' => $config['media_selection']['image']['fallback_reason'] ?? '',
+                'video_source' => $config['media_selection']['video']['source'] ?? 'product',
+                'video_fallback_reason' => $config['media_selection']['video']['fallback_reason'] ?? '',
+            ));
+        } catch (Throwable $media_error) {
+            // Media selection must never block article generation. Without a
+            // snapshot the generator keeps the product's existing media.
+            LISUN_AI_Writer_Logger::warning('Group media pool selection failed; product media kept.', array(
+                'group_id' => $group_id,
+                'product_id' => (int) $product['id'],
+                'error' => get_class($media_error),
+            ));
+        }
 
         $result = LISUN_AI_Writer_Job_Repository::enqueue(array(
             'group_id'     => $group_id,
@@ -318,6 +360,55 @@ class LISUN_AI_Writer_Job_Service {
         } finally {
             LISUN_AI_Writer_Admission_Lock::release();
         }
+    }
+
+    /**
+     * Explicit operator action: enqueue the next eligible product for one
+     * group even when its schedule is paused or its interval is not due yet.
+     * This does not enable or change the schedule and still respects the
+     * worker kill switch, budgets, group limits, and the saved workflow's
+     * publishing safeguards.
+     *
+     * @return array|WP_Error
+     */
+    public static function run_group_once($group_id, $requested_by = 0) {
+        $group = LISUN_AI_Writer_Product_Group::get((int) $group_id);
+        if (!$group) {
+            return new WP_Error('invalid_group', __('分组不存在。', 'lisun-ai-writer'));
+        }
+        $result = self::enqueue_next_for_group($group, '', $requested_by, true);
+        if (is_wp_error($result)) {
+            return $result;
+        }
+        if (!is_array($result) || empty($result['job_id'])) {
+            $fresh = LISUN_AI_Writer_Product_Group::get((int) $group_id);
+            $active = LISUN_AI_Writer_Job_Repository::active_jobs_for_group((int) $group_id);
+            if (!empty($active)) {
+                $labels = array('queued' => __('排队中', 'lisun-ai-writer'), 'running' => __('生成中', 'lisun-ai-writer'), 'retry_wait' => __('等待重试', 'lisun-ai-writer'), 'failed' => __('失败待处理', 'lisun-ai-writer'));
+                $parts = array();
+                foreach ($active as $job) {
+                    $status = (string) ($job['status'] ?? '');
+                    $parts[] = '#' . (int) $job['id'] . '（' . ($labels[$status] ?? $status) . '）';
+                }
+                return new WP_Error('group_job_active', sprintf(__('本组已有进行中的任务 %s，未重复入队。它正在排队或生成中，请等任务完成后再运行，不需要另开一轮。', 'lisun-ai-writer'), implode('、', $parts)), array('jobs' => $active));
+            }
+            if ($fresh && !empty($fresh->cycle_completed_at_utc)) {
+                return new WP_Error('group_no_remaining', __('本组当前轮已没有剩余可处理产品，并已标记本轮完成。若要再用同一批产品生成下一篇，请先点「开始下一轮」，再点「立即运行一次」。', 'lisun-ai-writer'));
+            }
+            if ($fresh && (int) $fresh->cycle_no > (int) $group->cycle_no) {
+                return new WP_Error('group_cycle_advanced', __('本轮没有剩余产品，分组已按设置进入下一轮；请再点一次「立即运行一次」。', 'lisun-ai-writer'));
+            }
+            return new WP_Error('group_run_unavailable', __('本次没有新增任务；请稍后重试。若仍无任务，请查看任务队列和日志。', 'lisun-ai-writer'));
+        }
+        $job_id = (int) $result['job_id'];
+        if (!empty($result['existing'])) {
+            $result['message'] = sprintf(__('该组已有进行中的任务 #%d，未重复入队。', 'lisun-ai-writer'), $job_id);
+        } else {
+            $product_id = (int) ($result['product_id'] ?? 0);
+            $result['message'] = sprintf(__('已为「%1$s」入队一次立即运行：产品「%2$s」，任务 #%3$d。稍后可在任务队列查看状态。', 'lisun-ai-writer'), $group->name, get_the_title($product_id), $job_id);
+        }
+        $result['run_once'] = true;
+        return $result;
     }
 
     /**
@@ -456,7 +547,9 @@ class LISUN_AI_Writer_Job_Service {
         }
         $post_status = 'draft';
         try {
-            $published = !empty($config['topic_workflow']) ? LISUN_AI_Writer_Scheduled_Topics::published_checkpoint($job) : 0;
+            $published = !empty($config['topic_workflow'])
+                ? LISUN_AI_Writer_Scheduled_Topics::published_checkpoint($job)
+                : LISUN_AI_Writer_Post_Type::published_generated_checkpoint($job);
             $prepared = !empty($config['topic_workflow']) && !$published
                 ? LISUN_AI_Writer_Scheduled_Topics::prepare($job, $owner, $config) : $config;
         } catch (Throwable $ignored) {
@@ -486,9 +579,19 @@ class LISUN_AI_Writer_Job_Service {
                 $result = $prepared;
             } else {
                 $result = $generator->generate((int) $job->product_id, $job->language, 'draft', $generated_by, $options);
-                if (!is_wp_error($result) && !empty($result['post_id']) && !empty($config['topic_workflow'])) {
-                    $post_status = LISUN_AI_Writer_Scheduled_Topics::finish($job, $owner, $config, (int) $result['post_id']);
-                    if (is_wp_error($post_status)) $result = $post_status;
+                if (!is_wp_error($result) && !empty($result['post_id'])) {
+                    if (!empty($config['topic_workflow'])) {
+                        $post_status = LISUN_AI_Writer_Scheduled_Topics::finish($job, $owner, $config, (int) $result['post_id']);
+                        if (is_wp_error($post_status)) $result = $post_status;
+                    } elseif (($config['post_status'] ?? 'draft') === 'publish') {
+                        $published_status = LISUN_AI_Writer_Post_Type::publish_generated_article((int) $result['post_id'], $job, $owner);
+                        if (is_wp_error($published_status)) $result = $published_status;
+                        elseif ($published_status === 'publish') {
+                            $post_status = 'publish';
+                            $result['status'] = 'publish';
+                            $result['view_url'] = get_permalink((int) $result['post_id']);
+                        }
+                    }
                 }
             }
         } catch (Throwable $e) {
@@ -537,12 +640,23 @@ class LISUN_AI_Writer_Job_Service {
                 );
                 if ($new_status === LISUN_AI_Writer_Job_Repository::STATUS_RETRY) {
                     self::schedule_worker($delay);
+                } elseif ($new_status === LISUN_AI_Writer_Job_Repository::STATUS_FAILED && class_exists('LISUN_AI_Writer_Inventory_Planner')) {
+                    // The attempt budget was exhausted; release stock and the
+                    // product's active slot just like any other terminal fail.
+                    LISUN_AI_Writer_Inventory_Planner::release_job($job, 'failed');
                 }
                 self::schedule_follow_up();
                 return array('status' => $new_status ?: 'lease_lost', 'job_id' => $job_id, 'error' => $message, 'error_code' => $code);
             }
 
-            LISUN_AI_Writer_Job_Repository::mark_failed($job_id, $owner, $code, $message);
+            $marked_failed = LISUN_AI_Writer_Job_Repository::mark_failed($job_id, $owner, $code, $message);
+            if (!$marked_failed) {
+                LISUN_AI_Writer_Logger::warning('失败状态写入被拒绝：租约已失效，保留库存和槽位供当前 Worker 处理。', array('job_id' => $job_id));
+                return array('status' => 'lease_lost', 'job_id' => $job_id, 'error' => $message, 'error_code' => $code);
+            }
+            if (class_exists('LISUN_AI_Writer_Inventory_Planner')) {
+                LISUN_AI_Writer_Inventory_Planner::release_job($job, 'failed');
+            }
             LISUN_AI_Writer_Logger::error(
                 "生成任务永久失败: {$message}",
                 array('job_id' => $job_id, 'product_id' => (int) $job->product_id, 'error_code' => $code)
@@ -561,7 +675,13 @@ class LISUN_AI_Writer_Job_Service {
         }
         if ($marked && $post_status === 'publish') {
             update_post_meta($post_id, '_lisun_review_status', 'published');
-            LISUN_AI_Writer_Logger::info('定时任务已自动发布。', array('job_id' => $job_id, 'post_id' => $post_id));
+            LISUN_AI_Writer_Logger::info('生成任务已按配置直接发布。', array('job_id' => $job_id, 'post_id' => $post_id));
+        }
+        if ($marked) {
+            if (class_exists('LISUN_AI_Writer_Inventory_Planner')) {
+                LISUN_AI_Writer_Inventory_Planner::on_job_succeeded($job, $post_id);
+            }
+            self::maybe_complete_group_cycle_after_success($job);
         }
         self::schedule_follow_up();
         return array('status' => $marked ? LISUN_AI_Writer_Job_Repository::STATUS_SUCCEEDED : 'lease_lost',
@@ -571,6 +691,59 @@ class LISUN_AI_Writer_Job_Service {
     private static function schedule_follow_up() {
         if (LISUN_AI_Writer_Job_Repository::has_runnable()) {
             self::schedule_worker(0);
+        }
+    }
+
+    /**
+     * A paused group is never visited by the due-date scheduler, so after its
+     * last successful explicit run the UI could stay "in progress" forever.
+     * Mark that cycle complete as soon as the final product succeeds and no
+     * other job still reserves a product. This only updates cycle bookkeeping;
+     * it never enables the schedule or starts another job.
+     */
+    private static function maybe_complete_group_cycle_after_success($job) {
+        $group_id = (int) ($job->group_id ?? 0);
+        $cycle_no = (int) ($job->cycle_no ?? 0);
+        $language = (string) ($job->language ?? '');
+        $snapshot = json_decode((string) ($job->config_snapshot ?? ''), true);
+        if (empty($snapshot['manual_run_once'])) {
+            return;
+        }
+        if ($group_id <= 0 || $cycle_no <= 0 || !is_callable(array('LISUN_AI_Writer_Product_Group', 'update'))) {
+            return;
+        }
+        try {
+            if (LISUN_AI_Writer_Job_Repository::has_active_for_group($group_id, $language)) {
+                return;
+            }
+            $group = LISUN_AI_Writer_Product_Group::get($group_id);
+            if (!$group || (int) ($group->cycle_no ?? 0) !== $cycle_no || !empty($group->cycle_completed_at_utc)) {
+                return;
+            }
+            // Enabled recurring groups go through the scheduler. In particular
+            // auto_restart_after_complete must stay reachable: marking them
+            // completed here would make is_group_due() skip them forever.
+            // This bookkeeping is only for an explicit run on a paused group.
+            if (!empty($group->cron_enabled)) {
+                return;
+            }
+            $fetcher = new LISUN_AI_Writer_Product_Fetcher();
+            if (!is_callable(array($fetcher, 'get_next_unprocessed_product_in_group'))) {
+                return;
+            }
+            $next = $fetcher->get_next_unprocessed_product_in_group($group_id, $language, $cycle_no);
+            if (!empty($next)) {
+                return;
+            }
+            $now = LISUN_AI_Writer_Job_Repository::utc_now();
+            if (LISUN_AI_Writer_Product_Group::update($group_id, array(
+                'cycle_completed_at_utc' => $now,
+                'last_scheduled_at_utc' => $now,
+            ))) {
+                LISUN_AI_Writer_Logger::info("分组 {$group_id} 第 {$cycle_no} 轮已全部完成，自动调度停止", array('group_id' => $group_id));
+            }
+        } catch (Throwable $ignored) {
+            // Bookkeeping must not turn a successfully written article into a failure.
         }
     }
 

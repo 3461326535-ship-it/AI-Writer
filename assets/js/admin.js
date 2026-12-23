@@ -10,6 +10,21 @@ jQuery(document).ready(function ($) {
     var ajaxUrl = (typeof ajaxurl !== 'undefined') ? ajaxurl : (window.LISUN_AI_Writer && window.LISUN_AI_Writer.ajax_url) || '';
     var ajaxNonce = (window.LISUN_AI_Writer && window.LISUN_AI_Writer.nonce) || '';
     var i18n = window.LISUN_AI_Writer && window.LISUN_AI_Writer.i18n ? window.LISUN_AI_Writer.i18n : {};
+    var AIW_UI_ICONS = {
+        view: '<svg class="lisun-ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12Z"/><circle cx="12" cy="12" r="3"/></svg>',
+        edit: '<svg class="lisun-ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>',
+        close: '<svg class="lisun-ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>',
+        plus: '<svg class="lisun-ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
+        check: '<svg class="lisun-ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><polyline points="20 6 9 17 4 12"/></svg>'
+    };
+    function aiwIcon(name) { return AIW_UI_ICONS[name] || ''; }
+    function autosizeKeyword(el) {
+        if (!el || el.tagName !== 'TEXTAREA') return;
+        el.style.height = 'auto';
+        el.style.height = Math.max(32, el.scrollHeight + 2) + 'px';
+    }
+    $('.aiw-keyword').each(function() { autosizeKeyword(this); });
+    $(document).on('input', '.aiw-keyword', function() { autosizeKeyword(this); });
 
     $('.aiw-workflow select').on('change', function () {
         var publishing = this.value === 'web_publish';
@@ -29,14 +44,14 @@ jQuery(document).ready(function ($) {
         var force = false;
 
         if (already) {
-            if (!confirm(i18n.confirm_regenerate || '该产品此语言已经生成过文章。仍要新建一篇草稿吗？')) return;
+            if (!confirm(i18n.confirm_regenerate || '该产品此语言已经生成过文章。仍要再生成一篇吗？')) return;
             force = true;
         } else if (!confirm(i18n.confirm_generate || 'Generate article?')) {
             return;
         }
 
         function sendGenerate(sendForce) {
-            $btn.addClass('generating').find('.dashicons').addClass('spin');
+            $btn.addClass('generating').find('.lisun-gen-icon').addClass('spin');
             $btn.prop('disabled', true);
             $result.removeClass('success error').html('<em>' + (i18n.queued || 'Queued...') + '</em>');
 
@@ -52,7 +67,7 @@ jQuery(document).ready(function ($) {
                 success: function (resp) {
                     if (resp.success && resp.data.existing && keyword) {
                         $result.addClass('error').text(i18n.existing_keyword);
-                        $btn.removeClass('generating').prop('disabled', false).find('.dashicons').removeClass('spin');
+                        $btn.removeClass('generating').prop('disabled', false).find('.lisun-gen-icon').removeClass('spin');
                         return;
                     }
                     if (resp.success) {
@@ -60,21 +75,21 @@ jQuery(document).ready(function ($) {
                         pollJob(resp.data.job_id, productId, $result, $btn, 0, language);
                     } else {
                         $result.addClass('error').text((i18n.error || 'Error: ') + (resp.data && resp.data.message || ''));
-                        $btn.removeClass('generating').find('.dashicons').removeClass('spin');
+                        $btn.removeClass('generating').find('.lisun-gen-icon').removeClass('spin');
                         $btn.prop('disabled', false);
                     }
                 },
                 error: function (xhr) {
                     var payload = xhr.responseJSON && xhr.responseJSON.data ? xhr.responseJSON.data : {};
                     if (payload.code === 'already_generated' && !sendForce) {
-                        if (confirm(i18n.confirm_regenerate || '该产品此语言已经生成过文章。仍要新建一篇草稿吗？')) {
+                if (confirm(i18n.confirm_regenerate || '该产品此语言已经生成过文章。仍要再生成一篇吗？')) {
                             sendGenerate(true);
                             return;
                         }
                     }
                     var msg = payload.message ? payload.message : (i18n.network_error || 'Network error');
                     $result.addClass('error').text((i18n.error || 'Error: ') + msg);
-                    $btn.removeClass('generating').find('.dashicons').removeClass('spin');
+                    $btn.removeClass('generating').find('.lisun-gen-icon').removeClass('spin');
                     $btn.prop('disabled', false);
                 }
             });
@@ -86,7 +101,7 @@ jQuery(document).ready(function ($) {
     function pollJob(jobId, productId, $result, $btn, attempts, language) {
         if (!jobId) {
             $result.addClass('error').text(i18n.job_missing || 'Missing job id');
-            $btn.removeClass('generating').find('.dashicons').removeClass('spin');
+            $btn.removeClass('generating').find('.lisun-gen-icon').removeClass('spin');
             $btn.prop('disabled', false);
             return;
         }
@@ -98,7 +113,7 @@ jQuery(document).ready(function ($) {
             success: function (resp) {
                 if (!resp.success) {
                     $result.addClass('error').text((resp.data && resp.data.message) || (i18n.error || 'Error'));
-                    $btn.removeClass('generating').find('.dashicons').removeClass('spin');
+                    $btn.removeClass('generating').find('.lisun-gen-icon').removeClass('spin');
                     $btn.prop('disabled', false);
                     return;
                 }
@@ -117,11 +132,11 @@ jQuery(document).ready(function ($) {
                             window.LISUN_PROCESSED_IDS.push(Number(productId));
                         }
                     }
-                    $btn.removeClass('generating').find('.dashicons').removeClass('spin');
+                    $btn.removeClass('generating').find('.lisun-gen-icon').removeClass('spin');
                     $btn.prop('disabled', false);
                 } else if (d.status === 'failed' || d.status === 'cancelled') {
                     $result.addClass('error').text((i18n.error || 'Error: ') + (d.last_error || d.status));
-                    $btn.removeClass('generating').find('.dashicons').removeClass('spin');
+                    $btn.removeClass('generating').find('.lisun-gen-icon').removeClass('spin');
                     $btn.prop('disabled', false);
                 } else {
                     var label = d.status === 'retry_wait' ? (i18n.retrying || 'Retry scheduled...') : (i18n.queued || 'Queued...');
@@ -134,7 +149,7 @@ jQuery(document).ready(function ($) {
                     setTimeout(function () { pollJob(jobId, productId, $result, $btn, attempts + 1, language); }, 4000);
                 } else {
                     $result.addClass('error').text(i18n.network_error || 'Network error');
-                    $btn.removeClass('generating').find('.dashicons').removeClass('spin');
+                    $btn.removeClass('generating').find('.lisun-gen-icon').removeClass('spin');
                     $btn.prop('disabled', false);
                 }
             }
@@ -182,7 +197,8 @@ jQuery(document).ready(function ($) {
     // ==================== 手动 Cron ====================
     $('#lisun-cron-trigger').on('click', function () {
         var $btn = $(this), $res = $('#lisun-cron-result');
-        $btn.prop('disabled',true).text('Running...');
+        var originalText = $btn.text();
+        $btn.prop('disabled',true).text('检查中...');
         $.ajax({
             url: ajaxUrl, type: 'POST', dataType: 'json',
             data: { action:'lisun_cron_trigger', nonce: ajaxNonce },
@@ -195,53 +211,13 @@ jQuery(document).ready(function ($) {
                 }
             },
             error: function () { $res.css('color','#d63638').text('✗ Network error'); },
-            complete: function () { $btn.prop('disabled',false).text('Run Now'); }
+            complete: function () { $btn.prop('disabled',false).text(originalText); }
         });
     });
 
     // ==================== 日志详情展开 ====================
     $('.lisun-toggle-context').on('click', function () {
         $(this).next('.lisun-log-context').slideToggle();
-    });
-
-    // ==================== 产品级关键词 ====================
-    $(document).on('click', '.lisun-toggle-kw', function () {
-        var pid = $(this).data('product-id');
-        var $panel = $('#kw-panel-' + pid);
-        var $input = $('#kw-input-' + pid);
-
-        if ($panel.is(':visible')) {
-            $panel.hide();
-        } else {
-            $('.lisun-ext-panel,.lisun-fv-panel,.lisun-kw-panel').not($panel).hide();
-            if (!$input.data('loaded')) {
-                $.ajax({
-                    url: ajaxUrl, type: 'POST', dataType: 'json',
-                    data: { action: 'lisun_get_product_keywords', nonce: ajaxNonce, product_id: pid },
-                    success: function (resp) { if (resp.success) $input.val(resp.data.keywords); }
-                });
-                $input.data('loaded', true);
-            }
-            $panel.show();
-        }
-    });
-
-    // 保存产品关键词
-    $('.lisun-save-product-kw').on('click', function () {
-        var $btn = $(this), pid = $btn.data('product-id');
-        var kw = $('#kw-input-' + pid).val();
-        var $res = $('#pkw-result-' + pid);
-        $btn.prop('disabled', true).text('Saving...');
-        $.ajax({
-            url: ajaxUrl, type: 'POST', dataType: 'json',
-            data: { action: 'lisun_save_product_keywords', nonce: ajaxNonce, product_id: pid, keywords: kw },
-            success: function (resp) {
-                $res.css('color', resp.success ? '#1a7d2c' : '#d63638')
-                    .text(resp.success ? '✓' : '✗').fadeIn().delay(1500).fadeOut();
-            },
-            error: function () { $res.css('color', '#d63638').text('✗ Network error').fadeIn().delay(1500).fadeOut(); },
-            complete: function () { $btn.prop('disabled', false).text(i18n.save || '保存'); }
-        });
     });
 
     // ==================== 产品外站链接 ====================
@@ -291,7 +267,7 @@ jQuery(document).ready(function ($) {
         var $btn = $(this), gid = $btn.data('group-id');
         var kw = $btn.siblings('.lisun-kw-input').val();
         var $res = $('#kw-result-' + gid);
-        $btn.prop('disabled', true).text('Saving...');
+        $btn.prop('disabled', true).addClass('is-loading');
         $.ajax({
             url: ajaxUrl, type: 'POST', dataType: 'json',
             data: { action: 'lisun_save_keywords', nonce: ajaxNonce, group_id: gid, keywords: kw },
@@ -300,7 +276,7 @@ jQuery(document).ready(function ($) {
                     .text(resp.success ? '✓ ' + (i18n.saved || '已保存') : '✗ ' + (i18n.save_failed || '失败')).fadeIn().delay(1500).fadeOut();
             },
             error: function () { $res.css('color', '#d63638').text('✗ ' + (i18n.network_error || 'Network error')).fadeIn().delay(1500).fadeOut(); },
-            complete: function () { $btn.prop('disabled', false).text(i18n.save_keywords || '保存关键词'); }
+            complete: function () { $btn.prop('disabled', false).removeClass('is-loading'); }
         });
     });
 
@@ -320,8 +296,45 @@ jQuery(document).ready(function ($) {
     });
 
     // ==================== 分组管理（分组页面初始化） ====================
+    var articleStates = {};
+    var ARTICLE_POLL_MS = 15000;
+    var AIW_OPEN_GROUP_KEY = 'lisun_aiw_open_group';
+    var currentOpenGroupId = null;
+    function rememberOpenGroup(gid) {
+        try {
+            if (gid) window.localStorage.setItem(AIW_OPEN_GROUP_KEY, String(gid));
+            else window.localStorage.removeItem(AIW_OPEN_GROUP_KEY);
+        } catch (e) {}
+    }
+    function setGroupAccordion(gid, open, persist) {
+        $('.lisun-group-toggle').each(function() {
+            var other = parseInt($(this).data('group-id'), 10);
+            var shouldOpen = open && other === parseInt(gid, 10);
+            $(this).attr('aria-expanded', shouldOpen ? 'true' : 'false');
+            $('#group-body-' + other).prop('hidden', !shouldOpen);
+        });
+        currentOpenGroupId = open ? parseInt(gid, 10) : null;
+        if (persist !== false) rememberOpenGroup(currentOpenGroupId);
+        if (open && currentOpenGroupId) loadGroupArticles(currentOpenGroupId, {silent: true, onOpen: true});
+    }
+    $(document).on('click', '.lisun-group-toggle', function() {
+        var gid = parseInt($(this).data('group-id'), 10);
+        var isOpen = $(this).attr('aria-expanded') === 'true';
+        setGroupAccordion(gid, !isOpen, true);
+    });
+    var savedOpen = null;
+    try { savedOpen = window.localStorage.getItem(AIW_OPEN_GROUP_KEY); } catch (e) {}
+    var hashMatch = window.location.hash.match(/^#group-card-(\d+)$/);
+    var wantedOpen = hashMatch ? hashMatch[1] : savedOpen;
+    if (wantedOpen && $('.lisun-group-toggle[data-group-id="' + wantedOpen + '"]').length) {
+        setGroupAccordion(wantedOpen, true, true);
+    }
+
     if (window.LISUN_GROUP_IDS && window.LISUN_GROUP_IDS.length) {
-        window.LISUN_GROUP_IDS.forEach(function(gid) { loadGroupProducts(gid); });
+        window.LISUN_GROUP_IDS.forEach(function(gid) {
+            loadGroupProducts(gid);
+            loadGroupArticles(gid, {initial: true});
+        });
     }
 
     function loadGroupProducts(gid) {
@@ -360,7 +373,7 @@ jQuery(document).ready(function ($) {
         if (!products.length) {
             $list.html('<div class="lisun-empty-products">📭 ' + (i18n.no_products || '暂无产品，请搜索添加') + '</div>');
             $countLabel.text('');
-            $countBadge.text('📦 0 ' + (i18n.products_count || '个产品'));
+            $countBadge.text('0 ' + (i18n.products_count || '个产品'));
             return;
         }
 
@@ -377,9 +390,11 @@ jQuery(document).ready(function ($) {
             html += '<td class="col-title"><a href="' + (p.edit_url || '#') + '" target="_blank">' + $('<span>').text(p.title).html() + '</a></td>';
             html += '<td class="col-model">' + (p.model ? '<code>' + $('<span>').text(p.model).html() + '</code>' : '<span style="color:#adb5bd">—</span>') + '</td>';
             html += '<td class="col-actions">' +
-                '<a href="' + (p.view_url || '#') + '" target="_blank" class="button button-small" title="查看">👁️</a> ' +
-                '<a href="' + (p.edit_url || '#') + '" target="_blank" class="button button-small" title="编辑">✏️</a> ' +
-                '<button class="button button-small lisun-action-remove lisun-remove-product" data-gid="' + gid + '" data-pid="' + p.id + '" title="移出分组">✕</button>' +
+                '<span class="lisun-row-actions">' +
+                '<a href="' + (p.view_url || '#') + '" target="_blank" class="button button-small lisun-icon-btn" title="查看" aria-label="查看">' + aiwIcon('view') + '</a>' +
+                '<a href="' + (p.edit_url || '#') + '" target="_blank" class="button button-small lisun-icon-btn" title="编辑" aria-label="编辑">' + aiwIcon('edit') + '</a>' +
+                '<button type="button" class="button button-small lisun-icon-btn lisun-action-remove lisun-remove-product" data-gid="' + gid + '" data-pid="' + p.id + '" title="移出分组" aria-label="移出分组">' + aiwIcon('close') + '</button>' +
+                '</span>' +
                 '</td>';
             html += '</tr>';
         });
@@ -389,7 +404,7 @@ jQuery(document).ready(function ($) {
 
         var count = products.length;
         $countLabel.text('(' + (i18n.total_prefix || '共') + ' ' + count + ' ' + (i18n.total_suffix || '个') + ')');
-        $countBadge.text('📦 ' + count + ' ' + (i18n.products_count || '个产品'));
+        $countBadge.text(count + ' ' + (i18n.products_count || '个产品'));
     }
 
     // ==================== 分组产品搜索 ====================
@@ -458,6 +473,76 @@ jQuery(document).ready(function ($) {
         }
     });
 
+    // ==================== 内容计划：按型号/名称搜索产品 ====================
+    var planSearchTimer, planSearchSeq = 0;
+    $(document).on('keydown', '.lisun-plan-product-search', function(e) {
+        if (e.key === 'Enter' || e.which === 13) e.preventDefault();
+    });
+    $(document).on('input', '.lisun-plan-product-search', function() {
+        var $input = $(this), $results = $('#lisun-plan-search-results'), $selected = $('#lisun-plan-selected-product'), $add = $('#lisun-plan-add-product');
+        var query = $input.val().trim();
+        $selected.val(''); $add.prop('disabled', true);
+        clearTimeout(planSearchTimer);
+        if (query.length < 2) { $results.hide().empty(); return; }
+        planSearchTimer = setTimeout(function() {
+            var seq = ++planSearchSeq;
+            var excluded = String($input.data('exclude') || '').split(',').filter(function(v) { return v !== ''; });
+            $.ajax({
+                url: ajaxUrl, type: 'POST', dataType: 'json',
+                data: { action: 'lisun_ai_search_products', nonce: ajaxNonce, search: query, exclude_ids: excluded },
+                success: function(resp) {
+                    if (seq !== planSearchSeq) return;
+                    $results.empty();
+                    if (!resp.success || !resp.data || !resp.data.products || !resp.data.products.length) {
+                        $results.append('<div class="lisun-search-no-results">' + (i18n.search_no_results || '未找到产品') + '</div>').show();
+                        return;
+                    }
+                    $.each(resp.data.products, function(i, p) {
+                        var $item = $('<div class="lisun-search-result-item"></div>').on('click', function() {
+                            $selected.val(p.id);
+                            $add.prop('disabled', false);
+                            $input.val((p.model ? p.model + ' · ' : '') + p.title);
+                            $results.hide().empty();
+                        });
+                        $('<div class="lisun-sr-title"></div>').text(p.title).appendTo($item);
+                        $('<div class="lisun-sr-meta"></div>').text((p.model ? p.model + ' · ' : '') + 'ID: ' + p.id).appendTo($item);
+                        $results.append($item);
+                    });
+                    $results.show();
+                },
+                error: function() {
+                    if (seq !== planSearchSeq) return;
+                    $results.empty().append('<div class="lisun-search-no-results">' + (i18n.search_error || '搜索失败') + '</div>').show();
+                }
+            });
+        }, 220);
+    });
+
+    // ==================== 内容计划：勾选即保存、文件拖放 ====================
+    $(document).on('change', '.lisun-plan-membership-toggle', function() {
+        this.disabled = true;
+        if (this.form) this.form.submit();
+    });
+    $(document).on('change', '.aiw-file-input', function() {
+        var name = this.files && this.files[0] ? this.files[0].name : '';
+        $(this).closest('.aiw-file-drop').find('.aiw-file-filename').text(name || (i18n.no_file_selected || '未选择文件'));
+    });
+    $(document).on('dragenter dragover', '.aiw-file-drop', function(e) {
+        e.preventDefault(); e.stopPropagation(); $(this).addClass('is-dragover');
+    });
+    $(document).on('dragleave', '.aiw-file-drop', function(e) {
+        e.preventDefault(); e.stopPropagation(); $(this).removeClass('is-dragover');
+    });
+    $(document).on('drop', '.aiw-file-drop', function(e) {
+        e.preventDefault(); e.stopPropagation(); $(this).removeClass('is-dragover');
+        var files = e.originalEvent && e.originalEvent.dataTransfer ? e.originalEvent.dataTransfer.files : null;
+        if (!files || !files.length) return;
+        var input = this.querySelector('.aiw-file-input');
+        if (!input) return;
+        input.files = files;
+        $(input).trigger('change');
+    });
+
     // ==================== 添加产品到分组 ====================
     $('.lisun-add-btn').on('click', function() {
         var $btn = $(this), gid = $btn.data('group-id');
@@ -481,19 +566,19 @@ jQuery(document).ready(function ($) {
                 if (resp.success) {
                     $selected.val('');
                     $input.val('');
-                    $btn.prop('disabled', true).text((i18n.add_success || '已添加') + ' ✓');
+                    $btn.prop('disabled', true).html(aiwIcon('check') + (i18n.add_success || '已添加'));
                     loadGroupProducts(gid);
                     setTimeout(function() {
-                        $btn.prop('disabled', true).text('➕ ' + (i18n.add_to_group_btn || '加入分组'));
+                        $btn.prop('disabled', true).html(aiwIcon('plus') + (i18n.add_to_group_btn || '加入分组'));
                     }, 1500);
                 } else {
                     alert((i18n.error || '错误') + ': ' + (resp.data && resp.data.message || (i18n.unknown_error || '未知错误')));
-                    $btn.prop('disabled', false).text('➕ ' + (i18n.add_to_group_btn || '加入分组'));
+                    $btn.prop('disabled', false).html(aiwIcon('plus') + (i18n.add_to_group_btn || '加入分组'));
                 }
             },
             error: function() {
                 alert(i18n.network_error || '网络错误，请重试');
-                $btn.prop('disabled', false).text('➕ ' + (i18n.add_to_group_btn || '加入分组'));
+                $btn.prop('disabled', false).html(aiwIcon('plus') + (i18n.add_to_group_btn || '加入分组'));
             }
         });
     });
@@ -550,7 +635,20 @@ jQuery(document).ready(function ($) {
         autoSaveSchedule(gid);
     });
 
-    $(document).on('change', '.lisun-cron-interval, .lisun-cron-max-posts', function() {
+    $(document).on('change', '.lisun-cron-max-posts, .lisun-schedule-time, .lisun-schedule-weekday', function() {
+        autoSaveSchedule($(this).data('group-id'));
+    });
+    $(document).on('change', '.lisun-cron-interval', function() {
+        var gid = $(this).data('group-id');
+        $('#schedule-section-' + gid + ' .lisun-schedule-weekday-field').toggle($(this).val() === 'weekly');
+        autoSaveSchedule(gid);
+    });
+
+    $(document).on('change', '.lisun-group-youtube-playlist', function() {
+        autoSaveSchedule($(this).data('group-id'));
+    });
+
+    $(document).on('change', '.lisun-group-image-mode, .lisun-group-image-fallback', function() {
         autoSaveSchedule($(this).data('group-id'));
     });
 
@@ -565,8 +663,8 @@ jQuery(document).ready(function ($) {
     // ==================== 删除分组 ====================
     $(document).on('click', '.lisun-delete-group', function() {
         if (!confirm(i18n.confirm_delete || '确认删除？此操作不可恢复。')) return;
-        var $btn = $(this), gid = $btn.data('group-id');
-        $btn.prop('disabled', true).text(i18n.deleting || '删除中...');
+        var $btn = $(this), gid = $btn.data('group-id'), originalIcon = $btn.html();
+        $btn.prop('disabled', true).addClass('is-loading').attr('aria-busy', 'true');
         $.ajax({
             url: ajaxUrl,
             type: 'POST',
@@ -578,15 +676,16 @@ jQuery(document).ready(function ($) {
             },
             success: function(resp) {
                 if (resp.success) {
+                    if (currentOpenGroupId === parseInt(gid, 10)) { currentOpenGroupId = null; rememberOpenGroup(null); }
                     $('#group-card-' + gid).fadeOut(400, function() { $(this).remove(); });
                 } else {
                     alert((i18n.error || '错误') + ': ' + (resp.data && resp.data.message || (i18n.unknown_error || '未知错误')));
-                    $btn.prop('disabled', false).text('🗑️ ' + (i18n.delete_btn || '删除'));
+                    $btn.prop('disabled', false).removeClass('is-loading').removeAttr('aria-busy').html(originalIcon);
                 }
             },
             error: function() {
                 alert(i18n.network_error || '网络错误，请重试');
-                $btn.prop('disabled', false).text('🗑️ ' + (i18n.delete_btn || '删除'));
+                $btn.prop('disabled', false).removeClass('is-loading').removeAttr('aria-busy').html(originalIcon);
             }
         });
     });
@@ -620,11 +719,17 @@ jQuery(document).ready(function ($) {
         var enabled  = $section.find('.lisun-cron-toggle').is(':checked') ? 1 : 0;
         var interval = $section.find('.lisun-cron-interval').val();
         var maxPosts = parseInt($section.find('.lisun-cron-max-posts').val()) || 0;
+        var scheduleTime = $section.find('.lisun-schedule-time').val() || '09:00';
+        var scheduleWeekday = parseInt($section.find('.lisun-schedule-weekday').val()) || 1;
         var aiTemp   = $section.find('.lisun-ai-temp').val();
         var aiTopP   = $section.find('.lisun-ai-topp').val();
         var aiModel  = $('.lisun-ai-model[data-group-id="' + gid + '"]').val() || '';
         var aiProvider = $('.lisun-ai-provider[data-group-id="' + gid + '"]').val() || '';
+        var youtubePlaylist = $('.lisun-group-youtube-playlist[data-group-id="' + gid + '"]').val() || '';
+        var imageMode = $('.lisun-group-image-mode[data-group-id="' + gid + '"]').val() || 'product';
+        var imageFallback = $('.lisun-group-image-fallback[data-group-id="' + gid + '"]').is(':checked') ? 1 : 0;
         var $status  = $('#schedule-status-' + gid);
+        var $youtubeStatus = $('#youtube-playlist-status-' + gid);
         var $btn     = $section.find('.lisun-save-schedule');
 
         $btn.prop('disabled', true).text(i18n.saving || '保存中...');
@@ -640,29 +745,35 @@ jQuery(document).ready(function ($) {
                 cron_enabled: enabled,
                 cron_interval: interval,
                 cron_max_posts: maxPosts,
+                schedule_time: scheduleTime,
+                schedule_weekday: scheduleWeekday,
                 ai_temperature: aiTemp || '',
                 ai_top_p: aiTopP || '',
                 ai_model: aiModel,
-                ai_provider: aiProvider
+                ai_provider: aiProvider,
+                youtube_playlist: youtubePlaylist,
+                image_source_mode: imageMode,
+                image_folder_fallback: imageFallback
             },
             success: function(resp) {
                 if (resp.success) {
-                    $btn.prop('disabled', false).text('💾 ' + (i18n.save_schedule || '保存调度'));
+                    $btn.prop('disabled', false).text(i18n.save_schedule || '保存');
                     $status.css('color', '#40c057');
+                    if ($youtubeStatus.length) $youtubeStatus.text(i18n.saved || 'Saved');
                     if (enabled) {
-                        $status.text('✅ ' + (i18n.saved || '已保存') + (resp.data && resp.data.msg ? ' — ' + resp.data.msg : ''));
+                        $status.text('✅ ' + (i18n.auto_run_enabled || '自动运行已开启') + (resp.data && resp.data.msg ? ' — ' + resp.data.msg : ''));
                     } else {
-                        $status.text(i18n.schedule_paused || '已暂停');
+                        $status.text(i18n.auto_run_paused || '自动运行已暂停');
                         $status.css('color', '#868e96');
                     }
                 } else {
-                    $btn.prop('disabled', false).text('💾 ' + (i18n.save_schedule || '保存调度'));
+                    $btn.prop('disabled', false).text(i18n.save_schedule || '保存');
                     $status.css('color', '#e74c3c').text(i18n.save_failed || '保存失败');
                     if (showAlert) alert((i18n.save_failed || '保存失败') + ': ' + (resp.data && resp.data.message || (i18n.unknown_error || '未知错误')));
                 }
             },
             error: function() {
-                $btn.prop('disabled', false).text('💾 ' + (i18n.save_schedule || '保存调度'));
+                $btn.prop('disabled', false).text(i18n.save_schedule || '保存');
                 $status.css('color', '#e74c3c').text(i18n.network_error || '网络错误');
                 if (showAlert) alert(i18n.network_error || '网络错误，请重试');
             }
@@ -672,13 +783,28 @@ jQuery(document).ready(function ($) {
     // ==================== 已生成文章列表 ====================
     $(document).on('click', '.lisun-load-articles', function() {
         var gid = $(this).data('group-id');
-        loadGroupArticles(gid);
+        loadGroupArticles(gid, {force: true, manual: true});
     });
 
-    function loadGroupArticles(gid) {
+    function articleClock() {
+        var d = new Date();
+        return [d.getHours(), d.getMinutes(), d.getSeconds()].map(function(v) { return v < 10 ? '0' + v : '' + v; }).join(':');
+    }
+
+    function loadGroupArticles(gid, options) {
+        options = options || {};
+        gid = parseInt(gid, 10);
+        var state = articleStates[gid] || (articleStates[gid] = {loading: false, loaded: false, lastAt: 0});
+        if (state.loading) return;
+        if (!options.force && state.lastAt && Date.now() - state.lastAt < 1500) return;
         var $list = $('#article-list-' + gid);
         var $countLabel = $('#article-count-label-' + gid);
-        $list.html('<div style="text-align:center;padding:12px;color:#868e96">⏳ ' + (i18n.loading || '加载中...') + '</div>');
+        var $status = $('#article-refresh-status-' + gid);
+        var $btn = $('.lisun-load-articles[data-group-id="' + gid + '"]');
+        state.loading = true;
+        $btn.prop('disabled', true).addClass('is-loading');
+        $status.removeClass('is-error').text(options.silent ? '正在自动检查…' : '正在刷新…');
+        if (!state.loaded) $list.html('<div class="lisun-loading">⏳ ' + (i18n.loading || '加载中...') + '</div>');
 
         $.ajax({
             url: ajaxUrl,
@@ -691,14 +817,18 @@ jQuery(document).ready(function ($) {
             },
             success: function(resp) {
                 if (!resp.success || !resp.data) {
-                    $list.html('<div style="text-align:center;padding:8px;color:#999">' + (i18n.load_failed || '加载失败') + '</div>');
+                    $status.addClass('is-error').text('刷新失败 · 将自动重试');
+                    if (!state.loaded) $list.html('<div class="lisun-loading">' + (resp.data && resp.data.message || (i18n.load_failed || '加载失败')) + '</div>');
                     return;
                 }
                 var articles = resp.data.articles || [];
                 $countLabel.text('(' + (i18n.total_prefix || '共') + ' ' + articles.length + ' ' + (i18n.articles_count || '篇') + ')');
+                state.loaded = true;
+                state.lastAt = Date.now();
+                $status.removeClass('is-error').text('已自动更新 ' + articleClock() + ' · 每15秒检查');
 
                 if (!articles.length) {
-                    $list.html('<div style="text-align:center;padding:8px;color:#adb5bd">📭 ' + (i18n.no_articles || '暂无生成文章') + '</div>');
+                    $list.html('<div class="lisun-loading">' + (i18n.no_articles || '暂无生成文章') + '</div>');
                     return;
                 }
 
@@ -712,8 +842,10 @@ jQuery(document).ready(function ($) {
                     html += '<td>' + $('<span>').text(a.title).html() + '</td>';
                     html += '<td class="col-model">' + langLabel + '</td>';
                     html += '<td class="col-actions">';
-                    if (a.edit_url) html += '<a href="' + a.edit_url + '" target="_blank" class="button button-small">✏️</a> ';
-                    if (a.view_url) html += '<a href="' + a.view_url + '" target="_blank" class="button button-small">👁️</a>';
+                    html += '<span class="lisun-row-actions">';
+                    if (a.edit_url) html += '<a href="' + a.edit_url + '" target="_blank" class="button button-small lisun-icon-btn" title="编辑" aria-label="编辑">' + aiwIcon('edit') + '</a>';
+                    if (a.view_url) html += '<a href="' + a.view_url + '" target="_blank" class="button button-small lisun-icon-btn" title="查看" aria-label="查看">' + aiwIcon('view') + '</a>';
+                    html += '</span>';
                     html += '</td></tr>';
                 });
 
@@ -721,10 +853,24 @@ jQuery(document).ready(function ($) {
                 $list.html(html);
             },
             error: function() {
-                $list.html('<div style="text-align:center;padding:8px;color:#d63638">' + (i18n.load_failed || '加载失败') + '</div>');
+                $status.addClass('is-error').text('刷新失败 · 将自动重试');
+                if (!state.loaded) $list.html('<div class="lisun-loading">' + (i18n.load_failed || '加载失败') + '</div>');
+            },
+            complete: function() {
+                state.loading = false;
+                $btn.prop('disabled', false).removeClass('is-loading');
             }
         });
     }
+
+    // Only the expanded group is polled; hidden browser tabs pause all checks.
+    window.setInterval(function() {
+        if (document.hidden || !currentOpenGroupId) return;
+        loadGroupArticles(currentOpenGroupId, {silent: true});
+    }, ARTICLE_POLL_MS);
+    document.addEventListener('visibilitychange', function() {
+        if (!document.hidden && currentOpenGroupId) loadGroupArticles(currentOpenGroupId, {silent: true});
+    });
 
     // ==================== 分组导出 ====================
     $(document).on('click', '.lisun-export-group', function() {
@@ -776,7 +922,7 @@ jQuery(document).ready(function ($) {
         var json = $('#lisun-import-json').val().trim();
         if (!json) { $res.css('color','#d63638').text(i18n.paste_json || '请粘贴 JSON 数据'); return; }
 
-        $btn.prop('disabled', true).text(i18n.importing || '导入中...');
+        $btn.prop('disabled', true).addClass('is-loading');
         $.ajax({
             url: ajaxUrl,
             type: 'POST',
@@ -794,11 +940,11 @@ jQuery(document).ready(function ($) {
                 } else {
                     $res.css('color', '#d63638').text('✗ ' + (resp.data && resp.data.message || (i18n.import_fail || '失败')));
                 }
-                $btn.prop('disabled', false).text('✅ ' + (i18n.import_btn || '导入'));
+                $btn.prop('disabled', false).removeClass('is-loading');
             },
             error: function() {
                 $res.css('color', '#d63638').text('✗ ' + (i18n.network_error || '网络错误'));
-                $btn.prop('disabled', false).text('✅ ' + (i18n.import_btn || '导入'));
+            $btn.prop('disabled', false).removeClass('is-loading');
             }
         });
     });
@@ -824,6 +970,31 @@ jQuery(document).ready(function ($) {
                 var msg = (xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message) || i18n.network_error || '网络错误';
                 alert(msg);
                 $btn.prop('disabled', false);
+            }
+        });
+    });
+
+    $(document).on('click', '.lisun-run-group-now', function() {
+        if (!confirm(i18n.confirm_run_group_now || 'Run this group once now?')) return;
+        var $btn = $(this), gid = $btn.data('group-id');
+        var original = $btn.html();
+        $btn.prop('disabled', true).text(i18n.running || 'Running...');
+        $.ajax({
+            url: ajaxUrl, type: 'POST', dataType: 'json',
+            data: { action: 'lisun_run_group_now', nonce: ajaxNonce, group_id: gid },
+            success: function(resp) {
+                if (resp.success) {
+                    alert(resp.data.message || 'Queued');
+                    window.location.reload();
+                } else {
+                    alert((resp.data && resp.data.message) || i18n.error || 'Error');
+                    $btn.prop('disabled', false).html(original);
+                }
+            },
+            error: function(xhr) {
+                var msg = (xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message) || i18n.network_error || 'Network error';
+                alert(msg);
+                $btn.prop('disabled', false).html(original);
             }
         });
     });
@@ -885,10 +1056,10 @@ jQuery(document).ready(function ($) {
         $ta.focus();
 
         // 轻反馈：按钮短暂变色
-        var $btn = $(this);
-        $btn.text('✓').css({backgroundColor:'#d3f9d8', borderColor:'#51cf66'});
+        var $btn = $(this), originalMarkup = $btn.html();
+        $btn.html('✓').css({backgroundColor:'#d3f9d8', borderColor:'#51cf66'});
         setTimeout(function() {
-            $btn.text('➕').css({backgroundColor:'', borderColor:''});
+            $btn.html(originalMarkup).css({backgroundColor:'', borderColor:''});
         }, 600);
     });
 

@@ -39,6 +39,30 @@ if (!function_exists('mb_stripos')) {
         return stripos((string) $haystack, (string) $needle, $offset);
     }
 }
+if (!function_exists('mb_strpos')) {
+    function mb_strpos($haystack, $needle, $offset = 0, $encoding = null) {
+        return strpos((string) $haystack, (string) $needle, $offset);
+    }
+}
+if (!function_exists('mb_strtoupper')) {
+    function mb_strtoupper($string, $encoding = null) {
+        return strtoupper((string) $string);
+    }
+}
+if (!function_exists('mb_strrpos')) {
+    function mb_strrpos($haystack, $needle, $offset = 0, $encoding = null) {
+        $haystack = (string) $haystack;
+        $needle = (string) $needle;
+        if ($needle === '') return false;
+        $last = false;
+        $start = 0;
+        while (($pos = mb_strpos($haystack, $needle, $start)) !== false) {
+            $last = $pos;
+            $start = $pos + 1;
+        }
+        return $last;
+    }
+}
 
 class WP_Error {
     public $code;
@@ -99,7 +123,12 @@ function delete_transient($key) {
     unset($GLOBALS['test_transients'][$key]);
     return true;
 }
-function get_post_meta($post_id, $key = '', $single = false) { return ''; }
+function get_post_meta($post_id, $key = '', $single = false) {
+    if (isset($GLOBALS['test_post_meta'][(int) $post_id]) && array_key_exists($key, $GLOBALS['test_post_meta'][(int) $post_id])) {
+        return $GLOBALS['test_post_meta'][(int) $post_id][$key];
+    }
+    return '';
+}
 function current_user_can($cap) { return false; }
 function wp_timezone() { return new DateTimeZone('UTC'); }
 
@@ -143,6 +172,39 @@ if (!function_exists('wp_remote_retrieve_header')) {
             if (strtolower($key) === strtolower($header)) return $value;
         }
         return '';
+    }
+}
+
+if (!function_exists('absint')) {
+    function absint($value) { return abs((int) $value); }
+}
+if (!function_exists('wp_get_attachment_url')) {
+    function wp_get_attachment_url($id) { return $GLOBALS['test_media_urls'][(int) $id] ?? false; }
+}
+if (!function_exists('wp_get_attachment_image')) {
+    function wp_get_attachment_image($id, $size = 'medium', $icon = false, $attr = array()) {
+        $alt = isset($attr['alt']) ? (string) $attr['alt'] : '';
+        return '<img src="https://example.test/' . (int) $id . '.jpg" class="' . esc_attr($attr['class'] ?? '') . '" alt="' . esc_attr($alt) . '" loading="lazy" decoding="async">';
+    }
+}
+if (!function_exists('wp_attachment_is_image')) {
+    function wp_attachment_is_image($id) { return !empty($GLOBALS['test_media_is_image'][(int) $id]); }
+}
+if (!function_exists('get_post_status')) {
+    function get_post_status($id) { return $GLOBALS['test_media_status'][(int) $id] ?? false; }
+}
+if (!function_exists('get_post')) {
+    function get_post($id) { return $GLOBALS['test_media_posts'][(int) $id] ?? null; }
+}
+if (!function_exists('sanitize_title')) {
+    function sanitize_title($title) {
+        $title = strtolower(remove_accents((string) $title));
+        return trim(preg_replace('/[^a-z0-9]+/', '-', $title), '-');
+    }
+}
+if (!function_exists('remove_accents')) {
+    function remove_accents($text) {
+        return strtr((string) $text, array('À'=>'A','Á'=>'A','Â'=>'A','Ã'=>'A','Ä'=>'A','Å'=>'A','à'=>'a','á'=>'a','â'=>'a','ã'=>'a','ä'=>'a','å'=>'a','Ç'=>'C','ç'=>'c','È'=>'E','É'=>'E','Ê'=>'E','Ë'=>'E','è'=>'e','é'=>'e','ê'=>'e','ë'=>'e','Ñ'=>'N','ñ'=>'n','Ö'=>'O','ö'=>'o','Ü'=>'U','ü'=>'u'));
     }
 }
 

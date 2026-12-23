@@ -45,25 +45,12 @@ class LISUN_AI_Writer_Article_Generator {
      */
     public function select_target_keyword($product_id, $options = array()) {
         $all_keywords = array();
-        $product_kw = get_post_meta($product_id, '_lisun_ai_keywords', true);
-        if (!empty($product_kw)) {
-            $all_keywords = array_map('trim', explode(',', (string) $product_kw));
+        if (!empty($options['candidate_keywords']) && is_array($options['candidate_keywords'])) {
+            $all_keywords = array_map('trim', $options['candidate_keywords']);
         } else {
-            $groups = array();
-            if (!empty($options['group_id'])) {
-                $g = LISUN_AI_Writer_Product_Group::get((int) $options['group_id']);
-                if ($g) {
-                    $groups = array($g);
-                }
-            }
-            if (!$groups) {
-                $groups = LISUN_AI_Writer_Product_Group::get_groups_for_product($product_id);
-            }
-            foreach ((array) $groups as $g) {
-                $keywords = is_array($g) ? ($g['keywords'] ?? '') : ($g->keywords ?? '');
-                if (!empty($keywords)) {
-                    $all_keywords = array_merge($all_keywords, array_map('trim', explode(',', $keywords)));
-                }
+            $product_kw = get_post_meta($product_id, '_lisun_ai_keywords', true);
+            if (!empty($product_kw)) {
+                $all_keywords = array_map('trim', explode(',', (string) $product_kw));
             }
         }
 
@@ -94,8 +81,9 @@ class LISUN_AI_Writer_Article_Generator {
     }
 
     /**
-     * Generate one reviewed draft for a product. No caller-supplied status can
-     * publish content; the post is always created/updated as a draft.
+     * Generate and validate one article draft for a product. The job service
+     * publishes it only after all generation and validation steps succeed,
+     * when the job's enqueue-time publish setting is "publish".
      *
      * @param array $options provider, model, temperature, top_p, max_tokens,
      *                       target_keyword, group_id, cycle_no, job_id, attempt,
@@ -119,6 +107,14 @@ class LISUN_AI_Writer_Article_Generator {
         $product = $this->product_fetcher->get_product($product_id);
         if (!$product) {
             return new WP_Error('product_not_found', sprintf(__('未找到产品 #%d。', 'lisun-ai-writer'), $product_id));
+        }
+
+        if (empty($options['media_selection']) && class_exists('LISUN_AI_Writer_Media_Pool')) {
+            $product_selection = LISUN_AI_Writer_Media_Pool::select_for_product((int) $product_id, $product);
+            if (is_array($product_selection)) $options['media_selection'] = $product_selection;
+        }
+        if (!empty($options['media_selection']) && is_array($options['media_selection'])) {
+            $product = LISUN_AI_Writer_Media_Pool::apply_to_product($product, $options['media_selection']);
         }
 
         $job_id = !empty($options['job_id']) ? (int) $options['job_id'] : 0;
@@ -171,7 +167,7 @@ class LISUN_AI_Writer_Article_Generator {
                 $verified_citation_ids[] = $id;
             }
         }
-        $system_prompt = $this->prompt_builder->build_system_prompt($language);
+        $system_prompt = $this->prompt_builder->build_system_prompt($language, $product, $keyword, $options);
         $user_prompt = $this->prompt_builder->build_user_prompt($product, $language, array(
             'word_min'        => $word_min,
             'word_max'        => $word_max,
@@ -180,7 +176,6 @@ class LISUN_AI_Writer_Article_Generator {
             'video_url'       => $product['video_url'] ?? '',
             'video_thumb'     => $product['video_thumb'] ?? '',
             'video_platform'  => $product['video_platform'] ?? '',
-            'custom_template' => $settings->get_custom_prompt_template(),
             'evidence'        => $evidence,
         ));
         if ($researched_topic) {
@@ -199,17 +194,36 @@ class LISUN_AI_Writer_Article_Generator {
             } else {
                 $user_prompt .= ' Do not use research summaries as evidence for technical claims; use only the verified evidence pack.';
             }
-            $user_prompt .= "\n\nMandatory LISUN academic mini-paper format for this selected brief:\n"
-                . "- Write a compact engineering paper, not a blog post. Top-level H2 order must be: Abstract; Introduction; at least TWO substantive middle sections with descriptive academic headings such as theoretical principle / measurement mechanism, materials and methods / experimental configuration, results and discussion, engineering implications; then Conclusion. If verified third-party evidence IDs are supplied, finish with References as the final H2.\n"
-                . "- Abstract must be an explicit first heading: <h2 class=\"lisun-ai-heading\">Abstract</h2> followed by a self-contained summary. Use <h2 class=\"lisun-ai-heading\">1. Introduction</h2>, thematic middle headings, <h2 class=\"lisun-ai-heading\">Conclusion</h2>, and when applicable <h2 class=\"lisun-ai-heading\">References</h2>. Never output a bare heading tag; every h2 and h3 needs the lisun-ai-heading class. h3 is only for genuine subsections.\n"
-                . "- Number the H2 sections if helpful, but NEVER put a number or hierarchy prefix in an h3. The theme generates the table-of-contents numbering automatically; use plain descriptive h3 labels such as 'Source and instrumentation arrangement', not '2.1 Source and instrumentation arrangement'.\n"
-                . "- Do not begin with an unlabeled lead paragraph or use narrative headings like 'The measurement problem'.\n"
-                . "- The primary keyword must appear verbatim at least twice naturally: once in the opening Abstract/Introduction, and again in the final substantive paragraph (the Conclusion paragraph immediately before References). Do not rely only on a shortened variant there; the second in-text product link is placed on the last occurrence near the end.\n"
-                . "- References must list every actually cited source with authors, title, journal/venue and year, in plain text. Do NOT include a DOI, URL, markdown link or external hyperlink there or anywhere in the article HTML. The only links allowed in the HTML are internal links to this LISUN site (for example the product page). Do not add uncited or invented references.\n";
+            $user_prompt .= "\n\nMANDATORY EDITORIAL VOICE AND VALUE RULES (override any conflicting academic/third-party wording above):\n";
+            if ('en' === $language) {
+                $user_prompt .= "- You are a LISUN application engineer writing directly to our customers. Use first-person plural where natural (we / our / we recommend). State our own equipment and capabilities directly and confidently. Never write about LISUN as a distant third party: forbid phrases such as 'according to the supplied product information', 'the material says', 'this paper examines', 'the series is described as', 'the brochure reports'.\n"
+                    . "- Our own website, manuals and product brochures are internal product facts, NOT references or academic sources. Never cite LISUN or our pages as a reference. If verified third-party citation excerpts were supplied, cite only those real papers in a final References section. If none were supplied, omit References entirely; do not invent any citation.\n"
+                    . "- Create reading value: start from the engineer's real decision or failure mode, explain why it matters, translate our specifications into what the customer should set/check/avoid, and give concrete checks or trade-offs grounded in evidence. Do not merely list or repeatedly paraphrase the catalogue. Every section must add a new judgment, mechanism or actionable point.\n"
+                    . "- Use only supplied evidence for factual specifications and standards. When test-standard clauses, temperature/humidity set-points, dwell times or procedure numbers are not in the evidence, do not invent them or present memory as verified fact. Keep the title and promises within what the evidence can support; prefer practical equipment-selection and application guidance over a fake standard walkthrough.\n"
+                    . "- Keep the primary keyword natural and retain all existing JSON, heading-class, paragraph-length and HTML safety rules.\n";
+            } else {
+                $user_prompt .= "- 你是力汕（LISUN）的应用工程师，直接面向客户写技术应用文章。自然使用“我们／我们建议／我们的 GDJS-015B”；本司产品的能力、结构和限制直接、确定地陈述，不把自己写成旁观的第三方。禁止“根据产品资料”“依据公开资料”“该系列资料表明”“本文以某型号为例进行梳理”“某论文研究表明”等隔着一层转述自己的口吻；只有引用真实外部论文时才用第三人称。\n"
+                    . "- 力汕官网、产品页、说明书、样本都是我司自有事实，不是参考文献或学术来源。绝不能把 LISUN 官网、产品页面、说明书或本司新闻列为参考文献；也不要在正文写“根据产品资料”。只有本次证据中明确提供的真实第三方论文摘录才能进入文末“参考文献”，没有提供就完全不写参考文献章节，更不能编造作者、刊名、年份。\n"
+                    . "- 阅读价值优先：开头直接讲客户会遇到的真实决策或误区，中段解释机制、取舍和后果，把参数翻译成“客户应该怎么设／怎么检查／怎么避免”，给出有证据支撑的操作检查点。不要逐段复述样本或同义改写参数；每一节都必须增加新的判断、机制或可执行信息。\n"
+                    . "- 规格和标准事实只能用本次提供的证据。若证据没有给出标准条款、具体温湿度设定值、停留时间、程序段数量或操作步骤数值，不得凭记忆补写或假装已验证；标题和结论也不要承诺证据撑不起的“标准落地步骤”。证据不足时缩小到有把握的设备选型、应用边界和验证思路，宁可少写具体数值，也不要编造。\n"
+                    . "- 全文及结构标题用中文（摘要、引言、结论，必要时参考文献），仅型号、标准号、专有名词可保留原文。继续保持主关键词自然出现、原有 JSON、标题样式、短段落和 HTML 安全要求。\n";
+            $user_prompt .= "- FIXED HOUSE STRUCTURE (hard limits): exactly ONE body image if available (the server inserts it, never write img yourself), exactly ONE product video if available (the server inserts it, never write iframe/video yourself), EXACTLY ONE table is MANDATORY: include a concise, useful summary/comparison/checkpoint table grounded in the supplied evidence (qualitative rows are fine; never invent measurements or facts), exactly TWO in-text internal links on the primary keyword, and ONE image internal link (the single body image). No second body image/gallery. Never add external hyperlinks.\n"
+                . "- 内容参考力汕官网既有技术应用文章：开门见山，围绕具体测试场景、选型判断、参数为什么重要、怎么设置/检查、常见误区和数据处理展开；多讲因果和实操，不写空泛套话或重复目录式参数堆砌。全文保持力汕工程师对客户说话的第一人称口吻。表格必须有且只能有1个，用表格归纳关键判断、对比或现场核对清单，表内内容同样不得编造。\n";
+            }
         }
+        if ('en' === $language) {
+            $user_prompt .= "\n\nHARD LENGTH GATE: the visible body must contain between {$word_min} and {$word_max} English words. Concise writing does not mean delivering a short article. Before returning, count the body; if below {$word_min}, deepen the mechanism, application scenarios and evidence-based checkpoints until the minimum is genuinely met. Never add filler or repeat the same idea just to reach length.\n";
+        } else {
+            $user_prompt .= "\n\n【硬性篇幅门槛】正文按“汉字数 + 英文单词数”计数，必须至少 {$word_min}、目标 {$word_max}。紧凑不等于短，不能提前收尾。建议分配：摘要300–400、引言450–600、4个左右正文大节每节450–650、结论300–400；每节用具体机制、场景、参数含义、操作检查点、常见误区和数据记录展开。若写完后不足 {$word_min}，继续补充有证据支撑的新判断和新小节，严禁重复凑字、空话灌水或编造事实。\n";
+        }
+        $user_prompt .= "\nKEYWORD PLACEMENT GATE: the primary keyword \"{$keyword}\" must appear verbatim and naturally at least twice: once in the opening Abstract/Introduction and again in the final substantive paragraph of the Conclusion immediately before any References. Do not rely only on a split abbreviation there; this placement is also required for the second internal link.\n";
         if (!empty($options['repair_feedback'])) {
-            $user_prompt .= "\n\nYour previous response failed validation: " . wp_strip_all_tags((string) $options['repair_feedback'])
+            $repair_feedback = wp_strip_all_tags((string) $options['repair_feedback']);
+            $user_prompt .= "\n\nYour previous response failed validation: " . $repair_feedback
                 . "\nFix that problem and return the complete JSON object again.";
+            if (stripos($repair_feedback, '低于最低') !== false || stripos($repair_feedback, 'too short') !== false || stripos($repair_feedback, 'content_too_short') !== false) {
+                $user_prompt .= "\nLENGTH RETRY: the previous draft was rejected for being too short. This retry MUST deliver at least {$word_min} counted body units (Chinese characters + English words for zh; English words for en), with more substantive analysis/checklists rather than compression. Do not stop below the hard minimum.";
+            }
         }
 
         $temperature = $options['temperature'] ?? $settings->get('default_temperature', 0.8);
@@ -260,6 +274,7 @@ class LISUN_AI_Writer_Article_Generator {
         }
         if (!empty($parsed['html']) && is_string($parsed['html'])) {
             $parsed['html'] = LISUN_AI_Writer_Content_Validator::remove_external_urls($parsed['html']);
+            $parsed['html'] = LISUN_AI_Writer_Content_Validator::strip_h3_numbering($parsed['html']);
             $parsed['html'] = LISUN_AI_Writer_Post_Type::add_generated_heading_classes($parsed['html']);
         }
 
@@ -292,8 +307,20 @@ class LISUN_AI_Writer_Article_Generator {
                 return $academic;
             }
         }
+        if (empty($verified_citation_ids) && method_exists('LISUN_AI_Writer_RankMath_Aligner', 'strip_unverified_references')) {
+            // First-party LISUN pages/manuals are product facts, not references.
+            $validated['html'] = LISUN_AI_Writer_RankMath_Aligner::strip_unverified_references($validated['html']);
+        }
+        if (method_exists('LISUN_AI_Writer_RankMath_Aligner', 'enforce_house_structure')) {
+            $validated['html'] = LISUN_AI_Writer_RankMath_Aligner::enforce_house_structure($validated['html']);
+        }
+        if (method_exists('LISUN_AI_Writer_RankMath_Aligner', 'ensure_required_table')) {
+            $validated['html'] = LISUN_AI_Writer_RankMath_Aligner::ensure_required_table(
+                $validated['html'], $validated['claims'] ?? array(), $language
+            );
+        }
 
-        $rendered = $this->render_media($validated['html'], $product);
+        $rendered = $this->render_media($validated['html'], $product, $keyword, $language);
         if (is_wp_error($rendered)) {
             return $rendered;
         }
@@ -314,8 +341,22 @@ class LISUN_AI_Writer_Article_Generator {
             '_lisun_model'             => sanitize_text_field($usage['model'] ?? ($model ?? '')),
         );
 
+        if (!empty($options['media_selection']) && is_array($options['media_selection'])) {
+            $extra_meta = array_merge($extra_meta, LISUN_AI_Writer_Media_Pool::audit_meta($options['media_selection'], $product));
+        }
+
         if ($researched_topic) {
             $extra_meta['_lisun_topic_research'] = wp_slash(wp_json_encode($researched_topic));
+        }
+        $cover_image_id = null;
+        if (!empty($options['media_selection']) && is_array($options['media_selection'])) {
+            $resolved_image_source = $product['_lisun_resolved_media']['image']['source']
+                ?? ($options['media_selection']['image']['source'] ?? '');
+            if (!empty($product['selected_image_id'])) {
+                $cover_image_id = (int) $product['selected_image_id'];
+            } elseif ($resolved_image_source === 'none') {
+                $cover_image_id = 0;
+            }
         }
         $post_id = LISUN_AI_Writer_Post_Type::create_article(
             $validated['title'],
@@ -326,7 +367,7 @@ class LISUN_AI_Writer_Article_Generator {
             $generated_by,
             $usage,
             null,
-            null,
+            $cover_image_id,
             $keyword,
             isset($options['job_id']) ? (int) $options['job_id'] : 0,
             isset($options['group_id']) ? (int) $options['group_id'] : 0,
@@ -552,8 +593,10 @@ class LISUN_AI_Writer_Article_Generator {
      *
      * @return string|WP_Error
      */
-    private function render_media($html, $product) {
-        $image_html = LISUN_AI_Writer_Media::product_image_html($product);
+    private function render_media($html, $product, $keyword = '', $language = 'en') {
+        // House structure: at most ONE body image. It is also the one image
+        // internal link; never append a second/third gallery image here.
+        $image_html = LISUN_AI_Writer_Media::product_image_html($product, $keyword, $language);
         if ($image_html !== '') {
             if (strpos($html, LISUN_AI_Writer_Prompt_Builder::IMAGE_PLACEHOLDER) !== false) {
                 $html = str_replace(LISUN_AI_Writer_Prompt_Builder::IMAGE_PLACEHOLDER, $image_html, $html);

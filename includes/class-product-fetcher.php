@@ -118,7 +118,38 @@ class LISUN_AI_Writer_Product_Fetcher {
             $args['has_password'] = false;
         }
         if (!empty($filters['search'])) {
-            $args['s'] = sanitize_text_field($filters['search']);
+            $search = sanitize_text_field((string) $filters['search']);
+            // Existing list search used WP's title/content search only. Keep that
+            // and add the product's real model field (and an exact product ID).
+            $matched = get_posts(array(
+                's' => $search, 'post_type' => $pt, 'post_status' => 'publish',
+                'fields' => 'ids', 'posts_per_page' => -1, 'no_found_rows' => true,
+            ));
+            $matched = array_map('intval', $matched);
+            $like = '%' . $wpdb->esc_like($search) . '%';
+            if (LISUN_AI_Writer_Settings::get_model_source_static() === 'tag') {
+                $model_ids = $wpdb->get_col($wpdb->prepare(
+                    "SELECT DISTINCT tr.object_id FROM {$wpdb->term_relationships} tr
+                     JOIN {$wpdb->term_taxonomy} tt ON tr.term_taxonomy_id=tt.term_taxonomy_id AND tt.taxonomy='post_tag'
+                     JOIN {$wpdb->terms} t ON tt.term_id=t.term_id WHERE t.name LIKE %s", $like
+                ));
+            } else {
+                $model_ids = $wpdb->get_col($wpdb->prepare(
+                    "SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key='product-no' AND meta_value LIKE %s", $like
+                ));
+                $compact = preg_replace('/[\s\-_]+/u', '', $search);
+                if ($compact !== '') {
+                    $compact_like = '%' . $wpdb->esc_like($compact) . '%';
+                    $model_ids = array_merge($model_ids, $wpdb->get_col($wpdb->prepare(
+                        "SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key='product-no' AND REPLACE(REPLACE(REPLACE(meta_value,'-',''),' ',''),'_','') LIKE %s", $compact_like
+                    )));
+                }
+            }
+            $matched = array_values(array_unique(array_merge($matched, array_map('intval', (array) $model_ids))));
+            if (ctype_digit($search) && get_post_type((int) $search) === $pt && get_post_status((int) $search) === 'publish') $matched[] = (int) $search;
+            $matched = array_values(array_unique($matched));
+            if (isset($args['post__in'])) $matched = array_values(array_intersect($matched, array_map('intval', $args['post__in'])));
+            $args['post__in'] = $matched ?: array(0);
         }
 
         $query = new WP_Query($args);
