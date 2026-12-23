@@ -20,8 +20,8 @@ $status = $status ?? $current_status ?? 'draft';
 ?>
 
 <div class="wrap lisun-ai-writer-wrap">
-    <h1><?php esc_html_e('文章创作', 'lisun-ai-writer'); ?></h1>
-    <?php LISUN_AI_Writer_Admin_Pages::creation_tabs('products'); ?>
+    <h1><?php esc_html_e('写文章', 'lisun-ai-writer'); ?></h1>
+    <p>选择产品后点击「写文章」，可使用默认关键词、输入本次关键词或让 AI 推荐选题。</p>
 
     <!-- 筛选栏 -->
     <div class="lisun-toolbar">
@@ -41,11 +41,11 @@ $status = $status ?? $current_status ?? 'draft';
                 <option value="zh" <?php selected($lang, 'zh'); ?>><?php esc_html_e('中文', 'lisun-ai-writer'); ?></option>
                 <option value="en" <?php selected($lang, 'en'); ?>><?php esc_html_e('英文', 'lisun-ai-writer'); ?></option>
             </select>
-            <span class="description"><?php esc_html_e('手动生成仅保存草稿，留空沿用已有关键词', 'lisun-ai-writer'); ?></span>
+            <span class="description"><?php esc_html_e('手动生成仅保存草稿', 'lisun-ai-writer'); ?></span>
             <button type="submit" class="button"><?php esc_html_e('筛选', 'lisun-ai-writer'); ?></button>
         </form>
         <div class="lisun-stats">
-            <?php printf(esc_html__('%d 个产品 / %d 已生成', 'lisun-ai-writer'), $total, count($processed_ids)); ?>
+            <?php printf(esc_html__('%d 个产品', 'lisun-ai-writer'), $total); ?>
         </div>
     </div>
 
@@ -57,7 +57,7 @@ $status = $status ?? $current_status ?? 'draft';
                 <th style="width:50px">ID</th>
                 <th><?php esc_html_e('产品名称', 'lisun-ai-writer'); ?></th>
                 <th style="width:110px"><?php esc_html_e('型号', 'lisun-ai-writer'); ?></th>
-                <th style="width:90px"><?php esc_html_e('状态', 'lisun-ai-writer'); ?></th>
+                <th style="width:90px"><?php esc_html_e('文章 / 最近生成', 'lisun-ai-writer'); ?></th>
                 <th style="width:235px"><?php esc_html_e('操作', 'lisun-ai-writer'); ?></th>
                 <th style="width:44px"></th>
             </tr>
@@ -78,29 +78,56 @@ $status = $status ?? $current_status ?? 'draft';
                         </td>
                         <td><code><?php echo esc_html($product['model'] ?? '—'); ?></code></td>
                         <td>
-                            <?php if (in_array($product['id'], $processed_ids)): ?>
-                                <span class="lisun-badge lisun-badge-done">↻ <?php esc_html_e('已生成', 'lisun-ai-writer'); ?></span>
+                            <?php $pid = (int) $product['id']; $item = $history[$pid] ?? null; ?>
+                            <?php if (current_user_can(LISUN_AI_Writer_Capabilities::MANAGE)): ?>
+                            <span class="aiw-count"><?php echo (int) ($item->articles ?? 0); ?></span> 篇
+                            <small class="aiw-latest"><?php echo esc_html(substr($item->latest ?? '', 0, 10)); ?></small>
                             <?php else: ?>
-                                <span class="lisun-badge lisun-badge-pending"><?php esc_html_e('未生成', 'lisun-ai-writer'); ?></span>
+                                <span class="aiw-generated"><?php echo in_array($pid, $processed_ids) ? '已生成' : '未生成'; ?></span>
                             <?php endif; ?>
                         </td>
                         <td>
-                            <input class="aiw-keyword" type="text" maxlength="100"
-                                   aria-label="<?php esc_attr_e('仅本次使用的关键词', 'lisun-ai-writer'); ?>"
-                                   placeholder="<?php esc_attr_e('关键词（可选）', 'lisun-ai-writer'); ?>">
-                            <button class="button button-primary lisun-generate-btn"
-                                    data-product-id="<?php echo esc_attr($product['id']); ?>"
-                                    data-language="<?php echo esc_attr($lang); ?>"
-                                    data-status="draft">
-                                <span class="dashicons dashicons-update"></span>
-                                <?php esc_html_e('生成', 'lisun-ai-writer'); ?>
-                            </button>
-                            <span class="lisun-result" id="result-<?php echo esc_attr($product['id']); ?>"></span>
+                            <button type="button" class="button button-primary aiw-write" aria-expanded="false" aria-controls="compose-<?php echo $pid; ?>">写文章</button>
+                            <?php if (current_user_can(LISUN_AI_Writer_Capabilities::MANAGE)): ?>
+                                <a class="button" href="<?php echo esc_url(admin_url('admin.php?page=lisun-ai-writer-articles&product_id=' . $pid)); ?>">查看文章</a>
+                            <?php endif; ?>
                         </td>
-                        <td style="white-space:nowrap">
-                            <button class="button lisun-toggle-ext" data-product-id="<?php echo esc_attr($product['id']); ?>" title="<?php esc_attr_e('外站链接', 'lisun-ai-writer'); ?>">🔗</button>
-                            <button class="button lisun-toggle-fv" data-product-id="<?php echo esc_attr($product['id']); ?>" title="<?php esc_attr_e('备用视频', 'lisun-ai-writer'); ?>">🎬</button>
-                            <button class="button lisun-toggle-kw" data-product-id="<?php echo esc_attr($product['id']); ?>" title="<?php esc_attr_e('SEO 关键词', 'lisun-ai-writer'); ?>">🔑</button>
+                        <td>
+                            <details class="aiw-material"><summary>产品资料</summary>
+                            <button class="button lisun-toggle-ext" data-product-id="<?php echo esc_attr($product['id']); ?>" title="<?php esc_attr_e('外站链接', 'lisun-ai-writer'); ?>">外站链接</button>
+                            <button class="button lisun-toggle-fv" data-product-id="<?php echo esc_attr($product['id']); ?>" title="<?php esc_attr_e('备用视频', 'lisun-ai-writer'); ?>">备用视频</button>
+                            <button class="button lisun-toggle-kw" data-product-id="<?php echo esc_attr($product['id']); ?>" title="<?php esc_attr_e('SEO 关键词', 'lisun-ai-writer'); ?>">默认关键词</button>
+                            </details>
+                        </td>
+                    </tr>
+                    <tr id="compose-<?php echo $pid; ?>" hidden>
+                        <td colspan="6">
+                            <div class="aiw-compose">
+                                <section>
+                                    <h3>本次写作主题</h3>
+                                    <?php if (current_user_can(LISUN_AI_Writer_Capabilities::MANAGE) && current_user_can('edit_post', $pid)): ?>
+                                        <button type="button" class="button aiw-research" data-id="<?php echo $pid; ?>">AI 推荐选题</button>
+                                        <p class="description">DeepSeek 联网搜索可能产生费用，每站每天最多 10 次，相同输入 24 小时内复用。</p>
+                                        <div class="aiw-candidates" aria-live="polite"></div>
+                                    <?php endif; ?>
+                                </section>
+                                <section>
+                                    <h3>生成待审草稿</h3>
+                                    <p><?php echo esc_html(strtoupper($lang) . ' · ' . $settings->get_default_provider() . ' · ' . $range['min'] . '–' . $range['max'] . ' 字'); ?></p>
+                                    <label for="keyword-<?php echo $pid; ?>">仅本次使用的关键词</label>
+                                    <input class="aiw-keyword" id="keyword-<?php echo $pid; ?>" type="text" maxlength="100"
+                                           aria-label="<?php esc_attr_e('仅本次使用的关键词', 'lisun-ai-writer'); ?>"
+                                           placeholder="<?php esc_attr_e('留空沿用已有关键词', 'lisun-ai-writer'); ?>">
+                                    <button class="button button-primary lisun-generate-btn"
+                                            data-product-id="<?php echo esc_attr($product['id']); ?>"
+                                            data-language="<?php echo esc_attr($lang); ?>"
+                                            data-status="draft">
+                                        <span class="dashicons dashicons-update"></span>
+                                        <?php esc_html_e('生成草稿', 'lisun-ai-writer'); ?>
+                                    </button>
+                                    <span class="lisun-result" aria-live="polite" id="result-<?php echo esc_attr($product['id']); ?>"></span>
+                                </section>
+                            </div>
                         </td>
                     </tr>
 

@@ -697,3 +697,26 @@ body:has(.lisun-ai-writer-wrap) { background: #f5f7fb; }
     .lisun-product-table .row-actions { opacity: 1; }
     .aiw-panel .form-table > tbody > tr > th { width: auto; }
 }
+
+.aiw-compose {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(230px, 2fr);
+    gap: 24px;
+    background: #f6f8fc;
+    padding: 20px;
+    text-align: left;
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+.aiw-compose h3 { margin: 0 0 12px; }
+.aiw-compose section { min-width: 0; }
+.lisun-ai-writer-wrap .aiw-compose input.aiw-keyword { width: 100%; display: block; margin: 6px 0 12px; }
+.aiw-compose .lisun-result, .aiw-latest { display: block; margin-top: 6px; }
+.aiw-material summary, .aiw-plan summary { cursor: pointer; color: #135e96; }
+.aiw-plan summary { padding: 12px 18px; font-weight: 600; }
+.aiw-material .button { display: block; margin-top: 5px; }
+.aiw-todos { display: flex; flex-wrap: wrap; gap: 18px; align-items: baseline; margin: 16px 0; }
+.aiw-dirty { border-left: 3px solid #b26200; padding-left: 10px; }
+@media (max-width: 782px) {
+    .aiw-compose { grid-template-columns: 1fr; padding: 12px; }
+}

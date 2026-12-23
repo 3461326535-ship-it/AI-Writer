@@ -62,6 +62,7 @@ class LISUN_AI_Writer_Admin_UI {
         add_action('wp_ajax_lisun_job_status',              array($this->ajax, 'ajax_job_status'));
         add_action('wp_ajax_lisun_restart_group_cycle',     array($this->ajax, 'ajax_restart_group_cycle'));
 
+        add_action('wp_ajax_lisun_inline_topics', array('LISUN_AI_Writer_Topic_Admin', 'inline_topics'));
         add_action('admin_enqueue_scripts', array($this, 'enqueue_assets'));
         add_action('admin_init', array($this, 'ensure_tables'));
     }
@@ -107,10 +108,17 @@ class LISUN_AI_Writer_Admin_UI {
 
         // 产品列表 + 生成
         add_submenu_page(
-            'lisun-ai-writer', __('文章创作', 'lisun-ai-writer'),
-            __('文章创作', 'lisun-ai-writer'),
+            'lisun-ai-writer', __('写文章', 'lisun-ai-writer'),
+            __('写文章', 'lisun-ai-writer'),
             LISUN_AI_Writer_Capabilities::GENERATE, 'lisun-ai-writer-products',
             array($this->pages, 'render_main_page')
+        );
+
+        add_submenu_page(
+            'lisun-ai-writer', __('文章管理', 'lisun-ai-writer'),
+            __('文章管理', 'lisun-ai-writer'),
+            LISUN_AI_Writer_Capabilities::MANAGE, 'lisun-ai-writer-articles',
+            array($this->pages, 'render_articles_page')
         );
 
         add_submenu_page(
@@ -121,8 +129,8 @@ class LISUN_AI_Writer_Admin_UI {
         );
 
         add_submenu_page(
-            'lisun-ai-writer', __('分组与定时', 'lisun-ai-writer'),
-            __('分组与定时', 'lisun-ai-writer'),
+            'lisun-ai-writer', __('自动写作', 'lisun-ai-writer'),
+            __('自动写作', 'lisun-ai-writer'),
             LISUN_AI_Writer_Capabilities::MANAGE, 'lisun-ai-writer-groups',
             array($this->pages, 'render_groups_page')
         );
@@ -135,8 +143,8 @@ class LISUN_AI_Writer_Admin_UI {
         );
 
         add_submenu_page(
-            'lisun-ai-writer', __('任务与日志', 'lisun-ai-writer'),
-            __('任务与日志', 'lisun-ai-writer'),
+            'lisun-ai-writer', __('运行记录', 'lisun-ai-writer'),
+            __('运行记录', 'lisun-ai-writer'),
             LISUN_AI_Writer_Capabilities::MANAGE, 'lisun-ai-writer-jobs',
             array($this->pages, 'render_jobs_page')
         );
@@ -165,6 +173,7 @@ class LISUN_AI_Writer_Admin_UI {
             array('jquery'), filemtime(LISUN_AI_WRITER_DIR . 'assets/js/admin.js'), true);
 
         wp_localize_script('lisun-ai-writer-admin', 'LISUN_AI_Writer', array(
+            'jobs_url' => current_user_can(LISUN_AI_Writer_Capabilities::MANAGE) ? admin_url('admin.php?page=lisun-ai-writer-jobs') : '',
             'ajax_url' => admin_url('admin-ajax.php'),
             'nonce'    => wp_create_nonce('lisun_ai_writer_nonce'),
             'i18n'     => array(

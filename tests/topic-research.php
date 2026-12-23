@@ -156,12 +156,25 @@ t($own_host_ref->invoke(null, 'https://standards.co.uk/guide') === false
 unset($GLOBALS['topic_home_url']);
 $admin_php = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-topic-admin.php');
 t(strpos($admin_php, 'Topic_Research::research($product, $language)') !== false && strpos($admin_php, 'Topic_Research::discover(') === false, 'topic research form receives the full sources/topics/selected envelope');
+class LISUN_AI_Writer_Capabilities {
+    public static function can_generate() { return true; }
+}
 $admin_results = new ReflectionMethod('LISUN_AI_Writer_Topic_Admin', 'results');
 @$admin_results->setAccessible(true);
 ob_start();
 $admin_results->invoke(null, $run);
 $admin_html = ob_get_clean();
 t(strpos($admin_html, 'lisun-ai-selected-topic') !== false && strpos($admin_html, 'notice-info') !== false, 'topic review page renders the automatic-selection banner and selected badge from a research envelope');
+ob_start();
+$admin_results->invoke(null, $run, 123, 'en', true);
+$inline_html = ob_get_clean();
+$new_count = count(array_filter($run['topics'], function ($topic) { return $topic['recommendation'] === 'new'; }));
+t($new_count > 0 && substr_count($inline_html, 'aiw-adopt') === $new_count, 'inline composer offers keyword adoption only for new topics');
+t(strpos($inline_html, 'lisun-generate-btn') === false, 'inline research cannot trigger direct draft creation');
+ob_start();
+$admin_results->invoke(null, $run, 123, 'en');
+$standalone_html = ob_get_clean();
+t(substr_count($standalone_html, 'lisun-generate-btn') === $new_count, 'standalone topic links retain the original draft action');
 t(!empty($run['selected']) && $run['selected']['id'] === 'T3' && $run['selected']['value_score'] === 96 && $run['selected']['topic_type'] === 'third_party_application', 'selection layer automatically picks the highest-value eligible NEW candidate');
 t(!empty($run['selected']['evidence_sources'][0]['excerpt']) && $run['selected']['evidence_sources'][0]['type'] === 'third_party_citation', 'selected brief carries the exact verified citation excerpt for the writing layer');
 t(count($run['topics']) === 3 && $run['topics'][2]['selected'] === true && $run['topics'][0]['selected'] === false, 'default selection is recorded on the chosen topic while alternatives stay visible');

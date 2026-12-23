@@ -17,11 +17,41 @@ jQuery(document).ready(function ($) {
             .find('input').prop('required', publishing).prop('checked', false);
     }).trigger('change');
 
+    $('.lisun-toolbar .lisun-filter-form select[name=lang]').on('change', function () {
+        this.form.submit();
+    });
+
+    $('.aiw-write').on('click', function () {
+        var panel = document.getElementById(this.getAttribute('aria-controls'));
+        panel.hidden = !panel.hidden;
+        this.setAttribute('aria-expanded', String(!panel.hidden));
+        if (!panel.hidden) $(panel).find('.aiw-keyword').trigger('focus');
+    });
+
+    $('.aiw-research').on('click', function () {
+        var $button = $(this).prop('disabled', true);
+        var $box = $button.siblings('.aiw-candidates').text('正在检索…');
+        $.post(ajaxUrl, {
+            action: 'lisun_inline_topics', nonce: ajaxNonce, product_id: $button.data('id'),
+            language: $button.closest('.aiw-compose').find('.lisun-generate-btn').data('language')
+        }).done(function (response) {
+            if (response.success) $box.html(response.data.html);
+            else $box.text(response.data.message || '选题失败，请重试');
+        }).fail(function (xhr) {
+            var data = xhr.responseJSON && xhr.responseJSON.data;
+            $box.text((data && data.message) || '选题失败，请刷新后重试');
+        }).always(function () { $button.prop('disabled', false); });
+    });
+
+    $(document).on('click', '.aiw-adopt', function () {
+        $(this).closest('.aiw-compose').find('.aiw-keyword').val($(this).attr('data-keyword')).trigger('focus');
+    });
+
     // ==================== 生成文章 ====================
     $('.lisun-generate-btn').on('click', function () {
         var $btn = $(this);
         var productId = $btn.data('product-id');
-        var language = $('.lisun-filter-form select[name=lang]').val() || $btn.data('language');
+        var language = $btn.data('language');
         var $result = $btn.siblings('.lisun-result');
         var keyword = $btn.attr('data-keyword') || $btn.siblings('.aiw-keyword').val() || '';
         var processed = (window.LISUN_PROCESSED_IDS || []).map(Number);
@@ -110,9 +140,10 @@ jQuery(document).ready(function ($) {
                         '<a href="' + d.view_url + '" target="_blank" class="button button-small">' + (i18n.view_article || 'View') + '</a>'
                     );
                     if ($btn.data('language') === language) {
-                        $('#product-row-' + productId).find('.lisun-badge')
-                            .removeClass('lisun-badge-pending').addClass('lisun-badge-done')
-                            .html('✓ ' + (i18n.success || 'Done').replace('！', ''));
+                        var $row = $('#product-row-' + productId);
+                        $row.find('.aiw-count').text(function (_, count) { return Number(count) + 1; });
+                        $row.find('.aiw-latest').text('刚刚');
+                        $row.find('.aiw-generated').text('已生成');
                         if (window.LISUN_PROCESSED_IDS && window.LISUN_PROCESSED_IDS.map(Number).indexOf(Number(productId)) === -1) {
                             window.LISUN_PROCESSED_IDS.push(Number(productId));
                         }
@@ -124,8 +155,11 @@ jQuery(document).ready(function ($) {
                     $btn.removeClass('generating').find('.dashicons').removeClass('spin');
                     $btn.prop('disabled', false);
                 } else {
-                    var label = d.status === 'retry_wait' ? (i18n.retrying || 'Retry scheduled...') : (i18n.queued || 'Queued...');
-                    $result.removeClass('success error').html('<em>' + label + '</em>');
+                    var label = d.status === 'retry_wait' ? (i18n.retrying || 'Retry scheduled...') : d.status === 'running' ? i18n.generating : (i18n.queued || 'Queued...');
+                    $result.removeClass('success error').text(label);
+                    if (window.LISUN_AI_Writer.jobs_url) {
+                        $result.append(' · 可以离开此页 ', $('<a>', { href: window.LISUN_AI_Writer.jobs_url, text: '查看任务' }));
+                    }
                     setTimeout(function () { pollJob(jobId, productId, $result, $btn, attempts + 1, language); }, 2500);
                 }
             },
@@ -320,9 +354,19 @@ jQuery(document).ready(function ($) {
     });
 
     // ==================== 分组管理（分组页面初始化） ====================
-    if (window.LISUN_GROUP_IDS && window.LISUN_GROUP_IDS.length) {
-        window.LISUN_GROUP_IDS.forEach(function(gid) { loadGroupProducts(gid); });
+    function openLinkedPlan() {
+        if (!/^#group-card-\d+$/.test(location.hash)) return;
+        $(location.hash).find('.aiw-plan').prop('open', true);
     }
+    $('.aiw-plan').on('toggle', function () {
+        if (this.open && !$(this).data('loaded')) {
+            $(this).data('loaded', true);
+            loadGroupProducts($(this).find('.lisun-cron-toggle').data('group-id'));
+        }
+    });
+    openLinkedPlan();
+    $(window).on('hashchange', openLinkedPlan);
+    $('.aiw-plan[open]').trigger('toggle');
 
     function loadGroupProducts(gid) {
         var $list = $('#product-list-' + gid);
@@ -538,29 +582,20 @@ jQuery(document).ready(function ($) {
     });
 
     // ==================== 分组调度管理 ====================
-    $(document).on('change', '.lisun-cron-toggle', function() {
-        var gid = $(this).data('group-id');
-        var checked = $(this).is(':checked');
-        var savedMode = $(this).closest('.lisun-group-card').find('.aiw-workflow option[selected]').val();
-        if (checked && savedMode === 'web_publish' && !confirm(i18n.confirm_resume_publish)) {
-            this.checked = false;
-            return;
-        }
-        $('#schedule-section-' + gid + ' .lisun-schedule-options').toggle(checked);
-        autoSaveSchedule(gid);
+    $('.lisun-schedule-section').on('input change', 'input, select', function () {
+        $(this).closest('.lisun-schedule-section').addClass('aiw-dirty')
+            .find('.lisun-schedule-status').css('color', '#925200').text('尚未保存，原调度仍生效');
     });
-
-    $(document).on('change', '.lisun-cron-interval, .lisun-cron-max-posts', function() {
-        autoSaveSchedule($(this).data('group-id'));
+    $(window).on('beforeunload', function (event) {
+        if ($('.aiw-dirty').length) {
+            event.preventDefault();
+            event.originalEvent.returnValue = true;
+        }
     });
 
     $(document).on('click', '.lisun-save-schedule', function() {
         saveSchedule($(this).data('group-id'), true);
     });
-
-    function autoSaveSchedule(gid) {
-        saveSchedule(gid, false);
-    }
 
     // ==================== 删除分组 ====================
     $(document).on('click', '.lisun-delete-group', function() {
@@ -591,7 +626,7 @@ jQuery(document).ready(function ($) {
         });
     });
 
-    // ==================== AI Model 自动保存 ====================
+    // ==================== AI Model 联动 ====================
     $(document).on('change', '.lisun-ai-provider', function() {
         var gid = $(this).data('group-id');
         var provider = $(this).val() || '';
@@ -603,7 +638,6 @@ jQuery(document).ready(function ($) {
             var $first = $model.find('option[data-provider="' + provider + '"]').first();
             $model.val($first.length ? $first.val() : '');
         }
-        autoSaveSchedule(gid);
     });
 
     $(document).on('change', '.lisun-ai-model', function() {
@@ -612,7 +646,6 @@ jQuery(document).ready(function ($) {
         if (provider) {
             $('#schedule-section-' + gid + ' .lisun-ai-provider').val(provider);
         }
-        autoSaveSchedule(gid);
     });
 
     function saveSchedule(gid, showAlert) {
@@ -627,6 +660,19 @@ jQuery(document).ready(function ($) {
         var $status  = $('#schedule-status-' + gid);
         var $btn     = $section.find('.lisun-save-schedule');
 
+        var $card = $section.closest('.lisun-group-card');
+        var $mode = $card.find('.aiw-workflow option[selected]');
+        if (enabled && $mode.val() !== $card.find('.aiw-workflow select').val()) {
+            $status.text('请先保存选题与发布流程，再启用调度。');
+            return;
+        }
+        if (enabled) {
+            var summary = $card.find('.lisun-group-name').text() + ' · ' + $mode.text().trim()
+                + ' · ' + $section.find('.lisun-cron-interval option:selected').text().trim()
+                + ' · 上限 ' + (maxPosts || '不限');
+            if (!confirm(summary + '\n' + ($mode.val() === 'web_publish' ? i18n.confirm_resume_publish : '确认按已保存的流程启用调度？'))) return;
+        }
+        var $fields = $section.find('input:enabled, select:enabled').prop('disabled', true);
         $btn.prop('disabled', true).text(i18n.saving || '保存中...');
 
         $.ajax({
@@ -645,9 +691,20 @@ jQuery(document).ready(function ($) {
                 ai_model: aiModel,
                 ai_provider: aiProvider
             },
+            complete: function () { $fields.prop('disabled', false); },
             success: function(resp) {
                 if (resp.success) {
                     $btn.prop('disabled', false).text('💾 ' + (i18n.save_schedule || '保存调度'));
+                    $section.removeClass('aiw-dirty');
+                    $card.toggleClass('lisun-group-active', !!enabled).toggleClass('lisun-group-inactive', !enabled);
+                    $card.find('.lisun-group-status-dot').toggleClass('active', !!enabled).attr('title', enabled ? '已启用' : '已暂停');
+                    $('.aiw-enabled-count').text($('.lisun-group-card.lisun-group-active').length);
+                    $card.find('.lisun-group-schedule-badge').hide();
+                    if (!$card.find('.lisun-restart-cycle').length) {
+                        $card.find('.lisun-group-cycle-badge').text(function (_, text) {
+                            return text.split('·')[0] + (enabled ? '· 进行中' : '· 已暂停');
+                        });
+                    }
                     $status.css('color', '#40c057');
                     if (enabled) {
                         $status.text('✅ ' + (i18n.saved || '已保存') + (resp.data && resp.data.msg ? ' — ' + resp.data.msg : ''));

@@ -4,7 +4,7 @@ if (!defined('ABSPATH')) exit;
 $metrics = array(
     array('archive', __('产品总数', 'lisun-ai-writer'), number_format_i18n($total_products)),
     array('media-document', __('已生成文章', 'lisun-ai-writer'), number_format_i18n($generated_articles)),
-    array('clock', __('已启用定时的分组', 'lisun-ai-writer'), $enabled_groups . ' / ' . count($groups)),
+    array('clock', __('已启用计划', 'lisun-ai-writer'), $enabled_groups . ' / ' . count($groups)),
     array('chart-bar', __('预估费用', 'lisun-ai-writer'), '¥' . number_format($stats['estimated_cost'] ?? 0, 2)),
 );
 $intervals = LISUN_AI_Writer_Settings::get_cron_intervals();
@@ -16,12 +16,18 @@ $intervals = LISUN_AI_Writer_Settings::get_cron_intervals();
         <p><?php esc_html_e('已有关键词可直接生成草稿，也可以先让 AI 推荐选题。', 'lisun-ai-writer'); ?></p>
         <?php if (current_user_can(LISUN_AI_Writer_Capabilities::GENERATE)): ?>
             <a class="button button-primary" href="<?php echo esc_url(admin_url('admin.php?page=lisun-ai-writer-products')); ?>">
-                <span class="dashicons dashicons-edit"></span> <?php esc_html_e('生成文章', 'lisun-ai-writer'); ?>
+                <span class="dashicons dashicons-edit"></span> <?php esc_html_e('写文章', 'lisun-ai-writer'); ?>
             </a>
         <?php endif; ?>
-        <a class="button" href="<?php echo esc_url(admin_url('admin.php?page=lisun-ai-writer-topics')); ?>">
-            <span class="dashicons dashicons-search"></span> <?php esc_html_e('研究选题', 'lisun-ai-writer'); ?>
+        <a class="button" href="<?php echo esc_url(admin_url('admin.php?page=lisun-ai-writer-groups')); ?>">
+            <span class="dashicons dashicons-clock"></span> <?php esc_html_e('自动写作', 'lisun-ai-writer'); ?>
         </a>
+    </section>
+    <section class="aiw-panel aiw-todos">
+        <h2>待处理</h2>
+        <a href="<?php echo esc_url(admin_url('admin.php?page=lisun-ai-writer-articles&state=review')); ?>">审核草稿及待审文章 (<?php echo (int) $review->found_posts; ?>)</a>
+        <a href="<?php echo esc_url(admin_url('admin.php?page=lisun-ai-writer-jobs&job_status=failed')); ?>">查看失败任务 (<?php echo (int) $failed; ?>)</a>
+        <a href="<?php echo esc_url(admin_url('admin.php?page=lisun-ai-writer-groups&completed=1')); ?>">查看已完成轮次的计划 (<?php echo (int) $completed; ?>)</a>
     </section>
     <div class="aiw-metrics">
         <?php foreach ($metrics as list($icon, $label, $value)): ?>
@@ -54,7 +60,7 @@ $intervals = LISUN_AI_Writer_Settings::get_cron_intervals();
                 <a class="aiw-more" href="<?php echo esc_url(admin_url('admin.php?page=lisun-ai-writer-groups')); ?>"><?php esc_html_e('管理 →', 'lisun-ai-writer'); ?></a>
                 <h2><?php esc_html_e('定时计划', 'lisun-ai-writer'); ?></h2>
                 <?php if (!$groups): ?>
-                    <p><?php esc_html_e('新建分组后即可设置生成频率。', 'lisun-ai-writer'); ?></p>
+                    <p><?php esc_html_e('新建计划后即可设置生成频率。', 'lisun-ai-writer'); ?></p>
                 <?php endif; ?>
                 <?php foreach (array_slice($groups, 0, 3) as $group): ?>
                     <div class="aiw-line">
