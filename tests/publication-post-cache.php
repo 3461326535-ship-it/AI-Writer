@@ -180,5 +180,24 @@ list($job, $config) = make_job();
 prime_worker_cache($job, $config);
 $result = LISUN_AI_Writer_Post_Type::publish_generated_article(3);
 chk($result === 'publish' && $GLOBALS['publication_calls'] === 1 && get_post_status(3) === 'publish' && get_post_meta(3, '_lisun_review_status', true) === 'published', 'direct publish still publishes an untouched generated draft after refreshing caches');
+
+// Direct-publish crash recovery: publication succeeded, but mark_succeeded was not written.
+$direct_config = array('post_status' => 'publish', 'inventory_item_id' => 55);
+$direct_job = (object) array('id' => 7, 'product_id' => 1, 'language' => 'en', 'post_id' => 3,
+    'trigger_type' => 'schedule', 'config_snapshot' => json_encode($direct_config));
+list($topic_job, $topic_config) = make_job();
+prime_worker_cache($topic_job, $topic_config);
+$GLOBALS['db_posts'][3]->post_status = 'publish';
+$GLOBALS['db_meta'][3]['_lisun_product_id'] = 1;
+$GLOBALS['db_meta'][3]['_lisun_language'] = 'en';
+chk(LISUN_AI_Writer_Post_Type::published_generated_checkpoint($direct_job) === 3, 'recovered direct-publish job recognizes its intact published article even while the review checkpoint is still pending');
+$GLOBALS['db_meta'][3]['_lisun_review_status'] = 'published';
+$GLOBALS['post_cache'][3]->post_status = 'draft';
+chk(LISUN_AI_Writer_Post_Type::published_generated_checkpoint($direct_job) === 3, 'verified published checkpoint is recognized after cache refresh even if the stale cache still says draft');
+$GLOBALS['db_meta'][3]['_lisun_job_id'] = 99;
+chk(LISUN_AI_Writer_Post_Type::published_generated_checkpoint($direct_job) === 0, 'published article linked to another job is not accepted as this job checkpoint');
+$GLOBALS['db_meta'][3]['_lisun_job_id'] = 7;
+$GLOBALS['db_posts'][3]->post_title = 'Human title changed after publication';
+chk(LISUN_AI_Writer_Post_Type::published_generated_checkpoint($direct_job) === 0, 'published checkpoint is rejected when title fingerprints show a later human edit');
 echo "$checks checks, $failed failed" . PHP_EOL;
 exit($failed ? 1 : 0);

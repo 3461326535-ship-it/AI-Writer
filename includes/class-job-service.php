@@ -547,7 +547,9 @@ class LISUN_AI_Writer_Job_Service {
         }
         $post_status = 'draft';
         try {
-            $published = !empty($config['topic_workflow']) ? LISUN_AI_Writer_Scheduled_Topics::published_checkpoint($job) : 0;
+            $published = !empty($config['topic_workflow'])
+                ? LISUN_AI_Writer_Scheduled_Topics::published_checkpoint($job)
+                : LISUN_AI_Writer_Post_Type::published_generated_checkpoint($job);
             $prepared = !empty($config['topic_workflow']) && !$published
                 ? LISUN_AI_Writer_Scheduled_Topics::prepare($job, $owner, $config) : $config;
         } catch (Throwable $ignored) {
@@ -647,7 +649,11 @@ class LISUN_AI_Writer_Job_Service {
                 return array('status' => $new_status ?: 'lease_lost', 'job_id' => $job_id, 'error' => $message, 'error_code' => $code);
             }
 
-            LISUN_AI_Writer_Job_Repository::mark_failed($job_id, $owner, $code, $message);
+            $marked_failed = LISUN_AI_Writer_Job_Repository::mark_failed($job_id, $owner, $code, $message);
+            if (!$marked_failed) {
+                LISUN_AI_Writer_Logger::warning('失败状态写入被拒绝：租约已失效，保留库存和槽位供当前 Worker 处理。', array('job_id' => $job_id));
+                return array('status' => 'lease_lost', 'job_id' => $job_id, 'error' => $message, 'error_code' => $code);
+            }
             if (class_exists('LISUN_AI_Writer_Inventory_Planner')) {
                 LISUN_AI_Writer_Inventory_Planner::release_job($job, 'failed');
             }

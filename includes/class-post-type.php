@@ -552,6 +552,33 @@ class LISUN_AI_Writer_Post_Type {
     }
 
     /**
+     * A recovered direct-publish job may have already published successfully
+     * before its success checkpoint was written. Recognize only that exact
+     * generated article, with its original title/body fingerprints intact.
+     * Topic-workflow jobs keep their own separate publication checkpoint.
+     */
+    public static function published_generated_checkpoint($job) {
+        if (!is_object($job) || empty($job->id)) return 0;
+        $config = json_decode((string) ($job->config_snapshot ?? ''), true);
+        if (!is_array($config) || ($config['post_status'] ?? '') !== 'publish' || !empty($config['topic_workflow'])) return 0;
+        $post_id = (int) ($job->post_id ?? 0);
+        if ($post_id <= 0) return 0;
+        clean_post_cache($post_id);
+        wp_cache_delete($post_id, 'posts');
+        wp_cache_delete($post_id, 'post_meta');
+        $post = get_post($post_id);
+        if (!$post || $post->post_status !== 'publish' || !in_array($post->post_type, array('post', 'news'), true)) return 0;
+        if ((int) get_post_meta($post_id, '_lisun_job_id', true) !== (int) $job->id) return 0;
+        if ((int) get_post_meta($post_id, '_lisun_product_id', true) !== (int) ($job->product_id ?? 0)
+            || (string) get_post_meta($post_id, '_lisun_language', true) !== (string) ($job->language ?? '')) return 0;
+        $review = (string) get_post_meta($post_id, '_lisun_review_status', true);
+        if (!in_array($review, array('pending_review', 'published'), true)) return 0;
+        if ((string) get_post_meta($post_id, '_lisun_generated_title_hash', true) === ''
+            || (string) get_post_meta($post_id, '_lisun_generated_content_hash', true) === '') return 0;
+        return self::generated_fingerprints_modified($post) ? 0 : $post_id;
+    }
+
+    /**
      * Find any article already linked to a job, regardless of status.
      */
     public static function find_by_job_id($job_id) {
@@ -690,6 +717,11 @@ class LISUN_AI_Writer_Post_Type {
         if ($post->post_status !== 'draft') {
             return true;
         }
+        return self::generated_fingerprints_modified($post);
+    }
+
+    /** Compare stored generation fingerprints with the current title/body. */
+    private static function generated_fingerprints_modified($post) {
         $title_hash = (string) get_post_meta($post->ID, '_lisun_generated_title_hash', true);
         $content_hash = (string) get_post_meta($post->ID, '_lisun_generated_content_hash', true);
         if ($title_hash === '' || $content_hash === '') {
