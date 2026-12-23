@@ -560,6 +560,27 @@ class LISUN_AI_Writer_Admin_Ajax {
         wp_send_json_success(array('fallback_video' => $vid));
     }
 
+    public function ajax_save_product_youtube_playlist() {
+        $this->require_generate();
+        $pid = (int) ($_POST['product_id'] ?? 0);
+        $this->require_product_access($pid);
+        $playlist = trim(sanitize_text_field(wp_unslash((string) ($_POST['youtube_playlist'] ?? ''))));
+        if (strlen($playlist) > 500) wp_send_json_error(array('message' => __('播放列表地址过长。', 'lisun-ai-writer')), 400);
+        if ($playlist !== '' && !preg_match('/^[A-Za-z0-9_-]{10,200}$/', $playlist) && !filter_var($playlist, FILTER_VALIDATE_URL)) {
+            wp_send_json_error(array('message' => __('请输入有效的 YouTube 播放列表 URL 或 ID。', 'lisun-ai-writer')), 400);
+        }
+        if ($playlist !== '') update_post_meta($pid, '_lisun_ai_youtube_playlist', $playlist);
+        else delete_post_meta($pid, '_lisun_ai_youtube_playlist');
+        wp_send_json_success(array('youtube_playlist' => $playlist));
+    }
+
+    public function ajax_get_product_youtube_playlist() {
+        $this->require_generate();
+        $pid = (int) ($_POST['product_id'] ?? 0);
+        $this->require_product_access($pid);
+        wp_send_json_success(array('youtube_playlist' => (string) get_post_meta($pid, '_lisun_ai_youtube_playlist', true)));
+    }
+
     // ==================== 分组导入/导出 ====================
 
     public function ajax_export_group() {

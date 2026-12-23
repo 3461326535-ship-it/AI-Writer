@@ -41,7 +41,8 @@ $status = $status ?? $current_status ?? 'draft';
                 <option value="zh" <?php selected($lang, 'zh'); ?>><?php esc_html_e('中文', 'lisun-ai-writer'); ?></option>
                 <option value="en" <?php selected($lang, 'en'); ?>><?php esc_html_e('英文', 'lisun-ai-writer'); ?></option>
             </select>
-            <span class="description"><?php esc_html_e('手动生成仅保存草稿，留空沿用已有关键词', 'lisun-ai-writer'); ?></span>
+            <label class="lisun-plan-only-filter" style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap"><input type="checkbox" name="in_plan" value="1" <?php checked(!empty($in_plan)); ?>><?php echo esc_html(sprintf(__('计划产品 (%d)', 'lisun-ai-writer'), count($plan_product_ids ?? array()))); ?></label>
+            <span class="description"><?php esc_html_e('手动生成仅保存草稿，可填写本次关键词', 'lisun-ai-writer'); ?></span>
             <button type="submit" class="button"><?php esc_html_e('筛选', 'lisun-ai-writer'); ?></button>
         </form>
         <div class="lisun-stats">
@@ -59,12 +60,11 @@ $status = $status ?? $current_status ?? 'draft';
                 <th style="width:110px"><?php esc_html_e('型号', 'lisun-ai-writer'); ?></th>
                 <th style="width:90px"><?php esc_html_e('状态', 'lisun-ai-writer'); ?></th>
                 <th style="width:235px"><?php esc_html_e('操作', 'lisun-ai-writer'); ?></th>
-                <th style="width:44px"></th>
             </tr>
         </thead>
         <tbody>
             <?php if (empty($products)): ?>
-                <tr><td colspan="6"><?php esc_html_e('没有找到产品。', 'lisun-ai-writer'); ?></td></tr>
+                <tr><td colspan="5"><?php esc_html_e('没有找到产品。', 'lisun-ai-writer'); ?></td></tr>
             <?php else: ?>
                 <?php foreach ($products as $product): ?>
                     <tr id="product-row-<?php echo esc_attr($product['id']); ?>">
@@ -86,7 +86,7 @@ $status = $status ?? $current_status ?? 'draft';
                         </td>
                         <td>
                             <input class="aiw-keyword" type="text" maxlength="100"
-                                   aria-label="<?php esc_attr_e('仅本次使用的关键词', 'lisun-ai-writer'); ?>"
+                                   aria-label="<?php esc_attr_e('本次生成使用的关键词', 'lisun-ai-writer'); ?>"
                                    placeholder="<?php esc_attr_e('关键词（可选）', 'lisun-ai-writer'); ?>">
                             <button class="button button-primary lisun-generate-btn"
                                     data-product-id="<?php echo esc_attr($product['id']); ?>"
@@ -100,13 +100,12 @@ $status = $status ?? $current_status ?? 'draft';
                         <td style="white-space:nowrap">
                             <button class="button lisun-icon-btn lisun-toggle-ext" data-product-id="<?php echo esc_attr($product['id']); ?>" title="<?php esc_attr_e('外站链接', 'lisun-ai-writer'); ?>" aria-label="<?php esc_attr_e('外站链接', 'lisun-ai-writer'); ?>"><?php echo LISUN_AI_Writer_Admin_Pages::icon('link'); ?></button>
                             <button class="button lisun-icon-btn lisun-toggle-fv" data-product-id="<?php echo esc_attr($product['id']); ?>" title="<?php esc_attr_e('备用视频', 'lisun-ai-writer'); ?>" aria-label="<?php esc_attr_e('备用视频', 'lisun-ai-writer'); ?>"><?php echo LISUN_AI_Writer_Admin_Pages::icon('video'); ?></button>
-                            <button class="button lisun-icon-btn lisun-toggle-kw" data-product-id="<?php echo esc_attr($product['id']); ?>" title="<?php esc_attr_e('产品关键词', 'lisun-ai-writer'); ?>" aria-label="<?php esc_attr_e('产品关键词', 'lisun-ai-writer'); ?>"><?php echo LISUN_AI_Writer_Admin_Pages::icon('tag'); ?></button>
                         </td>
                     </tr>
 
                     <!-- 外站链接面板行 -->
                     <tr class="lisun-ext-panel" id="ext-panel-<?php echo esc_attr($product['id']); ?>" style="display:none">
-                        <td colspan="6" style="background:#fef9e7;border-bottom:2px solid #f0d070;padding:10px 14px">
+                        <td colspan="5" style="background:#fef9e7;border-bottom:2px solid #f0d070;padding:10px 14px">
                             <label style="display:block;font-size:12px;font-weight:600;color:#856404;margin-bottom:4px">🔗 <?php esc_html_e('产品外站链接', 'lisun-ai-writer'); ?></label>
                             <input type="url" class="lisun-product-ext large-text" id="ext-input-<?php echo esc_attr($product['id']); ?>"
                                    data-product-id="<?php echo esc_attr($product['id']); ?>"
@@ -121,7 +120,7 @@ $status = $status ?? $current_status ?? 'draft';
 
                     <!-- 备用视频面板行 -->
                     <tr class="lisun-fv-panel lisun-panel-row" id="fv-panel-<?php echo esc_attr($product['id']); ?>" style="display:none">
-                        <td colspan="6" style="background:#f0f4ff;border-bottom:2px solid #b0c4f0;padding:10px 14px">
+                        <td colspan="5" style="background:#f0f4ff;border-bottom:2px solid #b0c4f0;padding:10px 14px">
                             <label style="display:block;font-size:12px;font-weight:600;color:#2f4ac2;margin-bottom:4px">🎬 <?php esc_html_e('产品备用视频 ID', 'lisun-ai-writer'); ?></label>
                             <input type="text" class="lisun-product-fv large-text" id="fv-input-<?php echo esc_attr($product['id']); ?>"
                                    data-product-id="<?php echo esc_attr($product['id']); ?>"
@@ -132,22 +131,16 @@ $status = $status ?? $current_status ?? 'draft';
                                 <span class="lisun-fv-result" id="fv-result-<?php echo esc_attr($product['id']); ?>" style="font-size:12px"></span>
                             </div>
                             <p style="margin:6px 0 0;font-size:11px;color:#6b7db3"><?php esc_html_e('产品自身无视频时使用此 ID。', 'lisun-ai-writer'); ?></p>
-                        </td>
-                    </tr>
-
-                    <!-- 关键词面板行 -->
-                    <tr class="lisun-kw-panel" id="kw-panel-<?php echo esc_attr($product['id']); ?>" style="display:none">
-                        <td colspan="6" style="background:var(--lisun-gray-50);border-bottom:2px solid var(--lisun-gray-200);padding:10px 14px">
-                            <input type="text" class="lisun-product-kw large-text" id="kw-input-<?php echo esc_attr($product['id']); ?>"
-                                   data-product-id="<?php echo esc_attr($product['id']); ?>"
-                                   placeholder="<?php esc_attr_e('产品 SEO 关键词，逗号分隔', 'lisun-ai-writer'); ?>"
-                                   style="display:block;width:100%;max-width:600px;box-sizing:border-box;border:1px solid var(--lisun-gray-400);border-radius:4px;padding:6px 10px;font-size:13px">
+                            <div style="height:1px;background:#cbd8f5;margin:10px 0"></div>
+                            <label style="display:block;font-size:12px;font-weight:600;color:#2f4ac2;margin-bottom:4px"><?php esc_html_e('YouTube 播放列表', 'lisun-ai-writer'); ?></label>
+                            <input type="text" class="lisun-product-playlist large-text" id="playlist-input-<?php echo esc_attr($product['id']); ?>" data-product-id="<?php echo esc_attr($product['id']); ?>" placeholder="https://www.youtube.com/playlist?list=..." style="display:block;width:100%;max-width:600px;box-sizing:border-box;border:1px solid #a0b8e8;border-radius:4px;padding:6px 10px;font-size:13px">
                             <div style="display:flex;align-items:center;gap:8px;margin-top:6px">
-                                <button class="button button-small lisun-save-product-kw" data-product-id="<?php echo esc_attr($product['id']); ?>"><?php esc_html_e('保存', 'lisun-ai-writer'); ?></button>
-                                <span class="lisun-kw-result" id="pkw-result-<?php echo esc_attr($product['id']); ?>" style="font-size:12px"></span>
+                                <button type="button" class="button button-small lisun-save-playlist" data-product-id="<?php echo esc_attr($product['id']); ?>"><?php esc_html_e('保存播放列表', 'lisun-ai-writer'); ?></button>
+                                <span class="lisun-playlist-result" id="playlist-result-<?php echo esc_attr($product['id']); ?>" style="font-size:12px"></span>
                             </div>
                         </td>
                     </tr>
+
                 <?php endforeach; ?>
             <?php endif; ?>
         </tbody>
@@ -158,7 +151,7 @@ $status = $status ?? $current_status ?? 'draft';
         <div class="tablenav"><div class="tablenav-pages">
             <?php
             $base_url = add_query_arg(
-                array('page' => 'lisun-ai-writer-products', 'lang' => $lang, 'status' => $status, 's' => $search, 'group_id' => $group_id),
+                    array('page' => 'lisun-ai-writer-products', 'lang' => $lang, 'status' => $status, 's' => $search, 'group_id' => $group_id, 'in_plan' => !empty($in_plan) ? 1 : 0),
                 admin_url('admin.php')
             );
             for ($i = 1; $i <= $pages; $i++) {
@@ -196,6 +189,15 @@ jQuery(document).ready(function($){
                     });
                     $inp.data('loaded', true);
                 }
+                var $pl = $('#playlist-input-'+pid);
+                if (!$pl.data('loaded')) {
+                    $.ajax({
+                        url: AJAX, type: 'POST', dataType: 'json',
+                        data: {action:'lisun_get_product_youtube_playlist',nonce:NONCE,product_id:pid},
+                        success: function(r){ if(r.success) $pl.val(r.data.youtube_playlist || ''); }
+                    });
+                    $pl.data('loaded', true);
+                }
                 $p.addClass('fv-open')[0].style.setProperty('display','table-row','important');
             }
         });
@@ -214,6 +216,21 @@ jQuery(document).ready(function($){
                 },
                 error: function(){ $res.css('color','#d63638').text('✗').fadeIn().delay(1500).fadeOut(); },
                 complete: function(){ $btn.prop('disabled',false).text('保存'); }
+            });
+        });
+        $(document).off('click', '.lisun-save-playlist').on('click', '.lisun-save-playlist', function(){
+            var pid = $(this).data('product-id');
+            var playlist = $('#playlist-input-'+pid).val().trim();
+            var $btn = $(this), $res = $('#playlist-result-'+pid);
+            $btn.prop('disabled',true).text('...');
+            $.ajax({
+                url: AJAX, type: 'POST', dataType: 'json',
+                data: {action:'lisun_save_product_youtube_playlist',nonce:NONCE,product_id:pid,youtube_playlist:playlist},
+                success: function(r){
+                    $res.css('color',r.success?'#1a7d2c':'#d63638').text(r.success?'✓':((r.data&&r.data.message)||'✗')).fadeIn().delay(1500).fadeOut();
+                },
+                error: function(xhr){ var msg=xhr.responseJSON&&xhr.responseJSON.data&&xhr.responseJSON.data.message; $res.css('color','#d63638').text(msg||'✗').fadeIn().delay(1500).fadeOut(); },
+                complete: function(){ $btn.prop('disabled',false).text('保存播放列表'); }
             });
         });
     }, 0);

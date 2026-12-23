@@ -12,6 +12,7 @@ class LISUN_AI_Writer_Inventory_Planner {
     const CUTOVER_OPTION = 'lisun_ai_writer_inventory_cutover';
     const SLOT_GRACE = 1800;
     const MAX_BATCH = 2000;
+    const MAX_AUTO_RETRIES = 3;
 
     public static function tables_ready() {
         return (bool) get_transient('lisun_ai_writer_tables_ok');
@@ -327,6 +328,13 @@ class LISUN_AI_Writer_Inventory_Planner {
         $config['target_keyword'] = (string) $item['keyword'];
         $config['inventory_item_id'] = (int) $item['id'];
         $config['inventory_slot_id'] = (int) $slot_id;
+        $products = self::products_by_id();
+        if (!empty($products[(int) $item['product_id']]) && class_exists('LISUN_AI_Writer_Media_Pool')) {
+            try {
+                $selection = LISUN_AI_Writer_Media_Pool::select_for_product((int) $item['product_id'], $products[(int) $item['product_id']]);
+                if (is_array($selection)) $config['media_selection'] = $selection;
+            } catch (Throwable $ignored) {}
+        }
         $job_id = LISUN_AI_Writer_Job_Repository::enqueue(array(
             'group_id' => null, 'product_id' => (int) $item['product_id'], 'language' => $plan['language'], 'cycle_no' => null,
             'trigger_type' => 'schedule', 'requested_by' => get_current_user_id(),
@@ -363,6 +371,8 @@ class LISUN_AI_Writer_Inventory_Planner {
         $enabled_ts = $plan['enabled_at_utc'] ? strtotime($plan['enabled_at_utc'] . ' UTC') : 0;
         $results = array(); $table = self::slots_table(); $now_sql = gmdate('Y-m-d H:i:s', $now_ts);
         try {
+            $retries = self::retry_failed_slots($plan, $now_ts);
+            foreach ($retries as $retry) $results[] = $retry;
             foreach ($plan['slots'] as $time) {
                 $ts = (new DateTimeImmutable($date . ' ' . $time . ':00', $tz))->getTimestamp();
                 if ($ts > $now_ts || ($enabled_ts && $ts < $enabled_ts)) continue;
@@ -389,6 +399,49 @@ class LISUN_AI_Writer_Inventory_Planner {
                 } else { $queued['status'] = 'queued'; $queued['slot'] = $time; $results[] = $queued; }
             }
         } finally { LISUN_AI_Writer_Admission_Lock::release(); }
+        return $results;
+    }
+
+    /** Whether the currently selected AI provider has at least one non-empty key. */
+    public static function credentials_available() {
+        $settings = new LISUN_AI_Writer_Settings();
+        $provider = $settings->get_default_provider();
+        foreach ((array) $settings->get_api_keys_for_provider($provider) as $key) {
+            if (trim((string) $key) !== '') return true;
+        }
+        return false;
+    }
+
+    /**
+     * Retry today's terminal failed plan slots with a fresh reservation/job.
+     * Missing credentials are not a failure worth burning retries on: wait
+     * until a key exists. Other failures get up to MAX_AUTO_RETRIES retries.
+     */
+    public static function retry_failed_slots($plan, $now_ts = null) {
+        global $wpdb; $now_ts = $now_ts ?: time(); $tz = wp_timezone();
+        $date = (new DateTimeImmutable('@' . $now_ts))->setTimezone($tz)->format('Y-m-d');
+        $table = self::slots_table(); $now_sql = gmdate('Y-m-d H:i:s', $now_ts); $results = array();
+        $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM {$table} WHERE plan_date=%s AND status='failed' AND retry_count < %d ORDER BY slot_time ASC", $date, self::MAX_AUTO_RETRIES), ARRAY_A);
+        foreach ((array) $rows as $slot) {
+            $job = $slot['job_id'] ? LISUN_AI_Writer_Job_Repository::get((int) $slot['job_id']) : null;
+            if (!$job || $job->status !== LISUN_AI_Writer_Job_Repository::STATUS_FAILED) continue;
+            if ($job->last_error_code === 'no_api_key' && !self::credentials_available()) {
+                $wpdb->update($table, array('reason' => '等待配置 API Key', 'updated_at_utc' => $now_sql), array('id' => (int) $slot['id']), array('%s','%s'), array('%d'));
+                continue;
+            }
+            $item = self::reserve_item($plan, $now_ts);
+            if (is_wp_error($item)) {
+                $wpdb->update($table, array('reason' => $item->get_error_message(), 'updated_at_utc' => $now_sql), array('id' => (int) $slot['id']), array('%s','%s'), array('%d'));
+                continue;
+            }
+            $queued = self::enqueue_reserved($plan, $item, 0);
+            if (is_wp_error($queued)) {
+                $wpdb->update($table, array('reason' => $queued->get_error_message(), 'updated_at_utc' => $now_sql), array('id' => (int) $slot['id']), array('%s','%s'), array('%d'));
+                continue;
+            }
+            $wpdb->query($wpdb->prepare("UPDATE {$table} SET status='queued', reason=NULL, job_id=%d, product_id=%d, inventory_id=%d, retry_count=retry_count+1, last_retry_at_utc=%s, updated_at_utc=%s WHERE id=%d AND status='failed'", (int) $queued['job_id'], (int) $queued['product_id'], (int) $queued['inventory_id'], $now_sql, $now_sql, (int) $slot['id']));
+            $results[] = array('status' => 'retry_queued', 'slot' => $slot['slot_time'], 'job_id' => (int) $queued['job_id'], 'retry' => (int) $slot['retry_count'] + 1);
+        }
         return $results;
     }
 

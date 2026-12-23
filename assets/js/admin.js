@@ -212,46 +212,6 @@ jQuery(document).ready(function ($) {
         $(this).next('.lisun-log-context').slideToggle();
     });
 
-    // ==================== 产品级关键词 ====================
-    $(document).on('click', '.lisun-toggle-kw', function () {
-        var pid = $(this).data('product-id');
-        var $panel = $('#kw-panel-' + pid);
-        var $input = $('#kw-input-' + pid);
-
-        if ($panel.is(':visible')) {
-            $panel.hide();
-        } else {
-            $('.lisun-ext-panel,.lisun-fv-panel,.lisun-kw-panel').not($panel).hide();
-            if (!$input.data('loaded')) {
-                $.ajax({
-                    url: ajaxUrl, type: 'POST', dataType: 'json',
-                    data: { action: 'lisun_get_product_keywords', nonce: ajaxNonce, product_id: pid },
-                    success: function (resp) { if (resp.success) $input.val(resp.data.keywords); }
-                });
-                $input.data('loaded', true);
-            }
-            $panel.show();
-        }
-    });
-
-    // 保存产品关键词
-    $('.lisun-save-product-kw').on('click', function () {
-        var $btn = $(this), pid = $btn.data('product-id');
-        var kw = $('#kw-input-' + pid).val();
-        var $res = $('#pkw-result-' + pid);
-        $btn.prop('disabled', true).text('Saving...');
-        $.ajax({
-            url: ajaxUrl, type: 'POST', dataType: 'json',
-            data: { action: 'lisun_save_product_keywords', nonce: ajaxNonce, product_id: pid, keywords: kw },
-            success: function (resp) {
-                $res.css('color', resp.success ? '#1a7d2c' : '#d63638')
-                    .text(resp.success ? '✓' : '✗').fadeIn().delay(1500).fadeOut();
-            },
-            error: function () { $res.css('color', '#d63638').text('✗ Network error').fadeIn().delay(1500).fadeOut(); },
-            complete: function () { $btn.prop('disabled', false).text(i18n.save || '保存'); }
-        });
-    });
-
     // ==================== 产品外站链接 ====================
     $(document).on('click', '.lisun-toggle-ext', function () {
         var pid = $(this).data('product-id');

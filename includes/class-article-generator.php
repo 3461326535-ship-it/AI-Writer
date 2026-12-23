@@ -104,6 +104,10 @@ class LISUN_AI_Writer_Article_Generator {
             return new WP_Error('product_not_found', sprintf(__('未找到产品 #%d。', 'lisun-ai-writer'), $product_id));
         }
 
+        if (empty($options['media_selection']) && class_exists('LISUN_AI_Writer_Media_Pool')) {
+            $product_selection = LISUN_AI_Writer_Media_Pool::select_for_product((int) $product_id, $product);
+            if (is_array($product_selection)) $options['media_selection'] = $product_selection;
+        }
         if (!empty($options['media_selection']) && is_array($options['media_selection'])) {
             $product = LISUN_AI_Writer_Media_Pool::apply_to_product($product, $options['media_selection']);
         }

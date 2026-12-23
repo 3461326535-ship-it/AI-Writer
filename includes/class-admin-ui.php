@@ -56,6 +56,8 @@ class LISUN_AI_Writer_Admin_UI {
         add_action('wp_ajax_lisun_get_external_link',      array($this->ajax, 'ajax_get_external_link'));
         add_action('wp_ajax_lisun_save_fallback_video',    array($this->ajax, 'ajax_save_fallback_video'));
         add_action('wp_ajax_lisun_get_fallback_video',     array($this->ajax, 'ajax_get_fallback_video'));
+        add_action('wp_ajax_lisun_save_product_youtube_playlist', array($this->ajax, 'ajax_save_product_youtube_playlist'));
+        add_action('wp_ajax_lisun_get_product_youtube_playlist',  array($this->ajax, 'ajax_get_product_youtube_playlist'));
         add_action('wp_ajax_lisun_get_jobs',                array($this->ajax, 'ajax_get_jobs'));
         add_action('wp_ajax_lisun_retry_job',               array($this->ajax, 'ajax_retry_job'));
         add_action('wp_ajax_lisun_cancel_job',              array($this->ajax, 'ajax_cancel_job'));

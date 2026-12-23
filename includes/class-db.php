@@ -18,7 +18,7 @@ const TABLE_INVENTORY      = 'lisun_ai_writer_inventory';
 const TABLE_PLAN_SLOTS     = 'lisun_ai_writer_plan_slots';
 const TABLE_PLAN_PRODUCTS  = 'lisun_ai_writer_plan_products';
 
-const DB_VERSION = '2.14.0';
+const DB_VERSION = '2.15.0';
 
     public static function table($name) {
         global $wpdb;
@@ -79,7 +79,7 @@ const DB_VERSION = '2.14.0';
                 'indexes' => array('PRIMARY', 'product_language_hash', 'status_product'),
             ),
             self::TABLE_PLAN_SLOTS => array(
-                'columns' => array('id', 'plan_date', 'slot_key', 'slot_time', 'status', 'reason', 'job_id', 'product_id', 'inventory_id', 'created_at_utc', 'updated_at_utc'),
+                'columns' => array('id', 'plan_date', 'slot_key', 'slot_time', 'status', 'reason', 'job_id', 'product_id', 'inventory_id', 'retry_count', 'last_retry_at_utc', 'created_at_utc', 'updated_at_utc'),
                 'indexes' => array('PRIMARY', 'date_slot', 'job_id'),
             ),
             self::TABLE_PLAN_PRODUCTS => array(
@@ -252,6 +252,8 @@ const DB_VERSION = '2.14.0';
             job_id BIGINT UNSIGNED DEFAULT NULL,
             product_id BIGINT UNSIGNED DEFAULT NULL,
             inventory_id BIGINT UNSIGNED DEFAULT NULL,
+            retry_count TINYINT UNSIGNED NOT NULL DEFAULT 0,
+            last_retry_at_utc DATETIME DEFAULT NULL,
             created_at_utc DATETIME NOT NULL,
             updated_at_utc DATETIME NOT NULL,
             PRIMARY KEY  (id),
@@ -489,6 +491,28 @@ const DB_VERSION = '2.14.0';
             $now = gmdate('Y-m-d H:i:s');
             foreach ((array) $existing as $r) {
                 $wpdb->query($wpdb->prepare("INSERT IGNORE INTO {$members} (product_id,language,active,created_at_utc,updated_at_utc) VALUES (%d,%s,0,%s,%s)", (int) $r['product_id'], $r['language'], $now, $now));
+            }
+        }
+        if (version_compare($from_version, '2.15.0', '<')) {
+            self::migrate_legacy_group_playlists();
+        }
+    }
+
+    /** Carry retired group playlists to each member product, without overwriting product-specific values. */
+    public static function migrate_legacy_group_playlists() {
+        global $wpdb;
+        $groups = $wpdb->prefix . self::TABLE_GROUPS;
+        $members = $wpdb->prefix . self::TABLE_GROUP_PRODUCTS;
+        $rows = $wpdb->get_results("SELECT id,youtube_playlist FROM {$groups} WHERE youtube_playlist IS NOT NULL AND youtube_playlist <> ''", ARRAY_A);
+        foreach ((array) $rows as $group) {
+            $playlist = trim((string) $group['youtube_playlist']);
+            if ($playlist === '') continue;
+            $ids = (array) $wpdb->get_col($wpdb->prepare("SELECT product_id FROM {$members} WHERE group_id=%d", (int) $group['id']));
+            foreach ($ids as $pid) {
+                $pid = (int) $pid;
+                if ($pid <= 0 || get_post_meta($pid, '_lisun_ai_youtube_playlist', true) === '') {
+                    if ($pid > 0 && get_post($pid)) update_post_meta($pid, '_lisun_ai_youtube_playlist', $playlist);
+                }
             }
         }
     }

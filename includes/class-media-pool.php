@@ -51,6 +51,24 @@ final class LISUN_AI_Writer_Media_Pool {
     }
 
     /**
+     * Per-product YouTube playlist for the central content plan and manual runs.
+     * A saved product playlist is an explicit opt-in; it does not depend on the
+     * retired group switch.
+     */
+    public static function select_for_product($product_id, $product) {
+        $product_id = (int) $product_id;
+        $playlist = trim((string) get_post_meta($product_id, '_lisun_ai_youtube_playlist', true));
+        if ($playlist === '') return null;
+        $settings = new LISUN_AI_Writer_Settings();
+        $fallback = !empty($settings->get('youtube_video_fallback', true));
+        return array(
+            'selected_at_utc' => gmdate('Y-m-d H:i:s'),
+            'image' => array('source' => 'product'),
+            'video' => self::select_video(array('id' => 0, 'media_scope' => 'product-' . $product_id), $product, $playlist, $fallback),
+        );
+    }
+
+    /**
      * Apply the frozen selection to the product evidence immediately before
      * prompt construction and final media rendering.
      *
@@ -377,7 +395,7 @@ final class LISUN_AI_Writer_Media_Pool {
                 $titles[$id] = (string) ($video['title'] ?? '');
             }
         }
-        $scope = 'youtube:' . (int) ($group['id'] ?? 0) . ':' . $playlist_id;
+            $scope = 'youtube:' . (string) ($group['media_scope'] ?? (int) ($group['id'] ?? 0)) . ':' . $playlist_id;
         $avoid = self::is_valid_video_id((string) ($product['video_id'] ?? '')) ? (string) $product['video_id'] : null;
         $chosen = self::take_from_cycle($scope, $ids, $avoid);
         if (!is_string($chosen) || $chosen === '' || !isset($titles[$chosen])) {
