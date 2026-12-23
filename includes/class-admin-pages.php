@@ -1052,7 +1052,7 @@ class LISUN_AI_Writer_Admin_Pages {
                         <td>
                             <input type="hidden" name="default_status" value="draft">
                             <strong><?php esc_html_e('手动生成待审草稿', 'lisun-ai-writer'); ?></strong>
-                            <p class="description"><?php esc_html_e('手动写作仅生成草稿。定时自动发布需要在分组内单独授权。', 'lisun-ai-writer'); ?></p>
+                        <p class="description"><?php esc_html_e('手动生成和内容计划仅生成待审草稿。', 'lisun-ai-writer'); ?></p>
                         </td>
                     </tr>
                     <?php elseif ($section === 'ai'): ?>
@@ -1126,13 +1126,13 @@ class LISUN_AI_Writer_Admin_Pages {
                                        value="<?php echo esc_attr($options['default_top_p'] ?? 1.0); ?>"
                                        min="0" max="1" step="0.1" style="width:70px">
                             </label>
-                            <p class="description"><?php esc_html_e('Temperature 越高越随机，Top P 控制采样范围。可在各分组内覆盖。输出长度预算按文章字数范围自动计算，不需手动设置。', 'lisun-ai-writer'); ?></p>
+                            <p class="description"><?php esc_html_e('Temperature 越高越随机，Top P 控制采样范围。输出长度预算按文章字数范围自动计算，不需手动设置。', 'lisun-ai-writer'); ?></p>
                         </td>
                     </tr>
                     <?php elseif ($section === 'media'): ?>
                     <tr>
                         <th><?php esc_html_e('媒体池配置', 'lisun-ai-writer'); ?></th>
-                        <td><p class="description"><?php esc_html_e('这里保存全站共用的 YouTube API Key、轮换总开关和回退策略；图片来源和每个组的 YouTube playlist 都在「分组与定时」的各组卡片中单独配置。保存后对之后入队的分组任务生效；已生成的文章和队列里的旧任务不会回溯改媒体。', 'lisun-ai-writer'); ?></p></td>
+                        <td><p class="description"><?php esc_html_e('YouTube API Key、视频模式和回退策略全站共用；播放列表在文章创作中按单个产品设置。', 'lisun-ai-writer'); ?></p></td>
                     </tr>
                     <tr>
                         <th><label for="youtube_api_key"><?php esc_html_e('YouTube Data API Key', 'lisun-ai-writer'); ?></label></th>
@@ -1142,11 +1142,11 @@ class LISUN_AI_Writer_Admin_Pages {
                         </td>
                     </tr>
                     <tr>
-                        <th><?php esc_html_e('视频 playlist 轮换', 'lisun-ai-writer'); ?></th>
+                        <th><?php esc_html_e('视频模式', 'lisun-ai-writer'); ?></th>
                         <td>
                             <label><input type="checkbox" name="youtube_rotation_enabled" value="1" <?php checked(!empty($options['youtube_rotation_enabled'])); ?>>
-                                <?php esc_html_e('启用 YouTube playlist 视频轮换（总开关）', 'lisun-ai-writer'); ?></label>
-                            <p class="description"><?php esc_html_e('开启后，各分组使用自己在「分组与定时」里填写的播放列表；未填写播放列表的分组继续使用产品自身视频。同一篇文章创建时固定一个视频，一轮视频用完前不重复；继续使用 poster-only、click-to-play 渲染。', 'lisun-ai-writer'); ?></p>
+                                <?php esc_html_e('启用 YouTube 播放列表模式', 'lisun-ai-writer'); ?></label>
+                            <p class="description"><?php esc_html_e('开启时，文章创作显示每个产品的播放列表；关闭时显示每个产品的备用视频 ID。同一篇文章创建时固定一个视频，一轮视频用完前不重复。', 'lisun-ai-writer'); ?></p>
                         </td>
                     </tr>
                     <tr>
@@ -1256,7 +1256,7 @@ class LISUN_AI_Writer_Admin_Pages {
                                                 '{{category}}'    => __('产品大类（如：EMC Test Systems）', 'lisun-ai-writer'),
                                                 '{{subcategory}}' => __('产品子类（如：EMI Receivers）', 'lisun-ai-writer'),
                                                 '{{description}}' => __('产品详细描述 / 技术规格', 'lisun-ai-writer'),
-                                                '{{keywords}}'    => __('SEO 关键词（从产品/分组中读取）', 'lisun-ai-writer'),
+                            '{{keywords}}'    => __('SEO 关键词（从已有关键词中读取）', 'lisun-ai-writer'),
                                                 '{{image_url}}'   => __('产品首图 URL（正文中自动替换为图片）', 'lisun-ai-writer'),
                                                 '{{video_url}}'   => __('产品视频嵌入 URL', 'lisun-ai-writer'),
                                                 '{{video_thumb}}' => __('产品视频缩略图 URL', 'lisun-ai-writer'),
@@ -1350,17 +1350,17 @@ class LISUN_AI_Writer_Admin_Pages {
                         <th><?php esc_html_e('定时调度', 'lisun-ai-writer'); ?></th>
                         <td>
                             <p class="description" style="margin-bottom:8px">
-                                ⚙️ <?php esc_html_e('定时调度已改为分组独立模式。请前往', 'lisun-ai-writer'); ?>
-                                <a href="admin.php?page=lisun-ai-writer-groups"><?php esc_html_e('产品分组', 'lisun-ai-writer'); ?></a>
-                                <?php esc_html_e('页面，在每个分组卡片内配置独立的定时生成间隔。', 'lisun-ai-writer'); ?>
+                        ⚙️ <?php esc_html_e('自动生成由', 'lisun-ai-writer'); ?>
+                        <a href="admin.php?page=lisun-ai-writer-plan"><?php esc_html_e('内容计划', 'lisun-ai-writer'); ?></a>
+                        <?php esc_html_e('统一调度：设置每日执行时间，并从已纳入产品的关键词库存中选题。', 'lisun-ai-writer'); ?>
                             </p>
                             <p class="description" style="margin-bottom:4px">
-                                <?php esc_html_e('全局检查间隔：每10分钟（用于检查哪些分组到期）', 'lisun-ai-writer'); ?>
+                            <?php esc_html_e('检查间隔：每10分钟（检查内容计划中的到期时点）', 'lisun-ai-writer'); ?>
                             </p>
                             <?php if ($next_cron): ?>
                                 <p class="description">
                                     <?php printf(__('下次全局检查: %s', 'lisun-ai-writer'), wp_date(get_option('date_format') . ' H:i', $next_cron)); ?>
-                                    <button type="button" class="button button-small" id="lisun-cron-trigger" style="margin-left:10px"><?php esc_html_e('立即处理到期分组', 'lisun-ai-writer'); ?></button>
+                            <button type="button" class="button button-small" id="lisun-cron-trigger" style="margin-left:10px"><?php esc_html_e('立即检查内容计划', 'lisun-ai-writer'); ?></button>
                                     <span id="lisun-cron-result"></span>
                                 </p>
                             <?php endif; ?>
@@ -1381,7 +1381,7 @@ class LISUN_AI_Writer_Admin_Pages {
                                 </p>
                                 <p class="description"><code>curl -X POST -H "Authorization: Bearer &lt;YOUR_TOKEN&gt;" <?php echo esc_html(rest_url('lisun-ai/v1/cron/run')); ?></code></p>
                             <?php endif; ?>
-                            <p class="description"><?php esc_html_e('外部 Cron 只负责把到期分组加入队列并立即返回；AI 调用由 worker 执行。', 'lisun-ai-writer'); ?></p>
+                        <p class="description"><?php esc_html_e('外部 Cron 只负责触发内容计划检查并立即返回；AI 调用由 worker 执行。', 'lisun-ai-writer'); ?></p>
                         </td>
                     </tr>
                     <?php endif; ?>
@@ -1393,9 +1393,9 @@ class LISUN_AI_Writer_Admin_Pages {
             </form>
             <aside class="aiw-panel">
                 <h2><?php esc_html_e('设置生效范围', 'lisun-ai-writer'); ?></h2>
-                <p><?php esc_html_e('本页设置用于后续任务。分组指定的模型和参数优先于全局默认值。手动选择的语言和临时关键词只用于本次生成。', 'lisun-ai-writer'); ?></p>
+                <p><?php esc_html_e('本页设置用于后续任务，模型和参数按这里的全局默认值执行。手动选择的语言和临时关键词只用于本次生成。', 'lisun-ai-writer'); ?></p>
                 <p><?php esc_html_e('切换分类前请先保存当前修改。', 'lisun-ai-writer'); ?></p>
-                <a href="<?php echo esc_url(admin_url('admin.php?page=lisun-ai-writer-groups')); ?>"><?php esc_html_e('管理分组与定时 →', 'lisun-ai-writer'); ?></a>
+                <a href="<?php echo esc_url(admin_url('admin.php?page=lisun-ai-writer-plan')); ?>"><?php esc_html_e('管理内容计划 →', 'lisun-ai-writer'); ?></a>
             </aside>
             </div>
         </div>

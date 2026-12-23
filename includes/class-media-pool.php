@@ -50,16 +50,13 @@ final class LISUN_AI_Writer_Media_Pool {
         return $selection;
     }
 
-    /**
-     * Per-product YouTube playlist for the central content plan and manual runs.
-     * A saved product playlist is an explicit opt-in; it does not depend on the
-     * retired group switch.
-     */
+    /** Per-product YouTube playlist when the site video mode is playlist rotation. */
     public static function select_for_product($product_id, $product) {
         $product_id = (int) $product_id;
+        $settings = new LISUN_AI_Writer_Settings();
+        if (empty($settings->get('youtube_rotation_enabled', false))) return null;
         $playlist = trim((string) get_post_meta($product_id, '_lisun_ai_youtube_playlist', true));
         if ($playlist === '') return null;
-        $settings = new LISUN_AI_Writer_Settings();
         $fallback = !empty($settings->get('youtube_video_fallback', true));
         return array(
             'selected_at_utc' => gmdate('Y-m-d H:i:s'),

@@ -283,14 +283,6 @@ class LISUN_AI_Writer_Post_Type {
         if (!$is_news) {
             $post_data['post_content'] = $content;
         }
-        $seo_slug = '';
-        if (class_exists('LISUN_AI_Writer_RankMath_Aligner')) {
-            $seo_slug = LISUN_AI_Writer_RankMath_Aligner::slug_from_keyword($focus_keyword, $title);
-            if ($seo_slug !== '') {
-                $post_data['post_name'] = $seo_slug;
-            }
-        }
-
         $tracking = array(
             '_lisun_product_id' => (int) $product_id,
             '_lisun_language' => $language,
@@ -342,13 +334,6 @@ class LISUN_AI_Writer_Post_Type {
                 add_action('save_post', 'news_validate_required', 10, 3);
             }
             return new WP_Error('post_create_failed', __('写入文章草稿失败。', 'lisun-ai-writer'));
-        }
-
-        if (class_exists('LISUN_AI_Writer_RankMath_Aligner') && $seo_slug === '') {
-            // Pure Chinese titles/keywords can contain no Latin model at all.
-            // Use a stable ASCII article-ID slug instead of leaking Chinese
-            // (raw or percent-encoded) into the public URL.
-            wp_update_post(array('ID' => $post_id, 'post_name' => 'article-' . (int) $post_id));
         }
 
         // 3. 设置分类（显式配置/默认分类；分类产品模式下绝不能把文章归入产品源分类）

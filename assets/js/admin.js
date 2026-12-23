@@ -190,7 +190,8 @@ jQuery(document).ready(function ($) {
     // ==================== 手动 Cron ====================
     $('#lisun-cron-trigger').on('click', function () {
         var $btn = $(this), $res = $('#lisun-cron-result');
-        $btn.prop('disabled',true).text('Running...');
+        var originalText = $btn.text();
+        $btn.prop('disabled',true).text('检查中...');
         $.ajax({
             url: ajaxUrl, type: 'POST', dataType: 'json',
             data: { action:'lisun_cron_trigger', nonce: ajaxNonce },
@@ -203,7 +204,7 @@ jQuery(document).ready(function ($) {
                 }
             },
             error: function () { $res.css('color','#d63638').text('✗ Network error'); },
-            complete: function () { $btn.prop('disabled',false).text('Run Now'); }
+            complete: function () { $btn.prop('disabled',false).text(originalText); }
         });
     });
 

@@ -458,7 +458,7 @@ assert_true(strpos($gen_quality_src, 'EXACTLY ONE table is MANDATORY') !== false
 assert_true(strpos($gen_quality_src, 'HARD LENGTH GATE') !== false && strpos($gen_quality_src, '【硬性篇幅门槛】') !== false && strpos($gen_quality_src, '必须至少 {$word_min}、目标 {$word_max}') !== false && strpos($gen_quality_src, 'LENGTH RETRY') !== false, 'the generator explicitly enforces the configured minimum, gives Chinese section budgets, and tells length retries exactly how much substantive content is still needed');
 $prompt_builder_php = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-prompt-builder.php');
 assert_true(strpos($prompt_builder_php, '<h2 class="lisun-ai-heading">摘要</h2>') !== false && strpos($prompt_builder_php, '<h2 class="lisun-ai-heading">1. 引言</h2>') !== false && strpos($prompt_builder_php, '不要把 App、Guide、Abstract、Introduction、Conclusion 等英文说明性词句混进中文正文') !== false, 'the Chinese writer prompt requires Chinese structural headings and forbids English explanatory boilerplate in Chinese output');
-assert_true(strpos($post_type, '::enhance_body($content, $focus_keyword, $language)') !== false && strpos($post_type, "['post_name'] = \$seo_slug") !== false, 'new articles receive the concise slug and the readable TOC-enhanced body before persistence');
+assert_true(strpos($post_type, '::enhance_body($content, $focus_keyword, $language)') !== false && strpos($post_type, 'post_name') === false, 'new articles keep the readable TOC-enhanced body and defer slug/permalink generation to WordPress site settings');
 
 echo "\n{$tests} checks, {$failed} failed\n";
 exit($failed ? 1 : 0);

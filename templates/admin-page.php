@@ -17,6 +17,7 @@ if (!defined('ABSPATH')) exit;
 
 $lang   = $lang   ?? $current_lang   ?? 'zh';
 $status = $status ?? $current_status ?? 'draft';
+$playlist_mode = (bool) (new LISUN_AI_Writer_Settings())->get('youtube_rotation_enabled', false);
 ?>
 
 <div class="wrap lisun-ai-writer-wrap">
@@ -117,9 +118,10 @@ $status = $status ?? $current_status ?? 'draft';
                         </td>
                     </tr>
 
-                    <!-- 备用视频面板行 -->
+                    <!-- 产品视频配置：按全站视频模式只显示一种 -->
                     <tr class="lisun-fv-panel lisun-panel-row" id="fv-panel-<?php echo esc_attr($product['id']); ?>" style="display:none">
                         <td colspan="5" style="background:#f0f4ff;border-bottom:2px solid #b0c4f0;padding:10px 14px">
+                        <?php if (!$playlist_mode): ?>
                             <label style="display:block;font-size:12px;font-weight:600;color:#2f4ac2;margin-bottom:4px">🎬 <?php esc_html_e('产品备用视频 ID', 'lisun-ai-writer'); ?></label>
                             <input type="text" class="lisun-product-fv large-text" id="fv-input-<?php echo esc_attr($product['id']); ?>"
                                    data-product-id="<?php echo esc_attr($product['id']); ?>"
@@ -130,13 +132,14 @@ $status = $status ?? $current_status ?? 'draft';
                                 <span class="lisun-fv-result" id="fv-result-<?php echo esc_attr($product['id']); ?>" style="font-size:12px"></span>
                             </div>
                             <p style="margin:6px 0 0;font-size:11px;color:#6b7db3"><?php esc_html_e('产品自身无视频时使用此 ID。', 'lisun-ai-writer'); ?></p>
-                            <div style="height:1px;background:#cbd8f5;margin:10px 0"></div>
+                        <?php else: ?>
                             <label style="display:block;font-size:12px;font-weight:600;color:#2f4ac2;margin-bottom:4px"><?php esc_html_e('YouTube 播放列表', 'lisun-ai-writer'); ?></label>
                             <input type="text" class="lisun-product-playlist large-text" id="playlist-input-<?php echo esc_attr($product['id']); ?>" data-product-id="<?php echo esc_attr($product['id']); ?>" placeholder="https://www.youtube.com/playlist?list=..." style="display:block;width:100%;max-width:600px;box-sizing:border-box;border:1px solid #a0b8e8;border-radius:4px;padding:6px 10px;font-size:13px">
                             <div style="display:flex;align-items:center;gap:8px;margin-top:6px">
                                 <button type="button" class="button button-small lisun-save-playlist" data-product-id="<?php echo esc_attr($product['id']); ?>"><?php esc_html_e('保存播放列表', 'lisun-ai-writer'); ?></button>
                                 <span class="lisun-playlist-result" id="playlist-result-<?php echo esc_attr($product['id']); ?>" style="font-size:12px"></span>
                             </div>
+                        <?php endif; ?>
                         </td>
                     </tr>
 
@@ -180,7 +183,7 @@ jQuery(document).ready(function($){
             } else {
                 $('.lisun-ext-panel,.lisun-fv-panel,.lisun-kw-panel').not($p).removeClass('fv-open').hide();
                 var $inp = $('#fv-input-'+pid);
-                if (!$inp.data('loaded')) {
+                if ($inp.length && !$inp.data('loaded')) {
                     $.ajax({
                         url: AJAX, type: 'POST', dataType: 'json',
                         data: {action:'lisun_get_fallback_video',nonce:NONCE,product_id:pid},
@@ -189,7 +192,7 @@ jQuery(document).ready(function($){
                     $inp.data('loaded', true);
                 }
                 var $pl = $('#playlist-input-'+pid);
-                if (!$pl.data('loaded')) {
+                if ($pl.length && !$pl.data('loaded')) {
                     $.ajax({
                         url: AJAX, type: 'POST', dataType: 'json',
                         data: {action:'lisun_get_product_youtube_playlist',nonce:NONCE,product_id:pid},

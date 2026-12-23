@@ -138,7 +138,7 @@ class LISUN_AI_Writer_Admin_Ajax {
         $result = $cron->trigger_now();
         $queued = 0;
         foreach ((array) $result as $item) {
-            if (($item['status'] ?? '') === 'queued') {
+            if (in_array($item['status'] ?? '', array('queued', 'retry_queued'), true)) {
                 $queued++;
             }
         }
@@ -148,7 +148,7 @@ class LISUN_AI_Writer_Admin_Ajax {
             'results'   => $result,
             'message'   => $queued > 0
                 ? sprintf(__('已入队 %d 个生成任务。', 'lisun-ai-writer'), $queued)
-                : __('当前没有到期分组或可入队产品。', 'lisun-ai-writer'),
+        : __('当前没有到期任务或可入队产品。', 'lisun-ai-writer'),
         ));
     }
 
