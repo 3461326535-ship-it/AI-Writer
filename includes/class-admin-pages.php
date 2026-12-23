@@ -331,17 +331,11 @@ class LISUN_AI_Writer_Admin_Pages {
         $status     = 'draft';
         $search     = sanitize_text_field(wp_unslash($_GET['s'] ?? ''));
         $group_id   = (int) ($_GET['group_id'] ?? 0);
-        $in_plan    = !empty($_GET['in_plan']);
         $page       = max(1, (int) ($_GET['paged'] ?? 1));
 
         $filters = array('search' => $search);
-        $plan_rows = class_exists('LISUN_AI_Writer_Inventory_Planner') ? LISUN_AI_Writer_Inventory_Planner::stock_rows($lang) : array();
-        $plan_product_ids = array_map('intval', array_column($plan_rows, 'product_id'));
         if ($group_id) {
             $filters['product_ids'] = LISUN_AI_Writer_Product_Group::get_product_ids($group_id);
-        }
-        if ($in_plan) {
-            $filters['product_ids'] = isset($filters['product_ids']) ? array_values(array_intersect($filters['product_ids'], $plan_product_ids)) : $plan_product_ids;
         }
         $result   = $this->product_fetcher->get_products($page, 20, $filters);
         $products = $result['products'];

@@ -41,7 +41,6 @@ $status = $status ?? $current_status ?? 'draft';
                 <option value="zh" <?php selected($lang, 'zh'); ?>><?php esc_html_e('中文', 'lisun-ai-writer'); ?></option>
                 <option value="en" <?php selected($lang, 'en'); ?>><?php esc_html_e('英文', 'lisun-ai-writer'); ?></option>
             </select>
-            <label class="lisun-plan-only-filter" style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap"><input type="checkbox" name="in_plan" value="1" <?php checked(!empty($in_plan)); ?>><?php echo esc_html(sprintf(__('计划产品 (%d)', 'lisun-ai-writer'), count($plan_product_ids ?? array()))); ?></label>
             <span class="description"><?php esc_html_e('手动生成仅保存草稿，可填写本次关键词', 'lisun-ai-writer'); ?></span>
             <button type="submit" class="button"><?php esc_html_e('筛选', 'lisun-ai-writer'); ?></button>
         </form>
@@ -151,7 +150,7 @@ $status = $status ?? $current_status ?? 'draft';
         <div class="tablenav"><div class="tablenav-pages">
             <?php
             $base_url = add_query_arg(
-                    array('page' => 'lisun-ai-writer-products', 'lang' => $lang, 'status' => $status, 's' => $search, 'group_id' => $group_id, 'in_plan' => !empty($in_plan) ? 1 : 0),
+                    array('page' => 'lisun-ai-writer-products', 'lang' => $lang, 'status' => $status, 's' => $search, 'group_id' => $group_id),
                 admin_url('admin.php')
             );
             for ($i = 1; $i <= $pages; $i++) {
