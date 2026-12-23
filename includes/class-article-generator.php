@@ -77,8 +77,9 @@ class LISUN_AI_Writer_Article_Generator {
     }
 
     /**
-     * Generate one reviewed draft for a product. No caller-supplied status can
-     * publish content; the post is always created/updated as a draft.
+     * Generate and validate one article draft for a product. The job service
+     * publishes it only after all generation and validation steps succeed,
+     * when the job's enqueue-time publish setting is "publish".
      *
      * @param array $options provider, model, temperature, top_p, max_tokens,
      *                       target_keyword, group_id, cycle_no, job_id, attempt,

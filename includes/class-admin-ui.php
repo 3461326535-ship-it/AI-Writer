@@ -185,7 +185,7 @@ class LISUN_AI_Writer_Admin_UI {
                 'existing_keyword' => __('该产品已有进行中的任务，本次关键词未生效。', 'lisun-ai-writer'),
                 'confirm_resume_publish' => __('此组已授权自动发布，恢复计划后将按已保存的流程直接公开发布。确认恢复？', 'lisun-ai-writer'),
                 'confirm_generate' => __('确认为该产品生成文章吗？', 'lisun-ai-writer'),
-                'confirm_regenerate' => __('该产品此语言已经生成过文章。仍要新建一篇待审草稿吗？', 'lisun-ai-writer'),
+            'confirm_regenerate' => __('该产品此语言已经生成过文章。仍要再生成一篇吗？', 'lisun-ai-writer'),
                 'queued'           => __('已加入队列，等待生成…', 'lisun-ai-writer'),
                 'retrying'         => __('等待自动重试…', 'lisun-ai-writer'),
                 'job_missing'      => __('缺少任务 ID。', 'lisun-ai-writer'),

@@ -37,7 +37,7 @@ jQuery(document).ready(function ($) {
         var force = false;
 
         if (already) {
-            if (!confirm(i18n.confirm_regenerate || '该产品此语言已经生成过文章。仍要新建一篇草稿吗？')) return;
+            if (!confirm(i18n.confirm_regenerate || '该产品此语言已经生成过文章。仍要再生成一篇吗？')) return;
             force = true;
         } else if (!confirm(i18n.confirm_generate || 'Generate article?')) {
             return;
@@ -75,7 +75,7 @@ jQuery(document).ready(function ($) {
                 error: function (xhr) {
                     var payload = xhr.responseJSON && xhr.responseJSON.data ? xhr.responseJSON.data : {};
                     if (payload.code === 'already_generated' && !sendForce) {
-                        if (confirm(i18n.confirm_regenerate || '该产品此语言已经生成过文章。仍要新建一篇草稿吗？')) {
+                if (confirm(i18n.confirm_regenerate || '该产品此语言已经生成过文章。仍要再生成一篇吗？')) {
                             sendGenerate(true);
                             return;
                         }

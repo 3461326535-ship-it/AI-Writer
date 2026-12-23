@@ -218,8 +218,7 @@ class LISUN_AI_Writer_Settings {
      * 获取默认发布状态
      */
     public function get_default_status() {
-        // v2.8: automatic publishing is disabled. Editors publish after review.
-        return 'draft';
+        return $this->get('default_status', 'draft') === 'publish' ? 'publish' : 'draft';
     }
 
     /**
@@ -481,8 +480,7 @@ class LISUN_AI_Writer_Settings {
 
         // 默认状态
         if (isset($data['default_status']) && in_array($data['default_status'], array('draft', 'publish'), true)) {
-            // 2.8: automated publishing is disabled. Review and publish in WordPress.
-            $sanitized['default_status'] = 'draft';
+            $sanitized['default_status'] = $data['default_status'] === 'publish' ? 'publish' : 'draft';
         }
 
         // Cron 间隔

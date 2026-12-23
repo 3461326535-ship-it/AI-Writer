@@ -86,13 +86,14 @@ class LISUN_AI_Writer_Admin_Ajax {
                 'data'    => $result->get_error_data(),
             ), $result->get_error_code() === 'already_generated' ? 409 : 400);
         }
+        $publish_mode = (new LISUN_AI_Writer_Settings())->get_default_status() === 'publish';
         wp_send_json_success(array(
             'job_id'   => (int) $result['job_id'],
             'status'   => $result['status'],
             'existing' => !empty($result['existing']),
             'message'  => !empty($result['existing'])
                 ? __('任务已在进行中。', 'lisun-ai-writer')
-                : __('已加入任务队列，完成后会生成待审草稿。', 'lisun-ai-writer'),
+                : ($publish_mode ? __('已加入任务队列，完成后会直接发布。', 'lisun-ai-writer') : __('已加入任务队列，完成后会生成待审草稿。', 'lisun-ai-writer')),
         ), 202);
     }
 

@@ -244,7 +244,7 @@ class LISUN_AI_Writer_Admin_Pages {
         <div class="wrap lisun-ai-writer-wrap">
             <h1><?php esc_html_e('任务与日志', 'lisun-ai-writer'); ?></h1>
             <?php self::task_tabs('jobs'); ?>
-            <p class="description"><?php esc_html_e('手动任务生成待审草稿。定时任务按各分组的发布设置执行。', 'lisun-ai-writer'); ?></p>
+                    <p class="description"><?php esc_html_e('生成任务按设置中的发布方式处理。', 'lisun-ai-writer'); ?></p>
             <form method="get" class="lisun-toolbar">
                 <input type="hidden" name="page" value="lisun-ai-writer-jobs">
                 <select name="job_status">
@@ -1050,9 +1050,11 @@ class LISUN_AI_Writer_Admin_Pages {
                     <tr>
                         <th><?php esc_html_e('发布方式', 'lisun-ai-writer'); ?></th>
                         <td>
-                            <input type="hidden" name="default_status" value="draft">
-                            <strong><?php esc_html_e('手动生成待审草稿', 'lisun-ai-writer'); ?></strong>
-                        <p class="description"><?php esc_html_e('手动生成和内容计划仅生成待审草稿。', 'lisun-ai-writer'); ?></p>
+                            <select name="default_status" id="default_status">
+                                <option value="draft" <?php selected(($options['default_status'] ?? 'draft'), 'draft'); ?>><?php esc_html_e('草稿待审', 'lisun-ai-writer'); ?></option>
+                                <option value="publish" <?php selected(($options['default_status'] ?? 'draft'), 'publish'); ?>><?php esc_html_e('直接发布', 'lisun-ai-writer'); ?></option>
+                            </select>
+                            <p class="description"><?php esc_html_e('对之后发起的手动生成和内容计划生效；已入队任务沿用入队时的设置。', 'lisun-ai-writer'); ?></p>
                         </td>
                     </tr>
                     <?php elseif ($section === 'ai'): ?>

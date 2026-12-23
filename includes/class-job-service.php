@@ -83,6 +83,7 @@ class LISUN_AI_Writer_Job_Service {
             'temperature'  => $temperature,
             'top_p'        => $top_p,
             'cycle_no'     => max(1, (int) $cycle_no),
+            'post_status'  => $settings->get_default_status(),
         );
     }
 
@@ -566,9 +567,19 @@ class LISUN_AI_Writer_Job_Service {
                 $result = $prepared;
             } else {
                 $result = $generator->generate((int) $job->product_id, $job->language, 'draft', $generated_by, $options);
-                if (!is_wp_error($result) && !empty($result['post_id']) && !empty($config['topic_workflow'])) {
-                    $post_status = LISUN_AI_Writer_Scheduled_Topics::finish($job, $owner, $config, (int) $result['post_id']);
-                    if (is_wp_error($post_status)) $result = $post_status;
+                if (!is_wp_error($result) && !empty($result['post_id'])) {
+                    if (!empty($config['topic_workflow'])) {
+                        $post_status = LISUN_AI_Writer_Scheduled_Topics::finish($job, $owner, $config, (int) $result['post_id']);
+                        if (is_wp_error($post_status)) $result = $post_status;
+                    } elseif (($config['post_status'] ?? 'draft') === 'publish') {
+                        $published_status = LISUN_AI_Writer_Post_Type::publish_generated_article((int) $result['post_id']);
+                        if (is_wp_error($published_status)) $result = $published_status;
+                        else {
+                            $post_status = 'publish';
+                            $result['status'] = 'publish';
+                            $result['view_url'] = get_permalink((int) $result['post_id']);
+                        }
+                    }
                 }
             }
         } catch (Throwable $e) {
@@ -644,7 +655,7 @@ class LISUN_AI_Writer_Job_Service {
         }
         if ($marked && $post_status === 'publish') {
             update_post_meta($post_id, '_lisun_review_status', 'published');
-            LISUN_AI_Writer_Logger::info('定时任务已自动发布。', array('job_id' => $job_id, 'post_id' => $post_id));
+            LISUN_AI_Writer_Logger::info('生成任务已按配置直接发布。', array('job_id' => $job_id, 'post_id' => $post_id));
         }
         if ($marked) {
             if (class_exists('LISUN_AI_Writer_Inventory_Planner')) {

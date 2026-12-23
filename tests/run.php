@@ -459,6 +459,13 @@ assert_true(strpos($gen_quality_src, 'HARD LENGTH GATE') !== false && strpos($ge
 $prompt_builder_php = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-prompt-builder.php');
 assert_true(strpos($prompt_builder_php, '<h2 class="lisun-ai-heading">摘要</h2>') !== false && strpos($prompt_builder_php, '<h2 class="lisun-ai-heading">1. 引言</h2>') !== false && strpos($prompt_builder_php, '不要把 App、Guide、Abstract、Introduction、Conclusion 等英文说明性词句混进中文正文') !== false, 'the Chinese writer prompt requires Chinese structural headings and forbids English explanatory boilerplate in Chinese output');
 assert_true(strpos($post_type, '::enhance_body($content, $focus_keyword, $language)') !== false && strpos($post_type, 'post_name') === false, 'new articles keep the readable TOC-enhanced body and defer slug/permalink generation to WordPress site settings');
+$job_service_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-job-service.php');
+$settings_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-settings.php');
+$admin_pages_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-admin-pages.php');
+assert_true(strpos($admin_pages_src, 'name="default_status"') !== false && strpos($admin_pages_src, 'value="publish"') !== false, 'publish mode is available in the settings UI');
+assert_true(strpos($job_service_src, "'post_status'  => \$settings->get_default_status()") !== false, 'new jobs freeze the configured publish mode at enqueue time');
+assert_true(strpos($job_service_src, 'publish_generated_article((int) $result[\'post_id\'])') !== false && strpos($post_type, 'function publish_generated_article') !== false, 'successful validated jobs publish only when the frozen mode requests it');
+assert_true(strpos($settings_src, "get('default_status', 'draft') === 'publish'") !== false && strpos($settings_src, "=== 'publish' ? 'publish' : 'draft'") !== false, 'settings getter and sanitizer preserve both explicit draft and publish modes');
 
 echo "\n{$tests} checks, {$failed} failed\n";
 exit($failed ? 1 : 0);

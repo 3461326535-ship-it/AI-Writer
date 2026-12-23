@@ -443,10 +443,6 @@ const DB_VERSION = '2.15.0';
                     $options['external_cron_token'] = '';
                     $changed = true;
                 }
-                if (!empty($options['default_status']) && $options['default_status'] !== 'draft') {
-                    $options['default_status'] = 'draft';
-                    $changed = true;
-                }
                 if ($changed) {
                     update_option('lisun_ai_writer_settings', $options);
                 }
