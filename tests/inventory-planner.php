@@ -27,5 +27,8 @@ $topic = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-topic-research.
 inv_t(strpos($topic, "source = 'group'") === false && strpos($topic, "g->keywords") === false, 'retired group keywords are never read by topic research');
 $admin_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-inventory-admin.php');
 inv_t(strpos($admin_src, ", counts['new']") === false && strpos($admin_src, ", counts['duplicate']") === false && strpos($admin_src, ", counts['invalid']") === false, 'preview counters are variables, never undefined bare constants');
+$job_repo_src = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-job-repository.php');
+inv_t(strpos($src, 'release_failed_reservation') !== false && strpos($job_repo_src, 'function release_failed_reservation') !== false && strpos($job_repo_src, 'SET active_key = NULL') !== false, 'terminal plan failures release both keyword stock and the product active-job reservation');
+inv_t(preg_match('/public static function reconcile\(\).*?Admission_Lock::acquire\(5\).*?try \{.*?finally \{.*?Admission_Lock::release\(\)/s', $src) === 1, 'reconciliation runs under the same admission lock as inventory reservation and enqueueing');
 echo "$checks checks, $failed failed\n";
 exit($failed ? 1 : 0);

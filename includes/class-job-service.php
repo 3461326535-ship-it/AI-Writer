@@ -638,6 +638,10 @@ class LISUN_AI_Writer_Job_Service {
                 );
                 if ($new_status === LISUN_AI_Writer_Job_Repository::STATUS_RETRY) {
                     self::schedule_worker($delay);
+                } elseif ($new_status === LISUN_AI_Writer_Job_Repository::STATUS_FAILED && class_exists('LISUN_AI_Writer_Inventory_Planner')) {
+                    // The attempt budget was exhausted; release stock and the
+                    // product's active slot just like any other terminal fail.
+                    LISUN_AI_Writer_Inventory_Planner::release_job($job, 'failed');
                 }
                 self::schedule_follow_up();
                 return array('status' => $new_status ?: 'lease_lost', 'job_id' => $job_id, 'error' => $message, 'error_code' => $code);

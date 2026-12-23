@@ -62,6 +62,7 @@ function get_posts($query) { return array(); }
 function get_post_type_object($type) { return (object) array('cap' => (object) array('publish_posts' => 'publish_posts')); }
 function user_can($uid, $cap, $id = 0) { return true; }
 function current_time($type, $utc = false) { return '2026-12-17 12:00:00'; }
+function get_gmt_from_date($date) { return $date; }
 class LISUN_AI_Writer_Capabilities {
     const MANAGE = 'manage_lisun_ai_writer';
     public static function can_manage() { return true; }
@@ -162,5 +163,22 @@ $GLOBALS['db_posts'][3]->post_content = '<p>Human edited core body.</p>';
 $GLOBALS['db_meta'][3]['articles-text'] = '<div class="lisun-ai-article"><p>Human edited visible body.</p></div>';
 $result = LISUN_AI_Writer_Scheduled_Topics::finish($job, 'worker', $config, 3);
 chk($result === 'draft' && $GLOBALS['publication_calls'] === 0 && get_post_status(3) === 'draft', 'draft with both title and body edited while SEO was in flight remains unpublished');
+
+list($job, $config) = make_job();
+prime_worker_cache($job, $config);
+$GLOBALS['db_posts'][3]->post_title = 'Title edited by a human during SEO generation';
+$result = LISUN_AI_Writer_Post_Type::publish_generated_article(3);
+chk(is_wp_error($result) && $result->get_error_code() === 'manual_edit_detected' && $GLOBALS['publication_calls'] === 0 && get_post_status(3) === 'draft', 'direct publish refreshes the post cache and refuses a concurrent title edit');
+
+list($job, $config) = make_job();
+prime_worker_cache($job, $config);
+$GLOBALS['db_meta'][3]['articles-text'] = '<div class="lisun-ai-article"><p>Human-edited visible body during SEO generation.</p></div>';
+$result = LISUN_AI_Writer_Post_Type::publish_generated_article(3);
+chk(is_wp_error($result) && $result->get_error_code() === 'manual_edit_detected' && $GLOBALS['publication_calls'] === 0 && get_post_status(3) === 'draft', 'direct publish refreshes metadata caches and refuses a concurrent body edit');
+
+list($job, $config) = make_job();
+prime_worker_cache($job, $config);
+$result = LISUN_AI_Writer_Post_Type::publish_generated_article(3);
+chk($result === 'publish' && $GLOBALS['publication_calls'] === 1 && get_post_status(3) === 'publish' && get_post_meta(3, '_lisun_review_status', true) === 'published', 'direct publish still publishes an untouched generated draft after refreshing caches');
 echo "$checks checks, $failed failed" . PHP_EOL;
 exit($failed ? 1 : 0);

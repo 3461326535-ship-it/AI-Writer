@@ -509,6 +509,12 @@ class LISUN_AI_Writer_Post_Type {
      */
     public static function publish_generated_article($post_id) {
         $post_id = (int) $post_id;
+        // SEO generation may have taken minutes. Discard post/meta objects
+        // cached earlier in this worker so a concurrent editorial change is
+        // checked against the current database state, not a stale snapshot.
+        clean_post_cache($post_id);
+        wp_cache_delete($post_id, 'posts');
+        wp_cache_delete($post_id, 'post_meta');
         $post = get_post($post_id);
         if (!$post || !in_array($post->post_type, array('post', 'news'), true)) {
             return new WP_Error('publish_post_missing', __('待发布文章不存在。', 'lisun-ai-writer'));

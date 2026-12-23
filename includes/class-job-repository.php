@@ -392,6 +392,20 @@ class LISUN_AI_Writer_Job_Repository {
     }
 
     /**
+     * A terminal failed plan job has already returned its keyword stock. It
+     * must also stop occupying the product's active-job slot, otherwise the
+     * automatic retry cannot select that product again.
+     */
+    public static function release_failed_reservation($id) {
+        global $wpdb;
+        $table = self::table();
+        return (int) $wpdb->query($wpdb->prepare(
+            "UPDATE {$table} SET active_key = NULL, updated_at_utc = %s WHERE id = %d AND status = %s AND active_key IS NOT NULL",
+            self::utc_now(), (int) $id, self::STATUS_FAILED
+        ));
+    }
+
+    /**
      * Park a job until a budget/job-limit window resets without consuming an
      * attempt. The next claim will try it again after available_at_utc.
      */
@@ -428,6 +442,10 @@ class LISUN_AI_Writer_Job_Repository {
         $job = self::get($id);
         if (!$job || $job->status !== self::STATUS_FAILED) {
             return new WP_Error('job_not_retryable', __('只有失败的任务可以手动重试。', 'lisun-ai-writer'));
+        }
+        $config = json_decode((string) $job->config_snapshot, true);
+        if (!empty($config['inventory_item_id'])) {
+            return new WP_Error('job_plan_managed', __('内容计划任务由调度自动补跑，不使用任务页的手动重试。', 'lisun-ai-writer'));
         }
         $table = self::table();
         $now = self::utc_now();

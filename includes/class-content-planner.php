@@ -429,6 +429,10 @@ class LISUN_AI_Writer_Inventory_Planner {
                 $wpdb->update($table, array('reason' => '等待配置 API Key', 'updated_at_utc' => $now_sql), array('id' => (int) $slot['id']), array('%s','%s'), array('%d'));
                 continue;
             }
+            // Older failed plan jobs may still hold the product's active slot.
+            // Their stock is released here/reconcile, so retire that slot
+            // before drawing a fresh retry for the same product.
+            LISUN_AI_Writer_Job_Repository::release_failed_reservation((int) $job->id);
             $item = self::reserve_item($plan, $now_ts);
             if (is_wp_error($item)) {
                 $wpdb->update($table, array('reason' => $item->get_error_message(), 'updated_at_utc' => $now_sql), array('id' => (int) $slot['id']), array('%s','%s'), array('%d'));
@@ -447,15 +451,33 @@ class LISUN_AI_Writer_Inventory_Planner {
 
     public static function reconcile() {
         global $wpdb; $inv = self::inventory_table(); $jobs = self::jobs_table(); $slots = self::slots_table();
-        $rows = $wpdb->get_results("SELECT id,reserved_job_id FROM {$inv} WHERE status='reserved'", ARRAY_A);
-        foreach ((array) $rows as $r) {
-            $job = $r['reserved_job_id'] ? LISUN_AI_Writer_Job_Repository::get((int) $r['reserved_job_id']) : null;
-            if ($job && $job->status === LISUN_AI_Writer_Job_Repository::STATUS_SUCCEEDED) { self::on_job_succeeded($job, (int) $job->post_id); continue; }
-            if (!$job || in_array($job->status, array(LISUN_AI_Writer_Job_Repository::STATUS_FAILED, LISUN_AI_Writer_Job_Repository::STATUS_CANCELLED), true)) {
-                $now = gmdate('Y-m-d H:i:s');
-                $wpdb->query($wpdb->prepare("UPDATE {$inv} SET status='available',reserved_job_id=NULL,updated_at_utc=%s WHERE id=%d AND status='reserved'", $now, (int) $r['id']));
-                if ($job) $wpdb->query($wpdb->prepare("UPDATE {$slots} SET status='failed',updated_at_utc=%s WHERE job_id=%d AND status='queued'", $now, (int) $job->id));
+        if (!LISUN_AI_Writer_Admission_Lock::acquire(5)) return false;
+        try {
+            $rows = $wpdb->get_results("SELECT id,reserved_job_id FROM {$inv} WHERE status='reserved'", ARRAY_A);
+            foreach ((array) $rows as $r) {
+                $job = $r['reserved_job_id'] ? LISUN_AI_Writer_Job_Repository::get((int) $r['reserved_job_id']) : null;
+                if ($job && $job->status === LISUN_AI_Writer_Job_Repository::STATUS_SUCCEEDED) { self::on_job_succeeded($job, (int) $job->post_id); continue; }
+                if (!$job || in_array($job->status, array(LISUN_AI_Writer_Job_Repository::STATUS_FAILED, LISUN_AI_Writer_Job_Repository::STATUS_CANCELLED), true)) {
+                    $now = gmdate('Y-m-d H:i:s');
+                    $wpdb->query($wpdb->prepare("UPDATE {$inv} SET status='available',reserved_job_id=NULL,updated_at_utc=%s WHERE id=%d AND status='reserved'", $now, (int) $r['id']));
+                    if ($job) {
+                        $wpdb->query($wpdb->prepare("UPDATE {$slots} SET status='failed',updated_at_utc=%s WHERE job_id=%d AND status='queued'", $now, (int) $job->id));
+                        if ($job->status === LISUN_AI_Writer_Job_Repository::STATUS_FAILED) {
+                            LISUN_AI_Writer_Job_Repository::release_failed_reservation((int) $job->id);
+                        }
+                    }
+                }
             }
+            // Failed inventory jobs must not keep the product's active slot
+            // after their keyword reservation has already been returned.
+            $failed_jobs = $wpdb->get_results("SELECT * FROM {$jobs} WHERE status='failed' AND active_key IS NOT NULL", OBJECT);
+            foreach ((array) $failed_jobs as $failed_job) {
+                $config = json_decode((string) $failed_job->config_snapshot, true);
+                if (is_array($config) && !empty($config['inventory_item_id'])) self::release_job($failed_job, 'failed');
+            }
+            return true;
+        } finally {
+            LISUN_AI_Writer_Admission_Lock::release();
         }
     }
 
@@ -473,6 +495,7 @@ class LISUN_AI_Writer_Inventory_Planner {
         $now = gmdate('Y-m-d H:i:s');
         $wpdb->query($wpdb->prepare("UPDATE " . self::inventory_table() . " SET status='available',reserved_job_id=NULL,updated_at_utc=%s WHERE id=%d AND status='reserved' AND reserved_job_id=%d", $now, $item_id, (int) $job->id));
         $wpdb->query($wpdb->prepare("UPDATE " . self::slots_table() . " SET status=%s,updated_at_utc=%s WHERE job_id=%d AND status='queued'", sanitize_key($status), $now, (int) $job->id));
+        if ($status === 'failed') LISUN_AI_Writer_Job_Repository::release_failed_reservation((int) $job->id);
     }
 
     /** Explicit opt-in: only checked products with stock take part in draws. */
