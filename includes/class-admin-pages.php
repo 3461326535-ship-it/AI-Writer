@@ -1221,31 +1221,17 @@ class LISUN_AI_Writer_Admin_Pages {
                         </td>
                     </tr>
                     <tr>
-                        <th><label for="system_prompt_zh"><?php esc_html_e('系统指令 · 中文', 'lisun-ai-writer'); ?></label></th>
-                        <td>
-                            <textarea name="system_prompt_zh" id="system_prompt_zh" rows="14" class="large-text code"><?php echo esc_textarea($settings->get_system_prompt_template('zh')); ?></textarea>
-                            <p class="description"><?php esc_html_e('中文文章使用。留空使用内置默认；支持下方占位符。', 'lisun-ai-writer'); ?></p>
-                        </td>
-                    </tr>
-                    <tr>
-                        <th><label for="system_prompt_en"><?php esc_html_e('系统指令 · English', 'lisun-ai-writer'); ?></label></th>
-                        <td>
-                            <textarea name="system_prompt_en" id="system_prompt_en" rows="14" class="large-text code"><?php echo esc_textarea($settings->get_system_prompt_template('en')); ?></textarea>
-                            <p class="description"><?php esc_html_e('English articles use this instruction. Leave blank for the built-in default; placeholders are supported.', 'lisun-ai-writer'); ?></p>
-                        </td>
-                    </tr>
-                    <tr>
                         <th><label for="custom_prompt_template"><?php esc_html_e('自定义 Prompt', 'lisun-ai-writer'); ?></label></th>
                         <td>
                             <textarea name="custom_prompt_template" id="custom_prompt_template" rows="4" class="large-text"
-                                placeholder="<?php esc_attr_e('留空使用默认。点击下方占位符按钮插入，避免手打时拼错大小写。', 'lisun-ai-writer'); ?>"
+                                placeholder="<?php echo esc_attr(LISUN_AI_Writer_Prompt_Builder::built_in_system_prompt($settings->get_default_language())); ?>"
                             ><?php echo esc_textarea($options['custom_prompt_template']); ?></textarea>
 
                             <!-- 自定义 Prompt 指引 -->
                             <div class="lisun-custom-prompt-guide" style="margin-top:10px;background:#f0f4ff;border:1px solid #b8d0f0;border-radius:6px;padding:10px 14px;font-size:12px;color:#3b5bdb;line-height:1.6">
                                 <strong>📌 <?php esc_html_e('填写说明', 'lisun-ai-writer'); ?></strong>
                                 <ul style="margin:6px 0 0 16px;padding:0;list-style:disc">
-                                    <li><?php esc_html_e('自定义 Prompt 用于补充写作要求，会放在用户数据之前；基础要求仍追加在末尾。', 'lisun-ai-writer'); ?></li>
+                                    <li><?php esc_html_e('灰色提示是系统指令；此框仅填写补充要求，会放在用户数据之前，基础要求仍追加在末尾。', 'lisun-ai-writer'); ?></li>
                                     <li><?php esc_html_e('占位符会先替换为对应值，再发送给 AI。', 'lisun-ai-writer'); ?></li>
                                 </ul>
                             </div>
@@ -1268,8 +1254,6 @@ class LISUN_AI_Writer_Admin_Pages {
                                         <tbody>
                                             <?php
                                             $placeholders = array(
-                                                '{{language}}'     => __('当前文章语言（zh / en）', 'lisun-ai-writer'),
-                                                '{{post_type}}'    => __('目标文章类型（post / news）', 'lisun-ai-writer'),
                                                 '{{title}}'       => __('产品名称（如：EMI Test Receiver）', 'lisun-ai-writer'),
                                                 '{{model}}'       => __('产品型号（如：EMI-3000）', 'lisun-ai-writer'),
                                                 '{{category}}'    => __('产品大类（如：EMC Test Systems）', 'lisun-ai-writer'),

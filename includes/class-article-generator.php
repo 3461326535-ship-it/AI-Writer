@@ -167,7 +167,7 @@ class LISUN_AI_Writer_Article_Generator {
                 $verified_citation_ids[] = $id;
             }
         }
-        $system_prompt = $this->prompt_builder->build_system_prompt($language, $product, $keyword, $options);
+        $system_prompt = $this->prompt_builder->build_system_prompt($language);
         $user_prompt = $this->prompt_builder->build_user_prompt($product, $language, array(
             'word_min'        => $word_min,
             'word_max'        => $word_max,

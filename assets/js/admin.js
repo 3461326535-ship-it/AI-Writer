@@ -1040,14 +1040,10 @@ jQuery(document).ready(function ($) {
         $('#lisun-ph-arrow').text($('#lisun-ph-body').is(':visible') ? '▲' : '▼');
     });
 
-    // 一键插入：将占位符插入到最近编辑的 Prompt textarea 光标位置
-    var $lastPromptField = $('#custom_prompt_template');
-    $(document).on('focusin', '#system_prompt_zh,#system_prompt_en,#custom_prompt_template', function() {
-        $lastPromptField = $(this);
-    });
+    // 一键插入：将占位符插入到 textarea 的光标位置
     $(document).on('click', '.lisun-insert-ph', function() {
         var ph = $(this).data('placeholder');
-        var $ta = $lastPromptField && $lastPromptField.length ? $lastPromptField : $('#custom_prompt_template');
+        var $ta = $('#custom_prompt_template');
         if (!$ta.length) return;
 
         var start = $ta[0].selectionStart;
