@@ -110,7 +110,7 @@ class LISUN_AI_Writer_Inventory_Planner {
     }
 
     /** @return array<int,array> product id => product data */
-    private static function products_by_id() {
+    public static function products_by_id() {
         static $cache = null;
         if (is_array($cache)) return $cache;
         $cache = array();

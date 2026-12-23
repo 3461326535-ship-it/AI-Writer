@@ -164,6 +164,10 @@ class LISUN_AI_Writer_Job_Service {
             }
             $candidates = array_values(array_unique($candidates));
         }
+        if (!$candidates && class_exists('LISUN_AI_Writer_Inventory_Planner')) {
+            $available = LISUN_AI_Writer_Inventory_Planner::available_keywords_for_products(array($product_id), $language);
+            $candidates = $available[$product_id] ?? array();
+        }
         $keyword = self::keyword_helper()->select_target_keyword((int) $product_id, array(
             'language' => $language,
             'cycle_no' => $cycle_no,

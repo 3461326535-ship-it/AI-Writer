@@ -208,7 +208,7 @@ class LISUN_AI_Writer_Admin_Pages {
     public static function creation_tabs($active) {
         $links = array();
         if (current_user_can(LISUN_AI_Writer_Capabilities::GENERATE)) {
-            $links['products'] = __('生成文章', 'lisun-ai-writer');
+            $links['products'] = __('产品列表', 'lisun-ai-writer');
         }
         if (current_user_can(LISUN_AI_Writer_Capabilities::MANAGE)) {
             $links['topics'] = __('研究选题', 'lisun-ai-writer');
@@ -322,20 +322,53 @@ class LISUN_AI_Writer_Admin_Pages {
 
     // ==================== 主页面：产品列表 + 生成 ====================
 
+    private static function article_args($state) {
+        $statuses = array('draft', 'pending', 'publish', 'future', 'private');
+        return array(
+            'post_type' => array_values(array_filter(array('post', 'news'), 'post_type_exists')),
+            'post_status' => $state === 'review' ? array('draft', 'pending') : ($state ?: $statuses),
+            'meta_query' => array(array('key' => '_lisun_product_id', 'compare' => 'EXISTS')),
+            'posts_per_page' => 20,
+            'perm' => 'editable',
+        );
+    }
+
+    public function render_articles_page() {
+        if (!LISUN_AI_Writer_Capabilities::can_manage()) wp_die('没有权限。');
+        include LISUN_AI_WRITER_DIR . 'templates/articles.php';
+    }
+
     public function render_main_page() {
         $settings   = new LISUN_AI_Writer_Settings();
         $lang       = sanitize_key($_GET['lang'] ?? $settings->get_default_language());
         if (!in_array($lang, array('zh', 'en'), true)) {
             $lang = 'zh';
         }
-        $status     = 'draft';
-        $search     = sanitize_text_field(wp_unslash($_GET['s'] ?? ''));
-        $group_id   = (int) ($_GET['group_id'] ?? 0);
-        $page       = max(1, (int) ($_GET['paged'] ?? 1));
-
+        global $wpdb;
+        $plan = LISUN_AI_Writer_Inventory_Planner::plan();
+        $manage = current_user_can('manage_options');
+        $status = $settings->get_default_status();
+        $search = sanitize_text_field(wp_unslash($_GET['s'] ?? ''));
+        $page = max(1, (int) ($_GET['paged'] ?? 1));
+        $stock = sanitize_key($_GET['stock'] ?? '');
         $filters = array('search' => $search);
-        if ($group_id) {
-            $filters['product_ids'] = LISUN_AI_Writer_Product_Group::get_product_ids($group_id);
+        $members = array();
+        $counts = array();
+        if ($manage) {
+            $inventory = LISUN_AI_Writer_Inventory_Planner::inventory_table();
+            $membership = LISUN_AI_Writer_Inventory_Planner::members_table();
+            $members = array_flip($wpdb->get_col($wpdb->prepare(
+                "SELECT product_id FROM {$membership} WHERE active=1 AND language=%s", $plan['language']
+            )));
+            $counts = $wpdb->get_results($wpdb->prepare(
+                "SELECT product_id, COUNT(*) AS qty FROM {$inventory} WHERE language=%s AND status='available' GROUP BY product_id", $lang
+            ), OBJECT_K);
+            if ($stock === 'plan') $filters['product_ids'] = array_keys($members);
+            if ($stock === 'low' && $plan['language'] === $lang) {
+                $filters['product_ids'] = array_values(array_filter(array_keys($members), function ($id) use ($counts, $plan) {
+                    return (int) ($counts[$id]->qty ?? 0) <= $plan['low_stock_threshold'];
+                }));
+            }
         }
         $result   = $this->product_fetcher->get_products($page, 20, $filters);
         $products = $result['products'];
@@ -343,11 +376,23 @@ class LISUN_AI_Writer_Admin_Pages {
         $pages    = $result['pages'];
 
         $processed_ids = $this->product_fetcher->get_processed_product_ids($lang);
-        $groups        = LISUN_AI_Writer_Product_Group::get_all();
         $product_keywords = class_exists('LISUN_AI_Writer_Inventory_Planner')
             ? LISUN_AI_Writer_Inventory_Planner::available_keywords_for_products(array_column($products, 'id'), $lang)
             : array();
 
+        // One aggregate for the visible page, independent of language-specific deduplication.
+        $history = array();
+        $ids = array_map('absint', array_column($products, 'id'));
+        if ($ids && current_user_can(LISUN_AI_Writer_Capabilities::MANAGE)) {
+            $placeholders = implode(',', array_fill(0, count($ids), '%d'));
+            $history = $wpdb->get_results($wpdb->prepare(
+                "SELECT m.meta_value AS product_id, COUNT(DISTINCT p.ID) AS articles
+                 FROM {$wpdb->posts} p INNER JOIN {$wpdb->postmeta} m ON m.post_id = p.ID
+                 WHERE m.meta_key = '_lisun_product_id' AND m.meta_value IN ($placeholders)
+                   AND p.post_type IN ('post','news') AND p.post_status IN ('draft','pending','publish','future','private')
+                 GROUP BY m.meta_value", $ids
+            ), OBJECT_K);
+        }
         include LISUN_AI_WRITER_DIR . 'templates/admin-page.php';
     }
 

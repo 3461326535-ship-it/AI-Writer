@@ -860,3 +860,28 @@ body:has(.lisun-ai-writer-wrap) { background: #f5f7fb; }
     .lisun-product-table .row-actions { opacity: 1; }
     .aiw-panel .form-table > tbody > tr > th { width: auto; }
 }
+
+/* Product workspace and inventory imports */
+.aiw-tools { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin:16px 0; }
+.aiw-tools form { display:flex; gap:8px; flex-wrap:wrap; margin:0; }
+.aiw-config { margin:16px 0; }
+.aiw-config summary, .aiw-material summary { color:#2451be; cursor:pointer; font-weight:600; }
+.aiw-config[open] summary { margin-bottom:16px; }
+#aiw-import { border:0; border-radius:16px; padding:24px; width:min(760px,85vw); max-height:78vh; color:#142440; overflow-wrap:anywhere; }
+#aiw-import::backdrop { background:rgba(12,24,48,.45); }
+#aiw-import .aiw-close { float:right; }
+#aiw-import [data-part] { margin:16px 0; clear:both; }
+#aiw-import [hidden], .lisun-product-table tr[hidden] { display:none!important; }
+#aiw-import textarea { margin-bottom:12px; }
+#aiw-import table { margin:12px 0; }
+.aiw-material { display:inline-block; vertical-align:middle; margin:6px; }
+.aiw-compose { display:grid; grid-template-columns:minmax(0,3fr) minmax(230px,2fr); gap:24px; background:#f5f8ff; padding:20px; text-align:left; white-space:normal; overflow-wrap:anywhere; }
+.aiw-compose h3 { margin:0 0 14px; }
+.lisun-ai-writer-wrap .aiw-compose :is(.aiw-keyword,.aiw-choose) { display:block; width:100%; max-width:100%; margin:8px 0; }
+.aiw-compose .lisun-result { display:block; margin-top:10px; }
+.aiw-today-table th:last-child { min-width:60px; }
+@media(max-width:782px) {
+    .aiw-compose { grid-template-columns:minmax(0,1fr); }
+    .lisun-product-table tbody tr[id^="product-row-"] td:first-child { display:block; }
+    .lisun-product-table tr[id^="compose-"]:not([hidden]), .lisun-product-table tr[id^="compose-"] td { display:block; }
+}

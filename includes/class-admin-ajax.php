@@ -75,6 +75,9 @@ class LISUN_AI_Writer_Admin_Ajax {
             wp_send_json_error(array('message' => __('语言参数无效。', 'lisun-ai-writer')), 400);
         }
 
+        if (isset($_POST['expected_status']) && $_POST['expected_status'] !== (new LISUN_AI_Writer_Settings())->get_default_status()) {
+            wp_send_json_error(array('message' => '发布设置已改变，请刷新后重新确认。'));
+        }
         $result = LISUN_AI_Writer_Job_Service::enqueue_manual($pid, $lang, array(
             'force' => $force,
             'keyword' => mb_substr($this->post_textarea('keyword'), 0, 4000),

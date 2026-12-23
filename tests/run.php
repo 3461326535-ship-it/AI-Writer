@@ -481,7 +481,7 @@ assert_true(strpos($prompt_builder_src, 'build_system_prompt($language' ) !== fa
 assert_true(strpos(file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-article-generator.php'), "build_system_prompt(\$language, \$product, \$keyword, \$options)") !== false && strpos(file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-article-generator.php'), "'custom_template' =>") === false, 'article generation sends the configured system instruction only through the system message');
 $article_row_template_src = file_get_contents(LISUN_AI_WRITER_DIR . 'templates/admin-page.php');
 $planner_source = file_get_contents(LISUN_AI_WRITER_DIR . 'includes/class-content-planner.php');
-assert_true(strpos($article_row_template_src, '<textarea class="aiw-keyword"') !== false && strpos($article_row_template_src, 'implode("\n", $product_keywords') !== false && strpos($planner_source, 'available_keywords_for_products') !== false, 'article rows echo every available product keyword in an editable field');
+assert_true(strpos($article_row_template_src, 'foreach ($words as $word)') !== false && strpos($article_row_template_src, 'class="aiw-choose"') !== false && strpos($article_row_template_src, 'class="aiw-keyword"') !== false && strpos($planner_source, 'available_keywords_for_products') !== false, 'article rows offer all available keywords and a separate editable target');
 
 echo "\n{$tests} checks, {$failed} failed\n";
 exit($failed ? 1 : 0);
