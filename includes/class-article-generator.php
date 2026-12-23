@@ -218,7 +218,7 @@ class LISUN_AI_Writer_Article_Generator {
         } else {
             $user_prompt .= "\n\n【硬性篇幅门槛】正文按“汉字数 + 英文单词数”计数，必须至少 {$word_min}、目标 {$word_max}。紧凑不等于短，不能提前收尾。建议分配：摘要300–400、引言450–600、4个左右正文大节每节450–650、结论300–400；每节用具体机制、场景、参数含义、操作检查点、常见误区和数据记录展开。若写完后不足 {$word_min}，继续补充有证据支撑的新判断和新小节，严禁重复凑字、空话灌水或编造事实。\n";
         }
-        $user_prompt .= "\nKEYWORD PLACEMENT GATE: the primary keyword \"{$keyword}\" must appear verbatim and naturally at least twice: once in the opening Abstract/Introduction and again in the final substantive paragraph of the Conclusion immediately before any References. Do not rely only on a split abbreviation there; this placement is also required for the second internal link.\n";
+        $user_prompt .= "\nKEYWORD PLACEMENT GATE: the primary keyword \"{$keyword}\" must appear verbatim in visible body paragraphs at least twice, in two different paragraphs: once in the very first body paragraph (immediately after the opening Abstract heading) and again in the final substantive paragraph (the last paragraph of Conclusion before any References). The article will be rejected and must be rewritten if the first paragraph lacks the exact keyword, the final substantive paragraph lacks it, or the visible body has fewer than two exact occurrences. Do not use a pronoun, abbreviation or synonym in either required position. These front and back paragraphs are the only internal-link targets.\n";
         if (!empty($options['repair_feedback'])) {
             $repair_feedback = wp_strip_all_tags((string) $options['repair_feedback']);
             $user_prompt .= "\n\nYour previous response failed validation: " . $repair_feedback
@@ -278,6 +278,12 @@ class LISUN_AI_Writer_Article_Generator {
             $parsed['html'] = LISUN_AI_Writer_Content_Validator::remove_external_urls($parsed['html']);
             $parsed['html'] = LISUN_AI_Writer_Content_Validator::strip_h3_numbering($parsed['html']);
             $parsed['html'] = LISUN_AI_Writer_Post_Type::add_generated_heading_classes($parsed['html']);
+            // Check and later link the same final paragraph boundaries. The
+            // save path would otherwise split long paragraphs after validation
+            // and could move the keyword out of the first/last paragraph.
+            if (class_exists('LISUN_AI_Writer_RankMath_Aligner')) {
+                $parsed['html'] = LISUN_AI_Writer_RankMath_Aligner::split_long_paragraphs($parsed['html']);
+            }
         }
 
         $validation_context = array(

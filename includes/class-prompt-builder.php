@@ -143,7 +143,7 @@ class LISUN_AI_Writer_Prompt_Builder {
 - 不允许裸标题标签：每个 h2/h3 必须带 lisun-ai-heading 类，例如 <h2 class="lisun-ai-heading">摘要</h2><h2 class="lisun-ai-heading">1. 引言</h2>。h3 只能作为 h2 的真正子节；正文不用 h1，也不用标题标签做装饰性提示。
 - 语气克制、学术、可核验，避免广告口吻。只写真正有证据支撑的表格；没有足够数据就不做对比表。
 - HTML 中不要出现 h1，文章标题只放在 title 字段。不要输出 script、style、iframe、form、事件属性或 javascript: URL。
-- 目标关键词应出现在 title 和正文中，但不要加粗关键词或堆砌。
+- 目标关键词必须原样出现在 title 和正文中，但不要加粗关键词或堆砌。正文中至少出现2次：一次必须在第一段（Abstract 标题后的第一段）原样出现，另一次必须在最后实质段落（References 前的 Conclusion 末段）原样出现；这两处就是前后两个内链的位置，不能用近义词替代。
 - 每个正文段落保持易读：尽量 2–4 句、不超过约 90 个英文词；换一个意思就另起一段，不要把多个主题塞进一大段。服务器只会在句子边界拆分超长段落。
 
 只输出一个合法 JSON 对象，不要 markdown 代码围栏，不要额外解释。必须使用以下字段：
@@ -170,7 +170,7 @@ Writing requirements:
 - Never output bare heading tags. Every h2/h3 must carry the class lisun-ai-heading, for example <h2 class="lisun-ai-heading">Abstract</h2> and <h2 class="lisun-ai-heading">1. Introduction</h2>. Use h3 only for genuine subsections of a preceding h2; never use heading tags for decorative callouts.
 - Keep a measured, academic, verifiable tone. Include a table only when the evidence supports it; do not create comparison data from nowhere.
 - Do not put an h1 in HTML; the article title belongs only in title. Do not output script, style, iframe, form, event-handler attributes or javascript: URLs.
-- The target keyword should appear in title and body naturally, without bolding it or keyword stuffing.
+- The target keyword must appear verbatim in the title and visible body, without bolding it or keyword stuffing. Use it at least twice in body paragraphs: once naturally in the very first body paragraph (immediately after the opening Abstract heading) and again verbatim in the final substantive paragraph (the last paragraph of Conclusion before any References). Those two positions are the front and back internal-link anchors; do not replace the keyword there with a synonym.
 - Keep every body paragraph readable: aim for 2–4 sentences and no more than about 90 words. Use a new paragraph for a new idea instead of one long block. The server may split overlong paragraphs only at sentence boundaries.
 
 Return exactly one valid JSON object with no markdown code fence or extra explanation. It must contain:

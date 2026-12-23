@@ -52,7 +52,7 @@ assert_true(!is_wp_error($validated), 'well-formed grounded draft passes');
 assert_true(strpos($validated['html'], '<script') === false, 'validated HTML is sanitized');
 
 $with_concentration = $parsed;
-$with_concentration['html'] = $good_html . '<p>The concentration = 10 ppm in this test.</p>';
+$with_concentration['html'] = $good_html . '<p>The Widget concentration = 10 ppm in this test.</p>';
 assert_true(!is_wp_error(LISUN_AI_Writer_Content_Validator::validate_draft($with_concentration, $context)), 'prose containing "concentration =" is not mistaken for an event handler');
 
 $with_handler = $parsed;
@@ -60,7 +60,7 @@ $with_handler['html'] = $good_html . '<img src="x" onerror = "alert(1)">';
 assert_same('unsafe_html', LISUN_AI_Writer_Content_Validator::validate_draft($with_handler, $context)->get_error_code(), 'real event-handler attribute is still rejected');
 
 $with_url_attr = $parsed;
-$with_url_attr['html'] = $good_html . '<p><a href="https://example.test/docs/online=1">Reference docs</a></p>';
+$with_url_attr['html'] = $good_html . '<p>Widget reference: <a href="https://example.test/docs/online=1">Reference docs</a></p>';
 assert_true(!is_wp_error(LISUN_AI_Writer_Content_Validator::validate_draft($with_url_attr, $context)), 'URL attribute containing /online= is not mistaken for an event handler');
 
 $with_js_url = $parsed;
@@ -77,6 +77,21 @@ assert_same('keyword_missing_title', LISUN_AI_Writer_Content_Validator::validate
 $research_context = $context;
 $research_context['require_keyword_in_title'] = false;
 assert_true(!is_wp_error(LISUN_AI_Writer_Content_Validator::validate_draft($bad_keyword, $research_context)), 'research brief may use a natural editorial headline while the primary keyword remains required in the body');
+
+$placement_good = LISUN_AI_Writer_Content_Validator::keyword_placement_state($good_html, 'Widget');
+assert_true($placement_good['count'] === 3 && $placement_good['paragraphs'] === 4 && $placement_good['first'] && $placement_good['last'] && $placement_good['distinct'], 'keyword placement state counts linkable paragraph occurrences and detects both front and back paragraphs');
+$single_draft = $parsed;
+$single_draft['html'] = '<h2>Abstract</h2><p>A Widget appears only here.</p><h2>1. Introduction</h2><p>The method matters.</p><h2>2. Method</h2><p>Calibration matters.</p><h2>3. Conclusion</h2><p>The procedure is repeatable.</p>';
+$single_result = LISUN_AI_Writer_Content_Validator::validate_draft($single_draft, $context);
+assert_true(is_wp_error($single_result) && $single_result->get_error_code() === 'keyword_frequency_invalid' && !empty($single_result->get_error_data()['retryable']), 'a draft with only one visible-body keyword occurrence is rejected and marked retryable');
+$back_only = $single_draft;
+$back_only['html'] = '<h2>Abstract</h2><p>Opening paragraph has no target phrase.</p><h2>1. Introduction</h2><p>The method matters.</p><h2>2. Method</h2><p>Calibration matters.</p><h2>3. Conclusion</h2><p>A Widget appears here first.</p><p>A Widget appears again in the last paragraph.</p>';
+$back_result = LISUN_AI_Writer_Content_Validator::validate_draft($back_only, $context);
+assert_true(is_wp_error($back_result) && $back_result->get_error_code() === 'keyword_placement_invalid' && !empty($back_result->get_error_data()['retryable']), 'two occurrences both at the end are rejected because the opening paragraph lacks the keyword');
+$front_only = $single_draft;
+$front_only['html'] = '<h2>Abstract</h2><p>A Widget appears in the opening.</p><h2>1. Introduction</h2><p>A Widget appears again in the middle.</p><h2>2. Method</h2><p>Calibration matters.</p><h2>3. Conclusion</h2><p>The final procedure is repeatable.</p>';
+$front_result = LISUN_AI_Writer_Content_Validator::validate_draft($front_only, $context);
+assert_true(is_wp_error($front_result) && $front_result->get_error_code() === 'keyword_placement_invalid', 'two occurrences only in the front/middle are rejected because the final substantive paragraph lacks the keyword');
 
 $bad_evidence = $parsed;
 $bad_evidence['claims'][0]['evidence_ids'] = array('E999');
@@ -165,14 +180,20 @@ $ascii_sentence_url = LISUN_AI_Writer_Content_Validator::remove_external_urls('<
 assert_true(strpos($ascii_sentence_url, 'The next sentence remains.') !== false && strpos($ascii_sentence_url, 'example.org') === false, 'ASCII sentence punctuation after a URL is restored while following English prose remains');
 
 // ---------- DOM internal linking ----------
-$html = '<p>Test widget is useful. <a href="/old">test widget</a></p><h2>test widget</h2><p>More detail.</p>';
-$ref = new ReflectionMethod('LISUN_AI_Writer_Post_Type', 'add_internal_links');
-@$ref->setAccessible(true);
-$out = $ref->invoke(null, $html, 'test widget', 'https://example.test/product');
-assert_same(1, substr_count($out, 'lisun-ai-product-link'), 'one contextual internal link inserted');
-assert_same(2, substr_count($out, '<a '), 'existing anchor preserved and exactly one new link added');
-assert_true(strpos($out, '<a href="https://example.test/old"><a') === false && strpos($out, 'lisun-ai-product-link"><a') === false, 'no nested anchors');
-assert_true(strpos($out, '<h2>test widget</h2>') !== false, 'heading left untouched');
+$anchored_html = '<div class="lisun-ai-article"><p>Test widget is useful. <a href="/old">test widget</a> More about test widget for labs.</p><h2>test widget</h2><p>Middle mention test widget stays unlinked.</p><p>Final test widget confirms the method.</p></div>';
+$anchored_out = LISUN_AI_Writer_Post_Type::add_internal_links($anchored_html, 'test widget', 'https://example.test/product');
+assert_same(2, substr_count($anchored_out, 'lisun-ai-product-link'), 'exactly two contextual internal links inserted at the front and back paragraphs');
+assert_same(3, substr_count($anchored_out, '<a '), 'existing anchor preserved and exactly two new links added');
+assert_true(strpos($anchored_out, '<a href="https://example.test/old"><a') === false && strpos($anchored_out, 'lisun-ai-product-link"><a') === false, 'no nested anchors');
+assert_true(strpos($anchored_out, '<h2>test widget</h2>') !== false, 'heading left untouched');
+assert_true(strpos($anchored_out, 'lisun-ai-product-link">Test widget</a> is useful.') !== false && strpos($anchored_out, 'More about test widget for labs.') !== false, 'front link uses the first eligible occurrence in the opening paragraph, not the later occurrence or existing anchor');
+assert_true(strpos($anchored_out, 'Middle mention test widget stays unlinked.') !== false && strpos($anchored_out, 'Final <a href="https://example.test/product" class="lisun-ai-product-link">test widget</a> confirms the method.') !== false, 'middle occurrences remain unlinked and the back link is anchored in the final paragraph');
+$incomplete_html = '<p>Test widget is useful.</p><h2>test widget</h2><p>More detail.</p>';
+assert_same($incomplete_html, LISUN_AI_Writer_Post_Type::add_internal_links($incomplete_html, 'test widget', 'https://example.test/product'), 'missing back-paragraph occurrence inserts no partial keyword links');
+$end_only_html = '<div><p>Opening has no target.</p><p>Middle is also neutral.</p><p>Widget test appears here first.</p><p>Widget test appears again at the end.</p></div>';
+assert_same($end_only_html, LISUN_AI_Writer_Post_Type::add_internal_links($end_only_html, 'widget test', 'https://example.test/product'), 'keyword clustered only at the end is never mistaken for a valid front-and-back placement');
+$single_para_html = '<p>Widget test appears once. Widget test appears twice in the same paragraph.</p>';
+assert_same($single_para_html, LISUN_AI_Writer_Post_Type::add_internal_links($single_para_html, 'widget test', 'https://example.test/product'), 'two occurrences in one paragraph are not used as two different front/back targets');
 $two_html = '<div class="lisun-ai-article"><p>Widget Test is repeatable. A second widget test confirms the setup.</p><p>A third widget test stays unlinked.</p></div>';
 $two_out = LISUN_AI_Writer_Post_Type::add_internal_links($two_html, 'widget test', 'https://example.test/product');
 assert_same(2, substr_count($two_out, 'lisun-ai-product-link'), 'keyword gets exactly two contextual links when enough occurrences exist');
@@ -180,10 +201,10 @@ assert_same(2, substr_count($two_out, '>Widget Test</a>') + substr_count($two_ou
 assert_same(strip_tags($two_html), strip_tags($two_out), 'inserting two links does not alter article text');
 assert_same($two_out, LISUN_AI_Writer_Post_Type::add_internal_links($two_out, 'widget test', 'https://example.test/product'), 'second pass is idempotent and does not add a third contextual link');
 assert_true(strpos($two_out, 'A third <a href="https://example.test/product" class="lisun-ai-product-link">widget test</a> stays unlinked.') !== false, 'for two links the second goes to the last eligible occurrence near the article end');
-assert_true(strpos($two_out, 'A second widget test confirms') !== false, 'middle occurrences stay unlinked when two slots are spread first-to-last');
-$spaced_html = '<div class="lisun-ai-article"><h2>便携式X射线光谱仪标题</h2><p>这款便携式 X 射线光谱仪适用于现场检测。</p><div class="wp-caption"><p class="wp-caption-text">便携式X射线光谱仪说明</p></div></div>';
+assert_true(strpos($two_out, 'A second widget test confirms') !== false, 'extra occurrence in the first paragraph stays unlinked; only its first occurrence is the front anchor');
+$spaced_html = '<div class="lisun-ai-article"><h2>便携式X射线光谱仪标题</h2><p>这款便携式 X 射线光谱仪适用于现场检测。</p><div class="wp-caption"><p class="wp-caption-text">便携式X射线光谱仪说明</p></div><p>校准也使用便携式X射线光谱仪。</p></div>';
 $spaced_out = LISUN_AI_Writer_Post_Type::add_internal_links($spaced_html, '便携式X射线光谱仪', 'https://example.test/product-cn');
-assert_same(1, substr_count($spaced_out, 'lisun-ai-product-link'), 'whitespace-tolerant keyword match inserts one contextual link');
+assert_same(2, substr_count($spaced_out, 'lisun-ai-product-link'), 'whitespace-tolerant front match and normal back match insert exactly two contextual links');
 assert_true(strpos($spaced_out, '<a href="https://example.test/product-cn" class="lisun-ai-product-link">便携式 X 射线光谱仪</a>') !== false, 'inserted Chinese link preserves the visible spacing from the article text');
 assert_true(strpos($spaced_out, '<h2>便携式X射线光谱仪标题</h2>') !== false, 'whitespace fallback still leaves headings untouched');
 assert_true(strpos($spaced_out, '<p class="wp-caption-text">便携式X射线光谱仪说明</p>') !== false, 'media caption text is not turned into an inline keyword link');
@@ -493,6 +514,11 @@ $en_system = $builder->build_system_prompt('en');
 assert_true(strpos($zh_system, '代表力汕直接向客户和行业读者写工程应用文章') !== false && strpos($zh_system, '根据LISUN公开资料') !== false && strpos($zh_system, '不构成建议或承诺') !== false && strpos($en_system, 'according to LISUN public materials') !== false && strpos($en_system, 'this article does not constitute advice') !== false, 'built-in system prompts identify the writer as LISUN itself and forbid public-material third-party phrasing and disclaimers');
 $gen_voice_norm = str_replace(array("\r\n", "\r"), "\n", $gen_quality_src);
 assert_true(strpos($gen_quality_src, '根据LISUN公开资料') !== false && strpos($gen_quality_src, '不构成建议／不构成承诺') !== false && preg_match('/if \(\$researched_topic\) \{.*?\n        }\n        \/\/ These rules apply to every generated article.*?MANDATORY EDITORIAL VOICE/s', $gen_voice_norm) === 1 && substr_count($gen_quality_src, 'MANDATORY EDITORIAL VOICE AND VALUE RULES') === 1, 'LISUN-own first-person voice rules are appended to every article, not only researched topics');
+assert_true(strpos($zh_system, '正文中至少出现2次') !== false && strpos($zh_system, 'Abstract 标题后的第一段') !== false && strpos($zh_system, 'References 前的 Conclusion 末段') !== false && strpos($en_system, 'at least twice in body paragraphs') !== false && strpos($en_system, 'very first body paragraph') !== false && strpos($en_system, 'last paragraph of Conclusion') !== false && strpos($gen_quality_src, 'The article will be rejected and must be rewritten') !== false, 'system and task prompts explicitly require the keyword twice with one occurrence in the first paragraph and one in the final substantive paragraph');
+$split_pos = strpos($gen_quality_src, "split_long_paragraphs(\$parsed['html'])");
+$validate_pos = strpos($gen_quality_src, 'validate_draft($parsed, $validation_context)');
+assert_true($split_pos !== false && $validate_pos !== false && $split_pos < $validate_pos, 'long paragraphs are split before placement validation so the final stored paragraph boundaries are what gets checked');
+assert_true(strpos($job_service_src, "'keyword_frequency_invalid'") !== false && strpos($job_service_src, "'keyword_placement_invalid'") !== false, 'keyword frequency and placement failures are explicit retryable generation errors');
 
 echo "\n{$tests} checks, {$failed} failed\n";
 exit($failed ? 1 : 0);
