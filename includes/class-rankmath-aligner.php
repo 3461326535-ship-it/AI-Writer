@@ -345,9 +345,27 @@ final class LISUN_AI_Writer_RankMath_Aligner {
             }
         }
         if (empty($rows)) {
-            $rows = $is_zh
-                ? array('核对设备能力与试验条件是否匹配。', '检查样品布置是否影响箱内气流与均匀性。', '确认运行记录完整并可追溯。')
-                : array('Check that equipment capability matches the test conditions.', 'Check that sample loading does not disturb airflow or uniformity.', 'Confirm complete and traceable run records.');
+            // Never invent domain advice (for example chamber airflow) for an
+            // arbitrary instrument. With no claims, use only complete sentences
+            // already present in the validated article body.
+            $blocks = array();
+            if (preg_match_all('/<(?:p|li)\b[^>]*>([\s\S]*?)<\/(?:p|li)>/i', $html, $matches)) {
+                foreach ($matches[1] as $block) $blocks[] = wp_strip_all_tags($block);
+            }
+            $plain = html_entity_decode(implode(' ', $blocks) !== '' ? implode(' ', $blocks) : wp_strip_all_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $plain = trim((string) preg_replace('/\s+/u', ' ', $plain));
+            $sentences = preg_split('/(?<=[。！？])|(?<=[.!?])\s+/u', $plain, -1, PREG_SPLIT_NO_EMPTY);
+            foreach ((array) $sentences as $sentence) {
+                $sentence = trim((string) $sentence);
+                if ($sentence === '' || strpos($sentence, '{{') !== false) continue;
+                $words = preg_split('/\s+/u', $sentence, -1, PREG_SPLIT_NO_EMPTY);
+                if (($is_zh ? mb_strlen($sentence) : count($words)) < ($is_zh ? 12 : 6)) continue;
+                $rows[] = $sentence;
+                if (count($rows) >= 4) break;
+            }
+        }
+        if (empty($rows)) {
+            return $html;
         }
         $head_a = $is_zh ? '序号' : 'No.';
         $head_b = $is_zh ? '核心要点' : 'Key point';
@@ -372,6 +390,12 @@ final class LISUN_AI_Writer_RankMath_Aligner {
             $attrs = isset($match[1]) ? $match[1] : '';
             $inner = $match[2];
             if (self::word_count(wp_strip_all_tags($inner)) <= $max_words) {
+                return $match[0];
+            }
+            // A sentence boundary inside an inline element can split a tag
+            // across two paragraphs. Keep marked-up paragraphs intact rather
+            // than emitting malformed HTML; plain long paragraphs still split.
+            if (preg_match('/<[^>]+>/', $inner)) {
                 return $match[0];
             }
             $sentences = preg_split('/(?<=[.!?])\s+(?=[A-Z0-9"\'(\[])/u', $inner);

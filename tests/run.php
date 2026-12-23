@@ -436,6 +436,8 @@ foreach ($split_matches[1] as $part) {
     if (count(preg_split('/\s+/u', trim(wp_strip_all_tags($part)), -1, PREG_SPLIT_NO_EMPTY)) > 120) $split_ok = false;
 }
 assert_true($split_ok && LISUN_AI_Writer_RankMath_Aligner::plain_text($split) === LISUN_AI_Writer_RankMath_Aligner::plain_text($long_para), 'a paragraph over 120 words is split only at sentence boundaries with its wording unchanged');
+$inline_long = '<p><strong>' . trim(str_repeat('alpha ', 60)) . '. ' . trim(str_repeat('beta ', 60)) . '.</strong></p>';
+assert_same($inline_long, LISUN_AI_Writer_RankMath_Aligner::split_long_paragraphs($inline_long), 'long paragraphs containing inline markup are kept intact instead of splitting tags across paragraph boundaries');
 $toc_input = '<h2 class="lisun-ai-heading">Abstract</h2><p>Abstract text.</p><h2 class="lisun-ai-heading">1. Introduction</h2><p>Intro text.</p><h3 class="lisun-ai-heading">Background</h3><p>Background text.</p><h2 class="lisun-ai-heading">2. Method</h2><p>Method text.</p><h2 class="lisun-ai-heading">Conclusion</h2><p>End.</p>';
 $enhanced_headings = LISUN_AI_Writer_RankMath_Aligner::enhance_body($toc_input, $primary_kw, 'en');
 assert_same($toc_input, $enhanced_headings, 'the body pass never injects a second TOC or rewrites headings when no paragraph is overlong');
@@ -451,6 +453,10 @@ assert_true(strpos($house_clean, '<img') === false && substr_count($house_clean,
 $table_free = '<h2 class="lisun-ai-heading">摘要</h2><p>内容。</p><h2 class="lisun-ai-heading">结论</h2><p>结尾。</p>';
 $table_added = LISUN_AI_Writer_RankMath_Aligner::ensure_required_table($table_free, array(array('text' => '关键事实一'), array('text' => '关键事实二')), 'zh');
 assert_true(substr_count($table_added, '<table') === 1 && strpos($table_added, '核心要点') !== false && strpos($table_added, '关键事实一') !== false && strpos($table_added, '关键事实二') !== false && strpos($table_added, '<table') < strpos($table_added, '结论'), 'a table-free response gets exactly one program-built key-points table from its own validated claims before the conclusion');
+$table_from_article = LISUN_AI_Writer_RankMath_Aligner::ensure_required_table('<h2 class="lisun-ai-heading">摘要</h2><p>这款EMI接收机覆盖9kHz至3GHz频段，用于电磁兼容传导发射测量。</p><h2 class="lisun-ai-heading">结论</h2><p>设备适合电磁兼容实验室开展标准化测试，并保留完整测量记录。</p>', array(), 'zh');
+assert_true(substr_count($table_from_article, '<table') === 1 && strpos($table_from_article, '9kHz至3GHz') !== false && strpos($table_from_article, '标准化测试') !== false && strpos($table_from_article, '气流') === false && strpos($table_from_article, '样品布置') === false, 'with no claims the fallback table only summarizes actual validated article sentences and invents no chamber-specific advice');
+$tiny_article = '<p>短句。</p>';
+assert_same($tiny_article, LISUN_AI_Writer_RankMath_Aligner::ensure_required_table($tiny_article, array(), 'zh'), 'no invented fallback table is added when the article has no evidence-bearing sentences to summarize');
 $one_table = '<p>Lead</p><table><tr><td>Model-written evidence table</td></tr></table><h2 class="lisun-ai-heading">Conclusion</h2>';
 assert_same($one_table, LISUN_AI_Writer_RankMath_Aligner::ensure_required_table($one_table, array(array('text' => 'Fallback')), 'en'), 'an existing evidence-grounded model table is preserved and no duplicate table is appended');
 assert_true(strpos($generator_src, 'FIXED HOUSE STRUCTURE (hard limits)') !== false && strpos($generator_src, 'exactly ONE body image') !== false && strpos($generator_src, 'exactly TWO in-text internal links') !== false && strpos($generator_src, '内容参考力汕官网既有技术应用文章') !== false, 'every researched article receives the one-image/one-video/one-table/two-keyword-links house structure and production-reference style rules');
