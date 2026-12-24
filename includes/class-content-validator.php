@@ -284,6 +284,83 @@ class LISUN_AI_Writer_Content_Validator {
     }
 
     /**
+     * Count linkable keyword occurrences in substantive article paragraphs and
+     * identify whether the first and last such paragraphs contain the keyword.
+     * Headings, captions and table cells are not link targets.
+     */
+    public static function keyword_placement_state($source, $keyword) {
+        $state = array(
+            'count' => 0, 'paragraphs' => 0, 'first' => false, 'last' => false,
+            'distinct' => false, 'front_key' => '', 'back_key' => '',
+            'front_count' => 0, 'back_count' => 0,
+        );
+        $keyword = trim((string) $keyword);
+        if ($keyword === '' || !class_exists('DOMDocument')) return $state;
+        if ($source instanceof DOMDocument) {
+            $doc = $source;
+        } else {
+            $doc = new DOMDocument('1.0', 'UTF-8');
+            $previous = libxml_use_internal_errors(true);
+            $loaded = $doc->loadHTML('<?xml encoding="utf-8" ?><html><body>' . (string) $source . '</body></html>');
+            libxml_clear_errors();
+            libxml_use_internal_errors($previous);
+            if (!$loaded) return $state;
+        }
+        $xpath = new DOMXPath($doc);
+        $paragraphs = $xpath->query('//body//p[not(ancestor::table) and not(ancestor::figcaption) and not(ancestor::*[contains(concat(" ", normalize-space(@class), " "), " wp-caption-text ")]) and not(contains(concat(" ", normalize-space(@class), " "), " wp-caption-text "))]');
+        if (!$paragraphs) return $state;
+        $pattern = '/' . preg_quote($keyword, '/') . '/iu';
+        $entries = array();
+        foreach ($paragraphs as $paragraph) {
+            if (trim((string) preg_replace('/\s+/u', ' ', $paragraph->textContent)) === '') continue;
+            $count = 0;
+            $text_nodes = $xpath->query('.//text()[not(ancestor::a) and not(ancestor::code) and not(ancestor::pre) and not(ancestor::script) and not(ancestor::style)]', $paragraph);
+            if ($text_nodes) {
+                foreach ($text_nodes as $node) {
+                    $matches = preg_match_all($pattern, (string) $node->nodeValue);
+                    if ($matches) $count += (int) $matches;
+                }
+            }
+            $entries[] = array('key' => spl_object_hash($paragraph), 'count' => $count);
+            $state['count'] += $count;
+        }
+        $state['paragraphs'] = count($entries);
+        if ($entries) {
+            $front = $entries[0]; $back = $entries[count($entries) - 1];
+            $state['front_key'] = $front['key']; $state['back_key'] = $back['key'];
+            $state['front_count'] = $front['count']; $state['back_count'] = $back['count'];
+            $state['first'] = $front['count'] > 0; $state['last'] = $back['count'] > 0;
+            $state['distinct'] = $front['key'] !== $back['key'];
+        }
+        return $state;
+    }
+
+    /** Require keyword frequency >= 2 and occurrences in both front and back paragraphs. */
+    public static function validate_keyword_placement($html, $keyword) {
+        $keyword = trim((string) $keyword);
+        if ($keyword === '') return true;
+        if (!class_exists('DOMDocument')) {
+            return new WP_Error('keyword_placement_unavailable', __('无法解析正文段落以校验关键词位置。', 'lisun-ai-writer'), array('retryable' => true));
+        }
+        $state = self::keyword_placement_state((string) $html, $keyword);
+        if ($state['count'] < 2) {
+            return new WP_Error(
+                'keyword_frequency_invalid',
+                sprintf(__('目标任务关键词在正文段落中必须至少原样出现2次（当前%d次）。', 'lisun-ai-writer'), $state['count']),
+                array('retryable' => true)
+            );
+        }
+        if (!$state['distinct'] || !$state['first'] || !$state['last']) {
+            return new WP_Error(
+                'keyword_placement_invalid',
+                __('目标任务关键词必须原样出现在正文第一段和最后一个实质段落（References前的Conclusion末段），才能把两次内链一前一后放置。', 'lisun-ai-writer'),
+                array('retryable' => true)
+            );
+        }
+        return true;
+    }
+
+    /**
      * Validate a raw parsed draft. Returns a sanitized copy or WP_Error.
      *
      * Expected context keys: word_min, language, target_keyword, evidence_ids.
@@ -345,6 +422,8 @@ class LISUN_AI_Writer_Content_Validator {
             if (mb_stripos(wp_strip_all_tags($clean_html), $keyword) === false) {
                 return new WP_Error('keyword_missing_body', __('正文没有包含目标任务关键词。', 'lisun-ai-writer'));
             }
+            $placement = self::validate_keyword_placement($clean_html, $keyword);
+            if (is_wp_error($placement)) return $placement;
         }
 
         $valid_ids = array_map('strval', $context['evidence_ids'] ?? array());

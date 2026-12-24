@@ -65,6 +65,7 @@ class LISUN_AI_Writer_Admin_UI {
         add_action('wp_ajax_lisun_restart_group_cycle',     array($this->ajax, 'ajax_restart_group_cycle'));
         add_action('wp_ajax_lisun_run_group_now',            array($this->ajax, 'ajax_run_group_now'));
 
+        add_action('wp_ajax_lisun_inline_topics', array('LISUN_AI_Writer_Topic_Admin', 'inline_topics'));
         add_action('admin_enqueue_scripts', array($this, 'enqueue_assets'));
         add_action('admin_init', array($this, 'ensure_tables'));
     }
@@ -118,10 +119,17 @@ class LISUN_AI_Writer_Admin_UI {
         );
 
         add_submenu_page(
-            'lisun-ai-writer', __('文章创作', 'lisun-ai-writer'),
-            __('文章创作', 'lisun-ai-writer'),
+            'lisun-ai-writer', __('产品与创作', 'lisun-ai-writer'),
+            __('产品与创作', 'lisun-ai-writer'),
             LISUN_AI_Writer_Capabilities::GENERATE, 'lisun-ai-writer-products',
             array($this->pages, 'render_main_page')
+        );
+
+        add_submenu_page(
+            'lisun-ai-writer', __('文章管理', 'lisun-ai-writer'),
+            __('文章管理', 'lisun-ai-writer'),
+            LISUN_AI_Writer_Capabilities::MANAGE, 'lisun-ai-writer-articles',
+            array($this->pages, 'render_articles_page')
         );
 
         add_submenu_page(
@@ -176,6 +184,7 @@ class LISUN_AI_Writer_Admin_UI {
             array('jquery'), filemtime(LISUN_AI_WRITER_DIR . 'assets/js/admin.js'), true);
 
         wp_localize_script('lisun-ai-writer-admin', 'LISUN_AI_Writer', array(
+            'publish' => (new LISUN_AI_Writer_Settings())->get_default_status() === 'publish',
             'ajax_url' => admin_url('admin-ajax.php'),
             'nonce'    => wp_create_nonce('lisun_ai_writer_nonce'),
             'i18n'     => array(

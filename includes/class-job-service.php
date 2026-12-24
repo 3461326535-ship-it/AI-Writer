@@ -164,6 +164,10 @@ class LISUN_AI_Writer_Job_Service {
             }
             $candidates = array_values(array_unique($candidates));
         }
+        if (!$candidates && class_exists('LISUN_AI_Writer_Inventory_Planner')) {
+            $available = LISUN_AI_Writer_Inventory_Planner::available_keywords_for_products(array($product_id), $language);
+            $candidates = $available[$product_id] ?? array();
+        }
         $keyword = self::keyword_helper()->select_target_keyword((int) $product_id, array(
             'language' => $language,
             'cycle_no' => $cycle_no,
@@ -625,7 +629,8 @@ class LISUN_AI_Writer_Job_Service {
                 'truncated_response', 'rate_limited', 'invalid_json', 'missing_title', 'missing_html',
                 'invalid_draft', 'invalid_title', 'title_too_long', 'unexpected_h1', 'unsafe_html',
                 'empty_html', 'missing_sections', 'academic_structure_invalid', 'external_links_not_allowed', 'content_too_short', 'keyword_missing_title',
-                'keyword_missing_body', 'evidence_missing', 'unknown_evidence', 'invalid_claim',
+                'keyword_missing_body', 'keyword_frequency_invalid', 'keyword_placement_invalid', 'keyword_placement_unavailable',
+                'evidence_missing', 'unknown_evidence', 'invalid_claim',
                 'claim_without_evidence', 'unknown_claim_evidence', 'unresolved_placeholder',
             ), true);
             if ($retryable) {

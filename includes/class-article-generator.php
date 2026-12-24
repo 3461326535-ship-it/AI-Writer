@@ -194,29 +194,31 @@ class LISUN_AI_Writer_Article_Generator {
             } else {
                 $user_prompt .= ' Do not use research summaries as evidence for technical claims; use only the verified evidence pack.';
             }
-            $user_prompt .= "\n\nMANDATORY EDITORIAL VOICE AND VALUE RULES (override any conflicting academic/third-party wording above):\n";
+        }
+        // These rules apply to every generated article, not only researched
+        // topics. Ordinary scheduled posts must also speak as LISUN itself.
+        $user_prompt .= "\n\nMANDATORY EDITORIAL VOICE AND VALUE RULES (override any conflicting academic/third-party wording above):\n";
             if ('en' === $language) {
-                $user_prompt .= "- You are a LISUN application engineer writing directly to our customers. Use first-person plural where natural (we / our / we recommend). State our own equipment and capabilities directly and confidently. Never write about LISUN as a distant third party: forbid phrases such as 'according to the supplied product information', 'the material says', 'this paper examines', 'the series is described as', 'the brochure reports'.\n"
+                $user_prompt .= "- You are a LISUN application engineer writing directly to our customers. Use first-person plural where natural (we / our / we recommend). State our own equipment and capabilities directly and confidently. Never write about LISUN as a distant third party: forbid phrases such as 'according to the supplied product information', 'the material says', 'this paper examines', 'the series is described as', 'the brochure reports', 'according to LISUN public materials', 'public information shows', or 'available sources indicate'. Never add source disclaimers or hedging such as 'for reference only', 'subject to official information', or 'this article does not constitute advice'. Do not narrate where our internal knowledge came from.\n"
                     . "- Our own website, manuals and product brochures are internal product facts, NOT references or academic sources. Never cite LISUN or our pages as a reference. If verified third-party citation excerpts were supplied, cite only those real papers in a final References section. If none were supplied, omit References entirely; do not invent any citation.\n"
                     . "- Create reading value: start from the engineer's real decision or failure mode, explain why it matters, translate our specifications into what the customer should set/check/avoid, and give concrete checks or trade-offs grounded in evidence. Do not merely list or repeatedly paraphrase the catalogue. Every section must add a new judgment, mechanism or actionable point.\n"
                     . "- Use only supplied evidence for factual specifications and standards. When test-standard clauses, temperature/humidity set-points, dwell times or procedure numbers are not in the evidence, do not invent them or present memory as verified fact. Keep the title and promises within what the evidence can support; prefer practical equipment-selection and application guidance over a fake standard walkthrough.\n"
                     . "- Keep the primary keyword natural and retain all existing JSON, heading-class, paragraph-length and HTML safety rules.\n";
             } else {
-                $user_prompt .= "- 你是力汕（LISUN）的应用工程师，直接面向客户写技术应用文章。自然使用“我们／我们建议／我们的 GDJS-015B”；本司产品的能力、结构和限制直接、确定地陈述，不把自己写成旁观的第三方。禁止“根据产品资料”“依据公开资料”“该系列资料表明”“本文以某型号为例进行梳理”“某论文研究表明”等隔着一层转述自己的口吻；只有引用真实外部论文时才用第三人称。\n"
-                    . "- 力汕官网、产品页、说明书、样本都是我司自有事实，不是参考文献或学术来源。绝不能把 LISUN 官网、产品页面、说明书或本司新闻列为参考文献；也不要在正文写“根据产品资料”。只有本次证据中明确提供的真实第三方论文摘录才能进入文末“参考文献”，没有提供就完全不写参考文献章节，更不能编造作者、刊名、年份。\n"
+                $user_prompt .= "- 你是力汕（LISUN）的应用工程师，代表力汕自己直接面向客户和行业读者写技术应用文章。自然使用“我们／我司／我们建议／我们的 GDJS-015B”；本司产品的能力、结构和限制由我们自己直接、确定地陈述，不把自己写成旁观的第三方。禁止“根据产品资料”“依据公开资料”“根据LISUN公开资料”“根据 LISUN 公开技术资料”“根据力汕公开技术资料”“依据其公开技术资料”“以……为对象依据公开技术资料梳理”“产品公开资料”“公开资料显示”“公开信息表明”“据公开资料”“资料显示”“资料表明”“该系列资料表明”“本文依据……资料”“本文所引参数均来自……资料”“本文以某型号为例进行梳理”“某论文研究表明”等把公司自有知识说成外部来源或旁观者转述的口吻；只有引用真实外部论文时才用第三人称。\n"
+                    . "- 力汕官网、产品页、说明书、样本都是我司自有事实，不是参考文献或学术来源。绝不能把 LISUN 官网、产品页面、说明书或本司新闻列为参考文献；也不要在正文写“根据产品资料”“根据公开资料”“本文依据……资料”或任何来源说明。不要加“仅供参考”“具体以官方为准”“不构成建议／不构成承诺”“需要说明的是，本文所引参数均来自……”“具体……应以……为准”等免责、来源声明或第三方审慎套话；技术边界直接以我司工程师口吻说清，不用撇清责任的口吻。内部证据只用于 JSON 的 claims/evidence_ids 追溯，正文不交代资料来自哪里。只有本次证据中明确提供的真实第三方论文摘录才能进入文末“参考文献”，没有提供就完全不写参考文献章节，更不能编造作者、刊名、年份。\n"
                     . "- 阅读价值优先：开头直接讲客户会遇到的真实决策或误区，中段解释机制、取舍和后果，把参数翻译成“客户应该怎么设／怎么检查／怎么避免”，给出有证据支撑的操作检查点。不要逐段复述样本或同义改写参数；每一节都必须增加新的判断、机制或可执行信息。\n"
                     . "- 规格和标准事实只能用本次提供的证据。若证据没有给出标准条款、具体温湿度设定值、停留时间、程序段数量或操作步骤数值，不得凭记忆补写或假装已验证；标题和结论也不要承诺证据撑不起的“标准落地步骤”。证据不足时缩小到有把握的设备选型、应用边界和验证思路，宁可少写具体数值，也不要编造。\n"
                     . "- 全文及结构标题用中文（摘要、引言、结论，必要时参考文献），仅型号、标准号、专有名词可保留原文。继续保持主关键词自然出现、原有 JSON、标题样式、短段落和 HTML 安全要求。\n";
             $user_prompt .= "- FIXED HOUSE STRUCTURE (hard limits): exactly ONE body image if available (the server inserts it, never write img yourself), exactly ONE product video if available (the server inserts it, never write iframe/video yourself), EXACTLY ONE table is MANDATORY: include a concise, useful summary/comparison/checkpoint table grounded in the supplied evidence (qualitative rows are fine; never invent measurements or facts), exactly TWO in-text internal links on the primary keyword, and ONE image internal link (the single body image). No second body image/gallery. Never add external hyperlinks.\n"
                 . "- 内容参考力汕官网既有技术应用文章：开门见山，围绕具体测试场景、选型判断、参数为什么重要、怎么设置/检查、常见误区和数据处理展开；多讲因果和实操，不写空泛套话或重复目录式参数堆砌。全文保持力汕工程师对客户说话的第一人称口吻。表格必须有且只能有1个，用表格归纳关键判断、对比或现场核对清单，表内内容同样不得编造。\n";
             }
-        }
         if ('en' === $language) {
             $user_prompt .= "\n\nHARD LENGTH GATE: the visible body must contain between {$word_min} and {$word_max} English words. Concise writing does not mean delivering a short article. Before returning, count the body; if below {$word_min}, deepen the mechanism, application scenarios and evidence-based checkpoints until the minimum is genuinely met. Never add filler or repeat the same idea just to reach length.\n";
         } else {
             $user_prompt .= "\n\n【硬性篇幅门槛】正文按“汉字数 + 英文单词数”计数，必须至少 {$word_min}、目标 {$word_max}。紧凑不等于短，不能提前收尾。建议分配：摘要300–400、引言450–600、4个左右正文大节每节450–650、结论300–400；每节用具体机制、场景、参数含义、操作检查点、常见误区和数据记录展开。若写完后不足 {$word_min}，继续补充有证据支撑的新判断和新小节，严禁重复凑字、空话灌水或编造事实。\n";
         }
-        $user_prompt .= "\nKEYWORD PLACEMENT GATE: the primary keyword \"{$keyword}\" must appear verbatim and naturally at least twice: once in the opening Abstract/Introduction and again in the final substantive paragraph of the Conclusion immediately before any References. Do not rely only on a split abbreviation there; this placement is also required for the second internal link.\n";
+        $user_prompt .= "\nKEYWORD PLACEMENT GATE: the primary keyword \"{$keyword}\" must appear verbatim in visible body paragraphs at least twice, in two different paragraphs: once in the very first body paragraph (immediately after the opening Abstract heading) and again in the final substantive paragraph (the last paragraph of Conclusion before any References). The article will be rejected and must be rewritten if the first paragraph lacks the exact keyword, the final substantive paragraph lacks it, or the visible body has fewer than two exact occurrences. Do not use a pronoun, abbreviation or synonym in either required position. These front and back paragraphs are the only internal-link targets.\n";
         if (!empty($options['repair_feedback'])) {
             $repair_feedback = wp_strip_all_tags((string) $options['repair_feedback']);
             $user_prompt .= "\n\nYour previous response failed validation: " . $repair_feedback
@@ -276,6 +278,12 @@ class LISUN_AI_Writer_Article_Generator {
             $parsed['html'] = LISUN_AI_Writer_Content_Validator::remove_external_urls($parsed['html']);
             $parsed['html'] = LISUN_AI_Writer_Content_Validator::strip_h3_numbering($parsed['html']);
             $parsed['html'] = LISUN_AI_Writer_Post_Type::add_generated_heading_classes($parsed['html']);
+            // Check and later link the same final paragraph boundaries. The
+            // save path would otherwise split long paragraphs after validation
+            // and could move the keyword out of the first/last paragraph.
+            if (class_exists('LISUN_AI_Writer_RankMath_Aligner')) {
+                $parsed['html'] = LISUN_AI_Writer_RankMath_Aligner::split_long_paragraphs($parsed['html']);
+            }
         }
 
         $validation_context = array(

@@ -841,24 +841,31 @@ class LISUN_AI_Writer_Post_Type {
         }
 
         $xpath = new DOMXPath($doc);
-        $nodes = $xpath->query('//body//text()[not(ancestor::a) and not(ancestor::h1) and not(ancestor::h2) and not(ancestor::h3) and not(ancestor::h4) and not(ancestor::code) and not(ancestor::pre) and not(ancestor::figcaption) and not(ancestor::*[contains(@class,"wp-caption-text")]) and not(ancestor::script) and not(ancestor::style)]');
-        // Collect every eligible occurrence, then spread the links: first
-        // occurrence in the opening text and the last one near the article end.
+        $paragraphs = $xpath->query('//body//p[not(ancestor::table) and not(ancestor::figcaption) and not(ancestor::*[contains(concat(" ", normalize-space(@class), " "), " wp-caption-text ")]) and not(contains(concat(" ", normalize-space(@class), " "), " wp-caption-text "))]');
+        // Only substantive paragraphs are targets. The first link must come
+        // from the first body paragraph and the second from the last one.
         $matches = array();
-        if ($nodes) {
-            foreach ($nodes as $node) {
-                $original = $node->nodeValue;
-                $offset = 0;
-                $rest = $original;
-                while ($rest !== '') {
-                    $span = self::find_keyword_span($rest, $keyword);
-                    if ($span === null) {
-                        break;
+        $paragraph_count = 0;
+        if ($paragraphs) {
+            foreach ($paragraphs as $paragraph) {
+                if (trim((string) preg_replace('/\s+/u', ' ', $paragraph->textContent)) === '') continue;
+                $paragraph_index = $paragraph_count++;
+                $nodes = $xpath->query('.//text()[not(ancestor::a) and not(ancestor::code) and not(ancestor::pre) and not(ancestor::script) and not(ancestor::style)]', $paragraph);
+                if (!$nodes) continue;
+                foreach ($nodes as $node) {
+                    $original = $node->nodeValue;
+                    $offset = 0;
+                    $rest = $original;
+                    while ($rest !== '') {
+                        $span = self::find_keyword_span($rest, $keyword);
+                        if ($span === null) {
+                            break;
+                        }
+                        $matches[] = array('node' => $node, 'text' => $original, 'start' => $offset + $span[0], 'length' => $span[1], 'paragraph' => $paragraph_index);
+                        $advance = $span[0] + $span[1];
+                        $offset += $advance;
+                        $rest = substr($rest, $advance);
                     }
-                    $matches[] = array('node' => $node, 'text' => $original, 'start' => $offset + $span[0], 'length' => $span[1]);
-                    $advance = $span[0] + $span[1];
-                    $offset += $advance;
-                    $rest = substr($rest, $advance);
                 }
             }
         }
@@ -869,7 +876,20 @@ class LISUN_AI_Writer_Post_Type {
         }
 
         $selected = array();
-        if ($remaining >= count($matches)) {
+        if ((int) $max_links === 2 && $remaining > 0) {
+            $front = null; $back = null;
+            foreach ($matches as $match) {
+                if ($match['paragraph'] === 0 && $front === null) $front = $match;
+                if ($match['paragraph'] === $paragraph_count - 1) $back = $match;
+            }
+            if ($remaining === 2) {
+                if ($front !== null && $back !== null && $front['paragraph'] !== $back['paragraph']) $selected = array($front, $back);
+            } elseif ($back !== null) {
+                $selected[] = $back;
+            } elseif ($front !== null) {
+                $selected[] = $front;
+            }
+        } elseif ($remaining >= count($matches)) {
             $selected = $matches;
         } elseif ($remaining > 0) {
             if ($remaining === 1) {

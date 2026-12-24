@@ -18,13 +18,121 @@ jQuery(document).ready(function ($) {
         check: '<svg class="lisun-ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><polyline points="20 6 9 17 4 12"/></svg>'
     };
     function aiwIcon(name) { return AIW_UI_ICONS[name] || ''; }
-    function autosizeKeyword(el) {
-        if (!el || el.tagName !== 'TEXTAREA') return;
-        el.style.height = 'auto';
-        el.style.height = Math.max(32, el.scrollHeight + 2) + 'px';
+    var publishing = !!(window.LISUN_AI_Writer && window.LISUN_AI_Writer.publish);
+    var outcome = publishing ? '校验通过后将直接公开发布。' : '本次生成待审草稿。';
+    $('.aiw-run-now').on('submit', function () {
+        return confirm('从计划库存立即生成一篇，将消耗模型额度。' + outcome);
+    });
+    $('.aiw-choose').on('change', function () {
+        $(this).siblings('.aiw-keyword').val(this.value).trigger('focus');
+    });
+    $('.aiw-keyword').on('input', function () {
+        $(this).siblings('.aiw-choose').val('');
+    });
+    $('#aiw-all').on('change', function () {
+        $('.aiw-select').prop('checked', this.checked);
+    });
+    $('.aiw-member').on('click', function () {
+        var removing = this.dataset.op === 'remove_selected';
+        if (removing && !confirm('移出此产品？已导入的关键词将保留。')) return;
+        var form = $('#aiw-bulk').clone().removeAttr('id').hide().appendTo('body');
+        $('<input type="hidden" name="ids[]">').val(this.dataset.id).appendTo(form);
+        $('<input type="hidden" name="aiw_action">').val(this.dataset.op).appendTo(form);
+        form[0].submit();
+    });
+    $('#aiw-bulk').on('submit', function (event) {
+        var count = $('.aiw-select:checked').length;
+        if (!count) {
+            alert('请先勾选产品。');
+            return false;
+        }
+        return event.originalEvent.submitter.value !== 'remove_selected'
+            || confirm('从计划移出 ' + count + ' 个产品？已导入的关键词将保留。');
+    });
+
+    var dialog = document.getElementById('aiw-import');
+    if (dialog) {
+        var importTemplates = {};
+        var templateNode = document.getElementById('aiw-import-templates');
+        if (templateNode) {
+            try { importTemplates = JSON.parse(templateNode.textContent || '{}'); } catch (e) { importTemplates = {}; }
+        }
+        $('#aiw-bulk, #aiw-import form').each(function () {
+            this.appendChild(document.getElementById('aiw-context').content.cloneNode(true));
+        });
+        // Editing a new upload invalidates the displayed confirmation for the old file.
+        $(dialog).on('input change', 'textarea, input[type=file]', function () {
+            $(this).closest('[data-part]').find('form').has('[name=preview_token], [name=models_token], [name=media_token]').remove();
+            $(this).closest('[data-part]').find('.aiw-model-preview, .aiw-keyword-preview').remove();
+        });
+        function openImport(kind) {
+            var part = kind === 'models' || kind === 'keywords' ? kind : 'media';
+            $(dialog).find('[data-part]').each(function () { this.hidden = this.dataset.part !== part; });
+            $(dialog).find('[data-preview]').each(function () { this.hidden = this.dataset.preview !== kind; });
+            $('#aiw-kind').text($('#aiw-import-type option[value="' + kind + '"]').text());
+            var field = $(dialog).find('[name=kind]');
+            if (field.val() !== kind) {
+                $(dialog).find('[name=media_csv], [name=media_file]').val('');
+                if (field.val()) $(dialog).find('[data-preview]').remove();
+                field.val(kind);
+            }
+            $('#aiw-example').attr({
+                href: 'data:text/csv;charset=utf-8,' + encodeURIComponent('\uFEFF' + (importTemplates[kind] || '')),
+                download: 'import-' + kind + '.csv'
+            });
+            dialog.showModal();
+        }
+        $('#aiw-import-type').on('change', function () {
+            if (this.value) openImport(this.value);
+            this.value = '';
+        });
+        $('.aiw-close').on('click', function () { dialog.close(); });
+        $('.aiw-fill').on('click', function () {
+            var word = $(this).siblings('.aiw-keyword').val() || '';
+            $(dialog).find('[name=inventory_file]').val('').trigger('change');
+            $(dialog).find('[name=inventory_csv]').val(this.dataset.id + ',"' + word.replace(/"/g, '""') + '"');
+            openImport('keywords');
+            var area = $(dialog).find('[name=inventory_csv]')[0];
+            area.focus();
+            area.setSelectionRange(area.value.length - 1, area.value.length - 1);
+        });
+        if (dialog.dataset.active) {
+            var active = dialog.dataset.active === 'media' ? dialog.querySelector('[data-preview]').dataset.preview : dialog.dataset.active;
+            openImport(active);
+            var summary = dialog.querySelector('.aiw-keyword-preview, .aiw-model-preview, [data-preview]');
+            if (summary) summary.scrollIntoView({block: 'start'});
+        }
     }
-    $('.aiw-keyword').each(function() { autosizeKeyword(this); });
-    $(document).on('input', '.aiw-keyword', function() { autosizeKeyword(this); });
+
+    $('.lisun-toolbar .lisun-filter-form select[name=lang]').on('change', function () {
+        this.form.submit();
+    });
+
+    $('.aiw-write').on('click', function () {
+        var panel = document.getElementById(this.getAttribute('aria-controls'));
+        panel.hidden = !panel.hidden;
+        $('[aria-controls="' + panel.id + '"]').attr('aria-expanded', String(!panel.hidden));
+        if (!panel.hidden) $(panel).find('.aiw-keyword').trigger('focus');
+    });
+
+    $('.aiw-research').on('click', function () {
+        var $button = $(this).prop('disabled', true);
+        var $box = $button.siblings('.aiw-candidates').text('正在检索…');
+        $.post(ajaxUrl, {
+            action: 'lisun_inline_topics', nonce: ajaxNonce, product_id: $button.data('id'),
+            language: $button.closest('.aiw-compose').find('.lisun-generate-btn').data('language')
+        }).done(function (response) {
+            if (response.success) $box.html(response.data.html);
+            else $box.text(response.data.message || '选题失败，请重试');
+        }).fail(function (xhr) {
+            var data = xhr.responseJSON && xhr.responseJSON.data;
+            $box.text((data && data.message) || '选题失败，请刷新后重试');
+        }).always(function () { $button.prop('disabled', false); });
+    });
+
+    $(document).on('click', '.aiw-adopt', function () {
+        $(this).closest('.aiw-compose').find('.aiw-keyword').val($(this).attr('data-keyword')).trigger('input').trigger('focus');
+    });
 
     $('.aiw-workflow select').on('change', function () {
         var publishing = this.value === 'web_publish';
@@ -36,7 +144,7 @@ jQuery(document).ready(function ($) {
     $('.lisun-generate-btn').on('click', function () {
         var $btn = $(this);
         var productId = $btn.data('product-id');
-        var language = $('.lisun-filter-form select[name=lang]').val() || $btn.data('language');
+        var language = $btn.data('language');
         var $result = $btn.siblings('.lisun-result');
         var keyword = $btn.attr('data-keyword') || $btn.siblings('.aiw-keyword').val() || '';
         var processed = (window.LISUN_PROCESSED_IDS || []).map(Number);
@@ -44,9 +152,9 @@ jQuery(document).ready(function ($) {
         var force = false;
 
         if (already) {
-            if (!confirm(i18n.confirm_regenerate || '该产品此语言已经生成过文章。仍要再生成一篇吗？')) return;
+            if (!confirm(i18n.confirm_regenerate + ' ' + outcome)) return;
             force = true;
-        } else if (!confirm(i18n.confirm_generate || 'Generate article?')) {
+        } else if (!confirm(i18n.confirm_generate + ' ' + outcome)) {
             return;
         }
 
@@ -62,7 +170,7 @@ jQuery(document).ready(function ($) {
                 data: {
                     action: 'lisun_generate_article',
                     nonce: ajaxNonce,
-                    product_id: productId, language: language, keyword: keyword, force: sendForce ? 1 : 0
+                    product_id: productId, language: language, keyword: keyword, expected_status: publishing ? 'publish' : 'draft', force: sendForce ? 1 : 0
                 },
                 success: function (resp) {
                     if (resp.success && resp.data.existing && keyword) {
@@ -82,7 +190,7 @@ jQuery(document).ready(function ($) {
                 error: function (xhr) {
                     var payload = xhr.responseJSON && xhr.responseJSON.data ? xhr.responseJSON.data : {};
                     if (payload.code === 'already_generated' && !sendForce) {
-                if (confirm(i18n.confirm_regenerate || '该产品此语言已经生成过文章。仍要再生成一篇吗？')) {
+                if (confirm(i18n.confirm_regenerate + ' ' + outcome)) {
                             sendGenerate(true);
                             return;
                         }
@@ -125,9 +233,9 @@ jQuery(document).ready(function ($) {
                         '<a href="' + d.view_url + '" target="_blank" class="button button-small">' + (i18n.view_article || 'View') + '</a>'
                     );
                     if ($btn.data('language') === language) {
-                        $('#product-row-' + productId).find('.lisun-badge')
-                            .removeClass('lisun-badge-pending').addClass('lisun-badge-done')
-                            .html('✓ ' + (i18n.success || 'Done').replace('！', ''));
+                        var $row = $('#product-row-' + productId);
+                        $row.find('.aiw-count').text(function (_, count) { return Number(count) + 1; });
+                        $row.find('.aiw-generated').text('已生成');
                         if (window.LISUN_PROCESSED_IDS && window.LISUN_PROCESSED_IDS.map(Number).indexOf(Number(productId)) === -1) {
                             window.LISUN_PROCESSED_IDS.push(Number(productId));
                         }
@@ -139,7 +247,7 @@ jQuery(document).ready(function ($) {
                     $btn.removeClass('generating').find('.lisun-gen-icon').removeClass('spin');
                     $btn.prop('disabled', false);
                 } else {
-                    var label = d.status === 'retry_wait' ? (i18n.retrying || 'Retry scheduled...') : (i18n.queued || 'Queued...');
+                    var label = d.status === 'retry_wait' ? (i18n.retrying || 'Retry scheduled...') : d.status === 'running' ? i18n.generating : (i18n.queued || 'Queued...');
                     $result.removeClass('success error').html('<em>' + label + '</em>');
                     setTimeout(function () { pollJob(jobId, productId, $result, $btn, attempts + 1, language); }, 2500);
                 }
@@ -473,56 +581,7 @@ jQuery(document).ready(function ($) {
         }
     });
 
-    // ==================== 内容计划：按型号/名称搜索产品 ====================
-    var planSearchTimer, planSearchSeq = 0;
-    $(document).on('keydown', '.lisun-plan-product-search', function(e) {
-        if (e.key === 'Enter' || e.which === 13) e.preventDefault();
-    });
-    $(document).on('input', '.lisun-plan-product-search', function() {
-        var $input = $(this), $results = $('#lisun-plan-search-results'), $selected = $('#lisun-plan-selected-product'), $add = $('#lisun-plan-add-product');
-        var query = $input.val().trim();
-        $selected.val(''); $add.prop('disabled', true);
-        clearTimeout(planSearchTimer);
-        if (query.length < 2) { $results.hide().empty(); return; }
-        planSearchTimer = setTimeout(function() {
-            var seq = ++planSearchSeq;
-            var excluded = String($input.data('exclude') || '').split(',').filter(function(v) { return v !== ''; });
-            $.ajax({
-                url: ajaxUrl, type: 'POST', dataType: 'json',
-                data: { action: 'lisun_ai_search_products', nonce: ajaxNonce, search: query, exclude_ids: excluded },
-                success: function(resp) {
-                    if (seq !== planSearchSeq) return;
-                    $results.empty();
-                    if (!resp.success || !resp.data || !resp.data.products || !resp.data.products.length) {
-                        $results.append('<div class="lisun-search-no-results">' + (i18n.search_no_results || '未找到产品') + '</div>').show();
-                        return;
-                    }
-                    $.each(resp.data.products, function(i, p) {
-                        var $item = $('<div class="lisun-search-result-item"></div>').on('click', function() {
-                            $selected.val(p.id);
-                            $add.prop('disabled', false);
-                            $input.val((p.model ? p.model + ' · ' : '') + p.title);
-                            $results.hide().empty();
-                        });
-                        $('<div class="lisun-sr-title"></div>').text(p.title).appendTo($item);
-                        $('<div class="lisun-sr-meta"></div>').text((p.model ? p.model + ' · ' : '') + 'ID: ' + p.id).appendTo($item);
-                        $results.append($item);
-                    });
-                    $results.show();
-                },
-                error: function() {
-                    if (seq !== planSearchSeq) return;
-                    $results.empty().append('<div class="lisun-search-no-results">' + (i18n.search_error || '搜索失败') + '</div>').show();
-                }
-            });
-        }, 220);
-    });
-
-    // ==================== 内容计划：勾选即保存、文件拖放 ====================
-    $(document).on('change', '.lisun-plan-membership-toggle', function() {
-        this.disabled = true;
-        if (this.form) this.form.submit();
-    });
+    // 产品资料文件拖放
     $(document).on('change', '.aiw-file-input', function() {
         var name = this.files && this.files[0] ? this.files[0].name : '';
         $(this).closest('.aiw-file-drop').find('.aiw-file-filename').text(name || (i18n.no_file_selected || '未选择文件'));

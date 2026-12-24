@@ -10,8 +10,8 @@
  * @var string $current_lang
  * @var string $current_status
  * @var string $search
- * @var array  $groups
- * @var string $group_id
+ * @var array  $members
+ * @var string $stock
  */
 if (!defined('ABSPATH')) exit;
 
@@ -21,7 +21,7 @@ $playlist_mode = (bool) (new LISUN_AI_Writer_Settings())->get('youtube_rotation_
 ?>
 
 <div class="wrap lisun-ai-writer-wrap">
-    <h1><?php esc_html_e('文章创作', 'lisun-ai-writer'); ?></h1>
+    <h1><?php esc_html_e('产品与创作', 'lisun-ai-writer'); ?></h1>
     <?php LISUN_AI_Writer_Admin_Pages::creation_tabs('products'); ?>
 
     <!-- 筛选栏 -->
@@ -30,45 +30,46 @@ $playlist_mode = (bool) (new LISUN_AI_Writer_Settings())->get('youtube_rotation_
             <input type="hidden" name="page" value="lisun-ai-writer-products">
             <input type="text" name="s" value="<?php echo esc_attr($search); ?>"
                    placeholder="<?php esc_attr_e('搜索产品...', 'lisun-ai-writer'); ?>" class="lisun-search-input">
-            <select name="group_id">
-                <option value=""><?php esc_html_e('所有产品', 'lisun-ai-writer'); ?></option>
-                <?php foreach ($groups as $g): ?>
-                    <option value="<?php echo esc_attr($g['id']); ?>" <?php selected($group_id, $g['id']); ?>>
-                        <?php echo esc_html("{$g['name']} ({$g['product_count']})"); ?>
-                    </option>
-                <?php endforeach; ?>
-            </select>
+            <?php if ($manage): ?>
+                <select name="stock" aria-label="计划范围">
+                    <option value="">所有产品</option>
+                    <option value="plan" <?php selected($stock, 'plan'); ?>>计划内产品</option>
+                    <?php if ($lang === $plan['language']): ?><option value="low" <?php selected($stock, 'low'); ?>>库存偏低或耗尽</option><?php endif; ?>
+                </select>
+            <?php endif; ?>
             <select name="lang">
                 <option value="zh" <?php selected($lang, 'zh'); ?>><?php esc_html_e('中文', 'lisun-ai-writer'); ?></option>
                 <option value="en" <?php selected($lang, 'en'); ?>><?php esc_html_e('英文', 'lisun-ai-writer'); ?></option>
             </select>
-            <span class="description"><?php esc_html_e('手动生成仅保存草稿，可填写本次关键词', 'lisun-ai-writer'); ?></span>
             <button type="submit" class="button"><?php esc_html_e('筛选', 'lisun-ai-writer'); ?></button>
         </form>
         <div class="lisun-stats">
-            <?php printf(esc_html__('%d 个产品 / %d 已生成', 'lisun-ai-writer'), $total, count($processed_ids)); ?>
+            <?php printf(esc_html__('%d 个产品', 'lisun-ai-writer'), $total); ?>
         </div>
     </div>
 
+    <?php LISUN_AI_Writer_Inventory_Admin::imports($plan, $lang, $search, $stock, $page); ?>
     <!-- 产品表格 -->
     <div class="lisun-product-table-wrap">
-    <table class="wp-list-table widefat striped lisun-product-table" style="table-layout:auto">
+    <table class="widefat striped lisun-product-table" style="table-layout:auto">
         <thead>
             <tr>
-                <th style="width:50px">ID</th>
-                <th><?php esc_html_e('产品名称', 'lisun-ai-writer'); ?></th>
-                <th style="width:110px"><?php esc_html_e('型号', 'lisun-ai-writer'); ?></th>
-                <th style="width:90px"><?php esc_html_e('状态', 'lisun-ai-writer'); ?></th>
-                <th style="width:235px"><?php esc_html_e('操作', 'lisun-ai-writer'); ?></th>
+                <th><?php if ($manage): ?><input type="checkbox" id="aiw-all" aria-label="全选本页"><?php endif; ?> ID</th>
+                <th>产品名称</th><th>型号</th><th>可用关键词</th><th>文章</th><th>计划状态</th><th>操作</th>
             </tr>
         </thead>
         <tbody>
             <?php if (empty($products)): ?>
-                <tr><td colspan="5"><?php esc_html_e('没有找到产品。', 'lisun-ai-writer'); ?></td></tr>
+                <tr><td colspan="7"><?php esc_html_e('没有找到产品。', 'lisun-ai-writer'); ?></td></tr>
             <?php else: ?>
-                <?php foreach ($products as $product): ?>
+                <?php foreach ($products as $product):
+                    $pid = (int) $product['id'];
+                    $included = isset($members[$pid]);
+                    $words = $product_keywords[$pid] ?? array();
+                    $qty = (int) ($counts[$pid]->qty ?? 0);
+                    ?>
                     <tr id="product-row-<?php echo esc_attr($product['id']); ?>">
-                        <td><?php echo esc_html($product['id']); ?></td>
+                        <td><?php if ($manage): ?><input type="checkbox" form="aiw-bulk" class="aiw-select" name="ids[]" value="<?php echo $pid; ?>" aria-label="选择产品 <?php echo $pid; ?>"><?php endif; ?> <?php echo $pid; ?></td>
                         <td>
                             <strong><?php echo esc_html($product['title']); ?></strong>
                             <div class="row-actions">
@@ -78,34 +79,62 @@ $playlist_mode = (bool) (new LISUN_AI_Writer_Settings())->get('youtube_rotation_
                         </td>
                         <td><code><?php echo esc_html($product['model'] ?? '—'); ?></code></td>
                         <td>
-                            <?php if (in_array($product['id'], $processed_ids)): ?>
-                                <span class="lisun-badge lisun-badge-done">↻ <?php esc_html_e('已生成', 'lisun-ai-writer'); ?></span>
-                            <?php else: ?>
-                                <span class="lisun-badge lisun-badge-pending"><?php esc_html_e('未生成', 'lisun-ai-writer'); ?></span>
-                            <?php endif; ?>
+                            <button class="button-link aiw-write" aria-controls="compose-<?php echo $pid; ?>" aria-expanded="false">
+                                <?php echo $manage ? $qty . ' 条' : '查看'; ?>
+                            </button>
+                            <?php if ($manage): ?><button class="button-link aiw-fill" data-id="<?php echo $pid; ?>">补充</button><?php endif; ?>
+                        </td>
+                        <td><?php if (current_user_can(LISUN_AI_Writer_Capabilities::MANAGE)): ?>
+                            <a href="<?php echo esc_url(admin_url('admin.php?page=lisun-ai-writer-articles&product_id=' . $pid)); ?>"><span class="aiw-count"><?php echo (int) ($history[$pid]->articles ?? 0); ?></span> 篇</a>
+                            <?php else: ?><span class="aiw-generated"><?php echo in_array($pid, $processed_ids) ? '已生成' : '未生成'; ?></span><?php endif; ?>
                         </td>
                         <td>
-                            <textarea class="aiw-keyword" rows="2" maxlength="4000"
-                                      aria-label="<?php esc_attr_e('本次生成使用的关键词', 'lisun-ai-writer'); ?>"
-                                      placeholder="<?php esc_attr_e('关键词（可选）', 'lisun-ai-writer'); ?>"><?php echo esc_textarea(implode("\n", $product_keywords[(int) $product['id']] ?? array())); ?></textarea>
-                            <button class="button button-primary lisun-generate-btn"
-                                    data-product-id="<?php echo esc_attr($product['id']); ?>"
-                                    data-language="<?php echo esc_attr($lang); ?>"
-                                    data-status="draft">
-                                <svg class="lisun-gen-icon" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path fill="currentColor" d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.1A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35Z"/></svg>
-                                <?php esc_html_e('生成', 'lisun-ai-writer'); ?>
-                            </button>
-                            <span class="lisun-result" id="result-<?php echo esc_attr($product['id']); ?>"></span>
+                            <?php if ($manage): ?>
+                                <span class="aiw-plan-badge <?php echo $included ? 'is-joined' : 'is-unjoined'; ?>"><?php echo $included ? '已加入' : '未加入'; ?></span>
+                                <?php if ($lang === $plan['language']): ?>
+                                    <button type="button" class="button button-small aiw-member<?php echo $included ? ' is-remove' : ''; ?>" data-id="<?php echo $pid; ?>" data-op="<?php echo $included ? 'remove_selected' : 'add_selected'; ?>"><?php echo $included ? '移出计划' : '加入计划'; ?></button>
+                                <?php endif; ?>
+                            <?php else: ?>—<?php endif; ?>
                         </td>
-                        <td style="white-space:nowrap">
+                        <td>
+                            <button class="button button-primary aiw-write" aria-controls="compose-<?php echo $pid; ?>" aria-expanded="false">写文章</button>
+                            <details class="aiw-material"><summary>产品资料</summary>
                             <button class="button lisun-icon-btn lisun-toggle-ext" data-product-id="<?php echo esc_attr($product['id']); ?>" title="<?php esc_attr_e('外站链接', 'lisun-ai-writer'); ?>" aria-label="<?php esc_attr_e('外站链接', 'lisun-ai-writer'); ?>"><?php echo LISUN_AI_Writer_Admin_Pages::icon('link'); ?></button>
                             <button class="button lisun-icon-btn lisun-toggle-fv" data-product-id="<?php echo esc_attr($product['id']); ?>" title="<?php esc_attr_e('备用视频', 'lisun-ai-writer'); ?>" aria-label="<?php esc_attr_e('备用视频', 'lisun-ai-writer'); ?>"><?php echo LISUN_AI_Writer_Admin_Pages::icon('video'); ?></button>
+                            </details>
                         </td>
                     </tr>
-
+                    <tr id="compose-<?php echo $pid; ?>" hidden>
+                        <td colspan="7">
+                            <div class="aiw-compose">
+                                <section>
+                                    <h3><?php echo esc_html($product['title']); ?></h3>
+                                    <?php if (current_user_can(LISUN_AI_Writer_Capabilities::MANAGE) && current_user_can('edit_post', $pid)): ?>
+                                        <button class="button aiw-research" data-id="<?php echo $pid; ?>">AI 推荐选题</button>
+                                        <p>DeepSeek 联网搜索可能产生费用，每站每天最多 10 次。</p>
+                                        <div class="aiw-candidates" aria-live="polite"></div>
+                                    <?php endif; ?>
+                                </section>
+                                <section>
+                                    <h3><?php echo $lang === 'zh' ? '中文' : '英文'; ?> · 一篇文章</h3>
+                                    <select class="aiw-choose" aria-label="选择关键词">
+                                        <option value="">自动选择或手动输入</option>
+                                        <?php foreach ($words as $word): ?>
+                                            <option value="<?php echo esc_attr($word); ?>"><?php echo esc_html($word); ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                    <input class="aiw-keyword" type="text" maxlength="240" placeholder="本次关键词，留空自动选择" aria-label="本次关键词">
+                                    <p>手动生成不扣减计划库存。<?php if (!$qty && $words && $manage) echo '当前显示产品原有关键词。'; ?></p>
+                                    <button class="button button-primary lisun-generate-btn" data-product-id="<?php echo $pid; ?>" data-language="<?php echo esc_attr($lang); ?>"><?php echo $status === 'publish' ? '生成并发布' : '生成草稿'; ?></button>
+                                    <?php if ($manage): ?><button class="button aiw-fill" data-id="<?php echo $pid; ?>">保存关键词到库存</button><?php endif; ?>
+                                    <span class="lisun-result" aria-live="polite"></span>
+                                </section>
+                            </div>
+                        </td>
+                    </tr>
                     <!-- 外站链接面板行 -->
                     <tr class="lisun-ext-panel" id="ext-panel-<?php echo esc_attr($product['id']); ?>" style="display:none">
-                        <td colspan="5" style="background:#fef9e7;border-bottom:2px solid #f0d070;padding:10px 14px">
+                        <td colspan="7" style="background:#fef9e7;border-bottom:2px solid #f0d070;padding:10px 14px">
                             <label style="display:block;font-size:12px;font-weight:600;color:#856404;margin-bottom:4px">🔗 <?php esc_html_e('产品外站链接', 'lisun-ai-writer'); ?></label>
                             <input type="url" class="lisun-product-ext large-text" id="ext-input-<?php echo esc_attr($product['id']); ?>"
                                    data-product-id="<?php echo esc_attr($product['id']); ?>"
@@ -120,7 +149,7 @@ $playlist_mode = (bool) (new LISUN_AI_Writer_Settings())->get('youtube_rotation_
 
                     <!-- 产品视频配置：按全站视频模式只显示一种 -->
                     <tr class="lisun-fv-panel lisun-panel-row" id="fv-panel-<?php echo esc_attr($product['id']); ?>" style="display:none">
-                        <td colspan="5" style="background:#f0f4ff;border-bottom:2px solid #b0c4f0;padding:10px 14px">
+                        <td colspan="7" style="background:#f0f4ff;border-bottom:2px solid #b0c4f0;padding:10px 14px">
                         <?php if (!$playlist_mode): ?>
                             <label style="display:block;font-size:12px;font-weight:600;color:#2f4ac2;margin-bottom:4px">🎬 <?php esc_html_e('产品备用视频 ID', 'lisun-ai-writer'); ?></label>
                             <input type="text" class="lisun-product-fv large-text" id="fv-input-<?php echo esc_attr($product['id']); ?>"
@@ -153,7 +182,7 @@ $playlist_mode = (bool) (new LISUN_AI_Writer_Settings())->get('youtube_rotation_
         <div class="tablenav"><div class="tablenav-pages">
             <?php
             $base_url = add_query_arg(
-                    array('page' => 'lisun-ai-writer-products', 'lang' => $lang, 'status' => $status, 's' => $search, 'group_id' => $group_id),
+                    array('page' => 'lisun-ai-writer-products', 'lang' => $lang, 'status' => $status, 's' => $search, 'stock' => $stock),
                 admin_url('admin.php')
             );
             for ($i = 1; $i <= $pages; $i++) {
